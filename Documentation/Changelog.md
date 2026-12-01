@@ -12,7 +12,10 @@ updated: 2026-08-24
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
 
-## [Unreleased] 
+## [1.2.2] - 2026-12-01
+
+- list-files.cmd v3.0
+- list-files.ps1 cancellato e sostituito con - list-files.py v3.0
 
 ## [1.2.1] - 2026-08-24
 
