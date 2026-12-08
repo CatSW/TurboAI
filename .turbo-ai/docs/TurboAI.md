@@ -2,8 +2,8 @@
 title: Governance e Architettura Multi-Canale - TurboAI
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.2
-updated: 2026-08-19
+version: 1.3
+updated: 2026-12-09
 ---
 
 # TurboAI - Governance Agentica Multi-Canale & Automazione Locale
@@ -280,7 +280,7 @@ flowchart TD
 Il vincolo operativo reale è più stretto di un generico "evita di far leggere tutto il piano":
 
 - **Ogni task gira in una chat pulita (reset di sessione).**
-- **L'LLM esecutore riceve, per default, ESCLUSIVAMENTE il testo racchiuso tra `<next_task>` e `</next_task>`** — non l'Objective, non il Contratto, non i Constraints globali, non gli altri task già completati.
+- **L'LLM esecutore riceve, per default, ESCLUSIVAMENTE il testo del task corrente** (racchiuso tra `<next_task>` e `</next_task>` in TDM 1.0, tra `<task tid="...">` e `</task>` in TDM ≥ 1.1, vedi §7.1.5) — non l'Objective, non il Contratto, non i Constraints globali, non gli altri task già completati.
 - L'unico contesto aggiuntivo che l'LLM riceve è ciò che viene esplicitamente allegato alla sessione (`SOLUTION_GOVERNANCE.md`, file sorgente richiesti, eventuali extra file per task).
 
 Conseguenza diretta: **il testo del singolo task È il piano**, non un suo riassunto. Qualunque informazione non riscritta dentro i delimitatori è, ai fini pratici, persa per l'LLM che esegue quel task.
@@ -335,6 +335,27 @@ Prima di spostare il puntatore `<next_task>` sul task successivo, la Torre di Co
 #### 7.1.4 Nota tecnica: il tag `<next_task>` in prosa
 
 Quando il testo del piano o della documentazione deve *menzionare* il tag `<next_task>`, va scritto in formato di codice o tramite entità HTML (`&lt;next_task&gt;`), per evitare che il parser lo interpreti come un tag vuoto da nascondere.
+
+#### 7.1.5 Formato dei task: TDM 1.0 e TDM ≥ 1.1
+
+- **TDM 1.0:** un solo blocco `<next_task>`...`</next_task>` marca il task corrente; gli altri task non hanno tag.
+- **TDM ≥ 1.1:** ogni task è racchiuso in `<task tid="a.b.c">`...`</task>`. Il task corrente è il `tid` in `.ai-context/tai-state.json` (`{"tid": "a.b.c"}`): avanzare il piano significa aggiornare quel file, non spostare un marker.
+- **Fase transitoria:** `<next_task>` può contenere un `<task tid>`; `<next_task>` ha sempre priorità sullo stato. La conversione si fa in modalità plan-updater con la micro-skill `.turbo-ai/aux-skills/plan-legacy-to-task.md`.
+
+Un tag è riconosciuto solo se sta da solo sulla propria riga e fuori dai blocchi fenced. Il `tid` è composto da interi separati da `.`, senza zeri iniziali, in ordine strettamente crescente (`1.2` < `1.10`).
+
+`extract-next-task.py` (v2.0):
+
+```
+extract-next-task.py <Piano.md> [--state <tai-state.json>] [--tid X]
+extract-next-task.py <Piano.md> --diagnose | --list | --next-after X
+```
+
+- **stdout:** prima riga `TID: <tid>` (oppure `(legacy)` / `(nessuno)`), poi il corpo del task.
+- **stderr:** righe `[TAI-DIAG] <ERROR|WARNING> <codice> (riga N): <messaggio>` seguite da una riga `ACTION`. Gli ERROR (E01-E11) sono anomalie strutturali: tag malformati, `tid` duplicati o non crescenti, tag non chiusi, `tai-state.json` assente o non valido. I WARNING (W01-W04) segnalano la fase legacy o transitoria.
+- **Exit code:** `0` payload prodotto (anche con warning), `2` errori di diagnostica, `1` uso scorretto o piano non trovato.
+
+`startup-llm-session.py` (v2.2) invoca l'estrattore con `--state .ai-context/tai-state.json`, accetta exit `0` e `2`, scrive sempre stderr in `ToLlm.txt` e accoda a `info_next_task.md` un blocco `TAI-DIAGNOSTICS`. Il blocco non fa parte del piano: i parser di Extra Startup Files e `OverrideChangeLogPath` leggono solo il corpo del task. In presenza di ERROR il piano va corretto in modalità plan-updater.
 
 ---
 
@@ -537,7 +558,7 @@ I rate-limit sui piani gratuiti e basic (Claude, Grok, Gemini) bloccano l'operat
 
 1. **Le skill istruiscono, non spiegano:** Le skill destinate agli LLM contengono esclusivamente direttive operative e contratti di interfaccia per i tool. Spiegazioni teoriche, motivazioni architetturali ed esempi prolissi appartengono alla documentazione TDM per gli umani, non al contesto dell'LLM.
 2. **Governance sintetica per costruzione:** `SOLUTION_GOVERNANCE.md` contiene unicamente le regole stabili della solution. Non contiene lo stato di avanzamento dei lavori (deducibile economicamente da `git log` o da `info_next_task.md`).
-3. **Il piano è di proprietà dell'utente (Piano fuori dal contesto ricorrente):** L'LLM esecutore non legge né modifica mai l'intero file del piano (`Piano-Multi-Task.md`). Riceve esclusivamente l'estratto del task attivo (`info_next_task.md`), delimitato da `<next_task>` e `</next_task>`. Le modifiche al piano restano un'operazione dell'utente o di uno script di editing atomico.
+3. **Il piano è di proprietà dell'utente (Piano fuori dal contesto ricorrente):** L'LLM esecutore non legge né modifica mai l'intero file del piano (`Piano-Multi-Task.md`). Riceve esclusivamente l'estratto del task attivo (`info_next_task.md`), delimitato da `<next_task>` (TDM 1.0) o `<task tid="...">` (TDM ≥ 1.1). Le modifiche al piano restano un'operazione dell'utente o di uno script di editing atomico.
 4. **Risparmio dell'80%+ dei token:** L'isolamento del task singolo garantisce un abbattimento drastico del consumo di token per sessione, consentendo di operare in modo continuativo anche su free-tier.
 
 ---

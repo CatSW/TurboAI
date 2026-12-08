@@ -4,17 +4,19 @@ copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
 type: changelog
 product: Turbo-AI Tools
-version: 1.2.0 
 license: MIT
 updated: 2026-12-09
 ---
-# Changelog TurboAI v2.0
+# Changelog TurboAI
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
 
 ## [1.2.3] - 2026-12-09
 
-- extract-next-task.py
+- extract-next-task.py v2.0: task con tid, fallback next_task, diagnostica
+- startup-llm-session.py v2.2: tai-state.json, exit 2 accettato, blocco TAI-DIAGNOSTICS in info_next_task.md
+- aux-skills/plan-legacy-to-task.md: conversione piano da next_task a task tid
+- TurboAI.md v1.3, README.md v1.4: formato task con tid, tai-state.json, diagnostica all'avvio, aux-skills
 
 ## [1.2.2] - 2026-12-01
 

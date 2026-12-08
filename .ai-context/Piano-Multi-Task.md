@@ -69,7 +69,6 @@ Aggiornare il tool di estrazione del piano per supportare `<task tid="a.b.c">...
 - `.turbo-ai/artifacts/extract-next-task.py`
 </task>
 
-<next_task>
 <task tid="1.2">
 **Titolo:** Creazione `aux-skill` di conversione piani legacy, verifica dogfooding e aggiornamento documentazione/changelog
 
@@ -90,7 +89,8 @@ Predisporre la micro-skill ausiliaria per convertire piani legacy `<next_task>` 
 - `.turbo-ai/artifacts/extract-next-task.py`
 - `.turbo-ai/artifacts/startup-llm-session.py`
 </task>
-</next_task>
+
+<next_task>
 <task tid="1.3">
 **Titolo:** Allineamento TDM (`TurboAI.md`) per `M1` e preparazione passaggio a `M2`
 
@@ -106,7 +106,7 @@ Adeguare il documento metodologico `TurboAI.md` (TDM) alle novità introdotte in
 - `TurboAI.md` aggiornato in modo coerente con le specifiche reali implementate in `M1` e versione incrementata.
 - Coerenza verificata tra `TurboAI.md`, `Documentation/Changelog.md` e front-matter del piano.
 </task>
-
+</next_task>
 ---
 
 ## M2 — Macchina a Stati (`.turbo-ai/tai-state.json`), Canali A/B/C, Scomposizione Skill e Tracciamento `TID` [BOZZA DA RIFINIRE A FINE M1]

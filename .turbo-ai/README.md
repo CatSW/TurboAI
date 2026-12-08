@@ -2,7 +2,7 @@
 title: Readme - Manuale Utente & Architettura TurboAI
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.3
+version: 1.4
 versione-turbo-ai: 1.2.3
 updated: 2026-12-09
 license: MIT
@@ -35,6 +35,8 @@ Lo script apre automaticamente due finestre di supporto:
 - **`tail-watch.cmd`** — mostra in tempo reale il log/output corrente, per seguire l'elaborazione senza dover aprire manualmente i file di log.
 
 Entrambe le finestre restano aperte per tutta la sessione di lavoro.
+
+All'avvio lo script rigenera `.ai-context/info_start_session/` (stato git, ultima sezione del changelog, `info_next_task.md`) e il bundle di avvio. Se l'estrazione del task segnala anomalie o la fase transitoria `<next_task>`, le righe `[TAI-DIAG]` compaiono in `ToLlm.txt` e in coda a `info_next_task.md`, nel blocco `TAI-DIAGNOSTICS`.
 
 Al primo avvio:
 - se manca `skill-uso-tools.md`, viene richiesta la selezione della skill tramite `switch-skill.cmd`;
@@ -137,6 +139,7 @@ Layout delle Utility
   ├── unbundler.cmd          # Wrapper Windows per unbundler.py (estrazione debug)
   ├── genera-zip.cmd         # Converte context-out-*.md in FromLlm-*.zip
   ├── purga-output.cmd       # Svuota la cartella output/ dagli ZIP generati
+  ├── aux-skills/            # Micro-skill ausiliarie per LLM (es. conversione piano `<next_task>` -> `<task tid>`)
   ├── artifacts/
   │   ├── unbundler.py       # Motore di decompressione bundle (Format v3 e legacy)
   │   ├── genera_zip.py      # Motore di compressione bundle in ZIP
@@ -168,6 +171,10 @@ Guida rapida all'uso di genera-zip.cmd:
 - FromLlm-*.zip / FromLlm-*.py: pacchetti ZIP o script applicativi elaborati da process-from-llm.
 
 - ToLlm.txt: log e report delle verifiche locali (da allegare in chat).
+
+- info_next_task.md: estratto del task corrente, con eventuale blocco TAI-DIAGNOSTICS; generato all'avvio in `.ai-context/info_start_session/`.
+
+- tai-state.json: task corrente (`{"tid": "a.b.c"}`) in `.ai-context/`, usato da TDM ≥ 1.1; non serve finché il piano usa `<next_task>`.
 
 ## 9. Licenza & Note Legali
 

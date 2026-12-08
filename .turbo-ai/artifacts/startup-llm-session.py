@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 2.1
+# Version 2.2
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
+
+VERSION = "2.2"
 
 
 def configure_utf8_stdio() -> None:
@@ -244,9 +246,47 @@ def find_script(script_name: str, artefacts_root: Path) -> Path | None:
     return None
 
 
+_DIAG_RE = re.compile(
+    r"^\[TAI-DIAG\]\s+(?P<sev>ERROR|WARNING)\s+(?P<code>\w+)"
+    r"(?:\s+\(riga\s+(?P<line>\d+)\))?:\s*(?P<msg>.*)$"
+)
+_DIAG_ACTION_RE = re.compile(r"^\[TAI-DIAG\]\s+ACTION:\s*(?P<act>.*)$")
+
+
+def build_diagnostics_block(stderr_text: str) -> str:
+    """Render extractor stderr as a block appended to info_next_task.md.
+
+    Kept out of the task body so Extra Startup Files / OverrideChangeLogPath
+    parsers never see it. Returns "" when there is nothing to report.
+    """
+    entries: list[str] = []
+    actions: list[str] = []
+    for raw in stderr_text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        m = _DIAG_RE.match(line)
+        if m:
+            where = f" riga {m.group('line')}" if m.group("line") else ""
+            entries.append(f"- [{m.group('sev')} {m.group('code')}]{where}: {m.group('msg')}")
+            continue
+        m = _DIAG_ACTION_RE.match(line)
+        if m:
+            if m.group("act") not in actions:
+                actions.append(m.group("act"))
+            continue
+        entries.append(f"- {line}")
+    if not entries and not actions:
+        return ""
+    lines = ["---", "## TAI-DIAGNOSTICS (generato dal tool, NON fa parte del piano)"]
+    lines += entries
+    lines += [f"- ACTION: {a}" for a in actions]
+    return "\n".join(lines) + "\n"
+
+
 def main() -> int:
     TO_LLM_PATH.write_text("", encoding="utf-8")
-    log("Executing startup-llm-session v2.0...")
+    log(f"Executing startup-llm-session v{VERSION}...")
 
     artefacts_root = Path(__file__).resolve().parent
     utility_root = artefacts_root.parent
@@ -283,6 +323,8 @@ def main() -> int:
     extract_next_task_script = find_script("extract-next-task.py", artefacts_root)
     info_next_task_path = info_start_session_dir / "info_next_task.md"
 
+    state_src = ai_context_dir / "tai-state.json"
+
     next_task_text = ""
     if not plan_src.exists():
         log(f"ATTENZIONE: Piano non trovato: {plan_src}")
@@ -292,19 +334,33 @@ def main() -> int:
         info_next_task_path.write_text("# extract tool missing\n", encoding="utf-8")
     else:
         result = subprocess.run(
-            [sys.executable, str(extract_next_task_script), str(plan_src)],
+            [
+                sys.executable,
+                str(extract_next_task_script),
+                str(plan_src),
+                "--state",
+                str(state_src),
+            ],
             capture_output=True,
             text=True,
             encoding="utf-8",
             env=child_env,
         )
-        if result.returncode != 0:
-            log(f"Errore extract-next-task: {result.stderr}")
+        # Exit 0 = payload (warnings allowed), 2 = diagnostic errors (payload
+        # still usable), anything else = tool failure.
+        if result.stderr.strip():
+            log(f"extract-next-task (exit {result.returncode}) stderr:\n{result.stderr.rstrip()}")
+        if result.returncode not in (0, 2):
+            log(f"Errore extract-next-task: exit {result.returncode}")
             info_next_task_path.write_text("# Extraction failed\n", encoding="utf-8")
         else:
             next_task_text = result.stdout
             header = f"# Next task – generated {datetime.now().isoformat(timespec='seconds')}\n\n"
-            info_next_task_path.write_text(header + next_task_text, encoding="utf-8")
+            diag_block = build_diagnostics_block(result.stderr)
+            body = next_task_text.rstrip("\n") + "\n"
+            if diag_block:
+                body += "\n" + diag_block
+            info_next_task_path.write_text(header + body, encoding="utf-8")
 
     changelog_path, changelog_source, changelog_raw = resolve_changelog_path(
         repo_root, next_task_text
