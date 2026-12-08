@@ -44,7 +44,6 @@ Individuare lo script/tool attuale che estrae `<next_task>` e definire il contra
 - Specifica tecnica completa pronta per l'implementazione in `1.1` e `1.2`.
 </task>
 
-<next_task>
 <task tid="1.1">
 **Titolo:** Implementazione estrazione `<task tid="...">`, fallback `<next_task>` e diagnostica CLI/autodiagnosi
 
@@ -69,12 +68,13 @@ Aggiornare il tool di estrazione del piano per supportare `<task tid="a.b.c">...
 - `.ai-context/ZebraVerde/Specifica-T1.0-estrazione-task-tid.md`
 - `.turbo-ai/artifacts/extract-next-task.py`
 </task>
-</next_task>
+
+<next_task>
 <task tid="1.2">
 **Titolo:** Creazione `aux-skill` di conversione piani legacy, verifica dogfooding e aggiornamento documentazione/changelog
 
 **Obiettivo:**
-Predisporre la micro-skill ausiliaria per convertire piani legacy `<next_task>` al nuovo formato `<task tid="...">`, validare il tool aggiornato sul piano `ZebraVerde` e aggiornare documentazione e `Documentation/Changelog.md`.
+Predisporre la micro-skill ausiliaria per convertire piani legacy `<next_task>` al nuovo formato `<task tid="...">`, validare il tool aggiornato sul piano `ZebraVerde` e aggiornare documentazione e `Documentation/Changelog.md`. La micro-skill di conversione piano dovrà fare riferimento a TDM 1.0 come formato next_task e TDM a partire da 1.1 per il nuovo formato con tag task.
 
 **Azioni:**
 1. Creare in `.turbo-ai/aux-skills/` la micro-skill di conversione da `<next_task>` a `<task tid="a.b.c">...</task>` (compatibile con piani esistenti senza rimuovere contenuti operativi).
@@ -90,7 +90,7 @@ Predisporre la micro-skill ausiliaria per convertire piani legacy `<next_task>` 
 - `.turbo-ai/artifacts/extract-next-task.py`
 - `.turbo-ai/artifacts/startup-llm-session.py`
 </task>
-
+</next_task>
 <task tid="1.3">
 **Titolo:** Allineamento TDM (`TurboAI.md`) per `M1` e preparazione passaggio a `M2`
 

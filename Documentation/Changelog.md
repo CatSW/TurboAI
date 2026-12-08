@@ -6,11 +6,15 @@ type: changelog
 product: Turbo-AI Tools
 version: 1.2.0 
 license: MIT
-updated: 2026-12-01
+updated: 2026-12-09
 ---
-# Changelog TurboAI
+# Changelog TurboAI v2.0
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
+
+## [1.2.3] - 2026-12-09
+
+- extract-next-task.py
 
 ## [1.2.2] - 2026-12-01
 
