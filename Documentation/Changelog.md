@@ -6,7 +6,7 @@ type: changelog
 product: Turbo-AI Tools
 version: 1.2.0 
 license: MIT
-updated: 2026-08-24
+updated: 2026-12-01
 ---
 # Changelog TurboAI
 
