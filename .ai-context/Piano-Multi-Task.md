@@ -7,7 +7,7 @@ workflow: TDM 1.0
 project_alias: ZebraVerde
 status: IN_PROGRESS
 active_milestone: M1
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 # Piano Multi-Task — TurboAI: ZebraVerde 
@@ -23,8 +23,7 @@ updated: 2026-12-08
 
 ## M1 — Nuovo Meccanismo `<task tid="...">`, Retrocompatibilità `<next_task>` e Tool di Estrazione/Diagnosi [DETTAGLIATA]
 
-
-<task tid="1.0">
+### <task tid="1.0">
 **Titolo:** Discovery del tool di estrazione esistente e specifica contratto `<task tid="...">` + diagnostica
 
 **Obiettivo:**
@@ -44,7 +43,7 @@ Individuare lo script/tool attuale che estrae `<next_task>` e definire il contra
 - Specifica tecnica completa pronta per l'implementazione in `1.1` e `1.2`.
 </task>
 
-<task tid="1.1">
+### <task tid="1.1">
 **Titolo:** Implementazione estrazione `<task tid="...">`, fallback `<next_task>` e diagnostica CLI/autodiagnosi
 
 **Obiettivo:**
@@ -69,7 +68,7 @@ Aggiornare il tool di estrazione del piano per supportare `<task tid="a.b.c">...
 - `.turbo-ai/artifacts/extract-next-task.py`
 </task>
 
-<task tid="1.2">
+### <task tid="1.2">
 **Titolo:** Creazione `aux-skill` di conversione piani legacy, verifica dogfooding e aggiornamento documentazione/changelog
 
 **Obiettivo:**
@@ -90,8 +89,7 @@ Predisporre la micro-skill ausiliaria per convertire piani legacy `<next_task>` 
 - `.turbo-ai/artifacts/startup-llm-session.py`
 </task>
 
-<next_task>
-<task tid="1.3">
+### <task tid="1.3">
 **Titolo:** Allineamento TDM (`TurboAI.md`) per `M1` e preparazione passaggio a `M2`
 
 **Obiettivo:**
@@ -106,20 +104,37 @@ Adeguare il documento metodologico `TurboAI.md` (TDM) alle novità introdotte in
 - `TurboAI.md` aggiornato in modo coerente con le specifiche reali implementate in `M1` e versione incrementata.
 - Coerenza verificata tra `TurboAI.md`, `Documentation/Changelog.md` e front-matter del piano.
 </task>
-</next_task>
+
 ---
 
 ## M2 — Macchina a Stati (`.turbo-ai/tai-state.json`), Canali A/B/C, Scomposizione Skill e Tracciamento `TID` [BOZZA DA RIFINIRE A FINE M1]
 
-**Obiettivi e specifiche raccolte:**
-- **File di stato `.turbo-ai/tai-state.json`:** file sintetico che indica lo stato attivo al caricamento di `start-session`, il `tid` del task corrente da includere nel bundle iniziale e il selettore di canale/variante (es. `channel: "AB"`, `channel: "B"`, `channel: "AB-Copilot"`).
-- **Attivazione immediata M1 + test:** nei primi task di `M2` attivare subito l'estrazione basata sul `tid` letto da `tai-state.json` (superando il fallback `<next_task>`) e verificare in dogfooding l'assenza di bug nel cambio task senza dover spostare tag nel piano.
-- **Gestione Canali A/B/C e varianti (`switch-skill.cmd`):** riorganizzare `.turbo-ai/docs/tool-skillsets` in `skills/default` e `skills/<channel>` (dove `<channel>` fa da override selettivo sui file di `skills/default`), aggiornando `switch-skill.cmd` per comporre/copiare in `.turbo-ai/docs/skill-uso-tools.md` il kernel `turbo-core.md` + la skill attiva per stato + eventuali override del canale selezionato in `tai-state.json`.
-- **Scomposizione modulare delle skill (obiettivo riduzione token):** spezzare la skill monolitica in moduli snelli (`turbo-core.md`, `plan-executor.md`, `plan-definer.md`, `plan-updater.md`, più le skill introdotte in M3/M4), caricando solo ciò che serve allo stato corrente; `plan-definer` e `plan-updater` accedono al piano (in toto o in parte) e producono task autonomi, densi e sintetici senza capitoli introduttivi superflui.
-- **Tracciamento robusto `TID` e commit Git:** determinazione deterministica del `tid` successivo tramite ordinamento gerarchico (`a.b.c...n`), avanzamento di `tid` in `tai-state.json` a completamento task e verifica/inclusione del tag `[<SOLUTION_ID>-<PROJECT_ALIAS>-<TID>]` (es. `[TAI-ZebraVerde-2.1]`) nei messaggi di commit Git.
-- **Aggiornamento continuo & Allineamento TDM:** documentazione TurboAI, `Documentation/Changelog.md` e **task finale dedicato all'allineamento del TDM (`TurboAI.md`) con incremento di versione** (macchina a stati, `tai-state.json`, override canali, scomposizione skill e nuovo ciclo di avanzamento `tid`).
-### Extra Startup Files
+### <task tid="2.0">
+**Titolo:** Definizione dei task di `M2` (macchina a stati, skill modulari, tracciamento `TID`)
+
+**Obiettivo:**
+Sostituire la bozza di `M2` con task `<task tid="2.x">` autosufficienti, ordinati per dipendenza e pronti per l'esecuzione. Nessuna implementazione in questo task.
+
+**Contesto:**
+`plan-definer` è un deliverable di `M2` e non esiste ancora: la definizione si fa a mano in Canale B. Il piano è dell'utente: l'LLM non lo legge né lo modifica, consegna i task in un file.
+
+**Azioni:**
+1. Leggere `Bozza-M2.md` e la specifica T1.0. Verificare nel codice reale (`startup-llm-session.py` v2.2, `extract-next-task.py` v2.0) il path effettivo di `tai-state.json`: deve essere in`.ai-context/`. Se il layout di `tool-skillsets` e di `switch-skill.cmd` non è noto, chiedere `ls.txt`.
+2. Scomporre gli obiettivi della bozza in task `2.1…2.n` (sotto-livelli `a.b.c` ammessi). Ogni task: titolo, obiettivo, azioni, criteri di accettazione, rischio R1-R4, dipendenze, eventuali Extra Startup Files propri (path esatti, niente wildcard).
+3. Ordine imposto: primi task = estrazione per `tid` da `tai-state.json` con test in dogfooding del cambio task senza spostare tag; poi riorganizzazione `skills/default` + `skills/<channel>` con `switch-skill.cmd`; poi scomposizione skill; poi tracciamento `tid` e tag nei commit; ultimo = allineamento TDM (`TurboAI.md`) e `Documentation/Changelog.md` con incremento di versione.
+4. Ogni task deve bastare da solo a una sessione nuova (nessun accesso al piano), denso, senza capitoli introduttivi. Le skill di `M3`/`M4` restano segnaposto finché non definite.
+5. Consegnare `M2-task-definiti.md` (task in sintassi `### <task tid>`, LF) in `.ai-context/ZebraVerde/` via ZIP FromLlm e indicare cosa sostituire nel piano (la sezione bozza di `M2`).
+
+**Criteri di accettazione:**
+- Ogni task di `M2` è eseguibile da una sessione nuova con solo governance, info git, `tid` e i propri Extra Startup Files.
+- Nessuna dipendenza circolare; ordine dei `tid` coerente con le dipendenze dichiarate.
+- Path di `tai-state.json` verificato nel codice e uniforme in tutti i task.
+- Presente un task finale di allineamento TDM con incremento di versione.
+
+##### Extra Startup Files
+- `.ai-context/ZebraVerde/Bozza-M2.md`
 - `.ai-context/ZebraVerde/Specifica-T1.0-estrazione-task-tid.md`
+</task>
 
 ---
 
