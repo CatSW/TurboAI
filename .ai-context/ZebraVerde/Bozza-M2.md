@@ -5,7 +5,7 @@
 - **Attivazione immediata M1 + test:** nei primi task di `M2` attivare subito l'estrazione basata sul `tid` letto da `tai-state.json` (superando il fallback `<next_task>`) e verificare in dogfooding l'assenza di bug nel cambio task senza dover spostare tag nel piano.
 - **Gestione Canali A/B/C e varianti (`switch-skill.cmd`):** riorganizzare `.turbo-ai/docs/tool-skillsets` in `.turbo-ai/skills/default` e `.turbo-ai/skills/<channel>` (dove `<channel>` fa da override selettivo sui file di `skills/default`), aggiornando `switch-skill.cmd` per cambiare il channel selezionato in `tai-state.json`.
 - Il caricamento di `start-session` deve indicare quali skill caricare inserendone i path in base al channel, prendendo l'ovverride nel channel selezionato, o in assenza, quella in default. La skill da caricare sono .tubo-ai/<channel>|default/turbo-core.md più la skill determinato dal role in `tai-state.json`.
-Esempio di `tai-state.json` { "channel": "B"; "role" : "plan-definer"; "tid": "1.0"; "role-recover" : "" }
+Esempio di `tai-state.json` { "channel": "B", "role" : "plan-definer", "tid": "1.0", "role-recover" : "" }
 
 - file di skill in skills/default|<channel>:
   - turbo-core.md da caricare sempre

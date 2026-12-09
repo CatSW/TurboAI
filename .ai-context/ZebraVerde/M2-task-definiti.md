@@ -1,0 +1,286 @@
+## M2 — Macchina a stati (`.ai-context/tai-state.json`), skill modulari per canale e ruolo, tracciamento `tid`
+
+### 2.1 — Stato come sorgente del task: schema v1 e `tai-state.py` base
+<task tid="2.1">
+**Titolo:** Stato `tai-state.json` come sorgente del task: schema v1 e tool `tai-state.py` (show/validate/set)
+
+**Obiettivo:**
+Fissare lo schema di `.ai-context/tai-state.json` e dotarlo di un unico tool di lettura/scrittura. L'estrazione per `tid` è già in produzione (`extract-next-task.py` v2.0 legge `tid` da `--state`; `startup-llm-session.py` v2.2 passa `.ai-context/tai-state.json`): si consolida, non si riscrive.
+
+**Rischio:** R2 · **Dipendenze:** nessuna
+
+**Azioni:**
+1. Schema v1 (chiavi e ordine fissi, UTF-8 senza BOM, LF): `{"channel": "B", "role": "plan-executor", "tid": "2.2", "role-recover": "", "solution-id": "TAI"}`. `channel`: stringa non vuota (validazione sulle cartelle `skills/` solo da 2.3). `role` ∈ plan-executor, plan-definer, plan-updater, prepare-expert-system, expert-system, bug-hunter-killer. `tid`: grammatica `TID_RE` dell'estrattore, oppure `end`, oppure vuoto. `role-recover`: vuoto o un role valido. `solution-id`: prefisso dei tag di commit, alfanumerico, vuoto ammesso, statico (nessun task lo modifica); sta qui e non in governance, che deve restare stabile. Chiavi sconosciute preservate; l'estrattore continua a leggere solo `tid`.
+2. Nuovo `.turbo-ai/artifacts/tai-state.py` (CLI + funzioni importabili; riusa `TID_RE` e `tid_key` dell'estrattore): `show`, `validate`, `set [--channel] [--role] [--tid] [--role-recover] [--solution-id]`. Path di default ricavato dalla posizione dello script (root = antenato con `.turbo-ai` e `.ai-context`), `--state` per override. Scrittura atomica (temp + replace). Exit 0 ok, 1 uso scorretto, 2 validazione fallita (`[TAI-DIAG] ERROR S01 …` su stderr).
+3. `startup-llm-session.py`: dopo la lettura dello stato registrare (anche in `ToLlm.txt`) `tai-state: channel=… role=… tid=…`, oppure il motivo per cui manca o è invalido; errori di schema nel blocco TAI-DIAGNOSTICS esistente con codice `S01`. Nessuna modifica a manifest e selezione del task.
+4. `.ai-context/tai-state.json` (oggi untracked): portarlo allo schema v1 con `channel` "B", `role` "plan-executor", `tid` "2.2", `solution-id` "TAI". Il file va versionato: verificare con `git check-ignore -v .ai-context/tai-state.json` (output vuoto) e togliere eventuali regole di ignore.
+5. Test unitari con la stessa convenzione dei test dell'estrattore (individuarne la cartella con `rg -l "analyze" ToolsTests`; non creare un layout nuovo): valori validi e invalidi, chiavi sconosciute preservate, BOM e CRLF in lettura, scrittura atomica che cambia solo la chiave richiesta.
+6. A chiusura: chiedere all'utente di convertire il piano ai tag `<task tid>` rimuovendo `<next_task>` (operazione sua, con `.turbo-ai/aux-skills/plan-legacy-to-task.md`) prima di avviare 2.2. Finché `<next_task>` esiste vince lui e lo stato è ignorato (W04).
+
+**Criteri di accettazione:**
+- Un solo path per lo stato (`.ai-context/tai-state.json`) in tool, startup e test; nessuna occorrenza di `.turbo-ai/tai-state.json` nel codice (`rg`).
+- `set --tid X` modifica solo `tid`; le altre chiavi restano identiche, comprese quelle sconosciute.
+- Stesso piano e stesso stato: `info_next_task.md` identico a prima (TID e corpo).
+- `tai-state.json` versionato e valido (`validate` exit 0).
+
+##### Extra Startup Files
+- `.ai-context/tai-state.json`
+- `.turbo-ai/artifacts/startup-llm-session.py`
+- `.turbo-ai/artifacts/extract-next-task.py`
+</task>
+
+### 2.2 — Dogfooding del cambio task via stato
+<task tid="2.2">
+**Titolo:** Dogfooding del cambio task via `tai-state.json`, senza spostare tag
+
+**Obiettivo:**
+Provare in uso reale che il `tid` dello stato decide il task e che ogni anomalia è visibile, prima di costruirci sopra le skill di M2. Precondizione a cura dell'utente (il piano è suo): piano convertito ai tag `<task tid>`, `<next_task>` rimosso. La prova che è soddisfatta è la sessione stessa: `info_next_task.md` mostra `TID: 2.2` senza W01/W04.
+
+**Rischio:** R2 · **Dipendenze:** 2.1
+
+**Azioni:**
+1. Leggere `info_next_task.md`: `TID: 2.2` e nessuna diagnostica. Se compare W01 o W04 fermarsi e chiedere la conversione del piano; non aggirarla.
+2. Consegnare un solo script di verifica (ZIP FromLlm) che lavora su COPIE di piano e stato in `.turbo-ai/temp/` (mai sui file veri) ed esegue `extract-next-task.py` v2.0 nei casi: (a) tid valido → `TID: x`, exit 0; (b) tid cambiato nella copia → altro task; (c) tid inesistente → E08, exit 2; (d) stato assente → E09; (e) JSON invalido → E11; (f) `<next_task>` reintrodotto nella copia → W04 e vince `<next_task>`; (g) chiavi `channel`, `role`, `role-recover` presenti → ignorate; (h) `--list` e `--next-after` coerenti con l'ordine del piano. Esito per caso in `ToLlm.txt`.
+3. Prova end-to-end reale, a cura dell'utente: `tai-state.py set --tid 2.3`, rilancio dell'avvio sessione → `info_next_task.md` con `TID: 2.3`; sha256 di `Piano-Multi-Task.md` identico prima e dopo.
+4. Bug nel perimetro (estrattore, startup, `tai-state.py`): correggerli qui. Fuori perimetro: annotarli nell'ESITO.
+5. Lo stato resta a `tid` "2.3": è la chiusura del task.
+
+**Criteri di accettazione:**
+- Casi (a)-(h) PASS con i codici attesi.
+- Piano invariato (sha256) e nessun tag spostato per cambiare task.
+- Sessione successiva avviata direttamente su `TID: 2.3`.
+
+##### Extra Startup Files
+- `.turbo-ai/artifacts/tai-state.py`
+- `.turbo-ai/artifacts/extract-next-task.py`
+</task>
+
+### 2.3 — Layout `skills/default` + `skills/<channel>`, resolver e `switch-skill` su stato
+<task tid="2.3">
+**Titolo:** Layout `.turbo-ai/skills/default` + `.turbo-ai/skills/<channel>`, resolver e `switch-skill` che scrive il canale nello stato
+
+**Obiettivo:**
+Sostituire `.turbo-ai/docs/tool-skillsets/` e la copia `.turbo-ai/docs/skill-uso-tools.md` con `skills/default` e `skills/<channel>` (override selettivo per file). `switch-skill` scrive `channel` in `.ai-context/tai-state.json`. L'avvio sessione non cambia finché non arriva 2.4: resta una copia compatibile.
+
+**Rischio:** R3 · **Dipendenze:** 2.1
+
+**Azioni:**
+1. Inventario riferimenti: chiedere all'utente l'output di `rg -n "skill-uso-tools|tool-skillsets|switch-skill" --glob '!old.*' | Set-Clipboard -PassThru` e usarlo come elenco completo dei file da adeguare (non assumere che siano solo quelli degli Extra).
+2. Migrazione con `git mv` (storia preservata), via script FromLlm: `.turbo-ai/docs/tool-skillsets/skill-tools-use-channels-a-b_en.md` → `.turbo-ai/skills/AB/turbo-core.md`; `…-b_en.md` → `.turbo-ai/skills/B/turbo-core.md`; `…-c_en.md` → `.turbo-ai/skills/C/turbo-core.md`; `.turbo-ai/docs/tool-skillsets/gemini-micro-skill-markdown-encapsulation.md` → `.turbo-ai/aux-skills/gemini-micro-skill-markdown-encapsulation.md` (decisione dell'utente: non è una skill di canale). Contenuto invariato salvo `title`, `version`, `updated` nel frontmatter. Rimuovere `.turbo-ai/docs/tool-skillsets/` se vuota.
+3. `.turbo-ai/skills/default/`: creare gli stub dei ruoli di M3/M4 (`expert-system.md`, `prepare-expert-system.md`, `bug-hunter-killer.md`): frontmatter + poche righe in inglese (ruolo non ancora implementato, informare l'utente, non improvvisare, proporre il ritorno a `role-recover` o a plan-executor). Il contenuto vero arriva con M3/M4.
+4. Nuovo `.turbo-ai/artifacts/resolve-skills.py` (CLI + importabile): regola `skills/<channel>/<name>.md`, altrimenti `skills/default/<name>.md`; `--channel C --name N` stampa il path risolto, errore esplicito se non risolve; `--list-channels` = sottocartelle di `skills/` escluso `default`.
+5. `switch-skill.py` v2.0: menu dai canali di `--list-channels`; la scelta scrive `channel` con `tai-state.py set` (stato creato se assente con `role` "plan-executor", `tid` e `solution-id` vuoti). Compatibilità transitoria: copia di `skills/<channel>/turbo-core.md` in `.turbo-ai/docs/skill-uso-tools.md` (rimossa in 2.4). `switch-skill.cmd` resta wrapper (CRLF).
+6. Test: risoluzione (override, fallback, errore), `--list-channels`, e la scelta del canale separata dal menu (`apply_channel()`) per renderla testabile.
+
+**Fuori scope:** manifest e avvio sessione, `aaa-startup-llm-session.cmd`, contenuto delle skill. **Rollback:** revert del commit (i `git mv` tornano indietro).
+
+**Criteri di accettazione:**
+- Tre canali selezionabili (AB, B, C); la scelta scrive `channel` preservando le altre chiavi.
+- Avvio sessione invariato: stesso manifest, skill = `turbo-core` del canale scelto.
+- Nessun riferimento a `tool-skillsets` nel codice (`rg`); micro-skill Gemini in `aux-skills`.
+
+##### Extra Startup Files
+- `.turbo-ai/artifacts/switch-skill.py`
+- `.turbo-ai/switch-skill.cmd`
+- `.turbo-ai/artifacts/tai-state.py`
+</task>
+
+### 2.4 — Avvio per canale e ruolo: `<include>` e skill materializzate
+<task tid="2.4">
+**Titolo:** Avvio per canale e ruolo: skill risolte, direttiva `<include>`, skill materializzate nel bundle
+
+**Obiettivo:**
+`startup-llm-session.py` carica `turbo-core` + la skill del ruolo indicati dallo stato, materializzandole dal sorgente a ogni avvio. Così sparisce la copia `docs/skill-uso-tools.md`, che può restare indietro rispetto alla variante sorgente (oggi la copia caricata è v2.1.4 del 21/08, la variante B è stata modificata il 24/08).
+
+**Rischio:** R3 · **Dipendenze:** 2.3
+
+**Azioni:**
+1. Dallo stato: `channel` (obbligatorio) e `role` (se vuoto `plan-executor`). Stato assente o `channel` non valido: errore leggibile; `aaa-startup-llm-session.cmd` (oggi controlla `docs\skill-uso-tools.md`) richiama `switch-skill.cmd` quando stato o `channel` mancano. Una solution cliente senza `tai-state.json` e con piano legacy deve ripartire dopo `switch-skill`.
+2. Risoluzione con `resolve-skills.py`: core = `turbo-core`, ruolo = `<role>`. Ruolo non risolvibile → WARNING `S02` nel blocco TAI-DIAGNOSTICS e si carica solo il core (atteso per `plan-executor` fino a 2.5).
+3. Direttiva `<include path="X/nome.md" />` su riga propria: path relativo a `.turbo-ai/skills/`, file esatto, nessun fallback. In avvio la riga è sostituita dal contenuto del file incluso privo di frontmatter; profondità massima 5; ciclo o file mancante → errore `S03` con riga e path. Il file di primo livello resta verbatim.
+4. Output: `.ai-context/info_start_session/info_skill_<name>.md` (verificare con `git check-ignore -v` che la cartella sia ignorata, altrimenti aggiungere la regola). Manifest: al posto di `.turbo-ai/docs/skill-uso-tools.md` mettere `info_skill_turbo-core.md` e poi `info_skill_<role>.md`. Per i ruoli plan-definer e plan-updater il manifest aggiunge anche il piano attivo: path dal blocco `Active Plan` → `File` di governance con parsing dedicato (`_read_governance_key` non ha confini di parola), fallback al path attuale; lo stesso path va all'estrattore al posto del valore cablato.
+5. Rimuovere da `switch-skill.py` la copia transitoria e cancellare `docs/skill-uso-tools.md`.
+6. Audit: adeguare ogni riferimento funzionale sotto `.turbo-ai/` (output `rg` di 2.3); quelli in `ToolsTests/` sono di 2.8. Verificare con `rg -n "next_task|attached skill" --glob "*.cs"` se `SessionDirectiveBuilder.cs` e `SessionDirectiveConfig.cs` producono la direttiva di sessione citando solo `<next_task>`: se sì allinearla (task corrente = `TID:` di `info_next_task.md`, skill al plurale) con rebuild di `ContextBundler.exe`; se sproporzionato, dichiararlo come debito per 2.10.
+7. Test: espansione include (ciclo, profondità, file mancante, frontmatter), composizione del manifest per i ruoli plan-executor e plan-definer, parser degli extra-files e dell'override del changelog invariati sul solo corpo del task.
+
+**Fuori scope:** contenuto delle skill. **Rollback:** revert del commit.
+
+**Criteri di accettazione:**
+- Sessione su canale B: bundle con core e ruolo materializzati, nessun `docs/skill-uso-tools.md`.
+- Fixture di test con `<include>` espanso correttamente; il vero canale AB arriva con 2.6.
+- `ToLlm.txt` riporta le skill risolte; solution legacy senza stato riparte dopo `switch-skill`.
+
+##### Extra Startup Files
+- `.turbo-ai/artifacts/startup-llm-session.py`
+- `.turbo-ai/aaa-startup-llm-session.cmd`
+- `.turbo-ai/artifacts/resolve-skills.py`
+- `.turbo-ai/artifacts/tai-state.py`
+- `.turbo-ai/artifacts/switch-skill.py`
+</task>
+
+### 2.5 — Scomposizione: `turbo-core` e `plan-executor`
+<task tid="2.5">
+**Titolo:** Scomposizione della skill B monolitica in `turbo-core` e `plan-executor`
+
+**Obiettivo:**
+Spezzare la skill di canale B in `turbo-core` (caricato sempre) e `plan-executor` (ruolo di esecuzione task), così i ruoli che non eseguono task (plan-definer, plan-updater) caricano solo il core.
+
+**Rischio:** R3 · **Dipendenze:** 2.4
+
+**Azioni:**
+1. Sorgente: `.turbo-ai/skills/B/turbo-core.md`, già nel bundle come skill materializzata (canale attivo B; altrimenti `switch-skill.cmd` prima di iniziare). Mappare ogni paragrafo del monolite a core o executor in una tabella nell'ESITO: nessuna regola persa, nessuna duplicata. Partenza proposta: core = §1-8 e §12 (ruolo, stile, sessione e context-request, rischio, script e UTF-8, contratto ZIP, comandi, artefatti, controllo secondario); executor = §9 (verifica e Git), §10 (piano, governance, chiusura), §11 (documentazione e changelog) + ciclo del task (leggere `TID:` in `info_next_task.md`, eseguire il contratto del task).
+2. Nel core una sezione breve "state and roles" in inglese: stato in `.ai-context/tai-state.json`; il ruolo attivo è la skill caricata dopo il core; il cambio ruolo lo propone l'LLM e lo esegue l'utente con `tai-state.py`; rimandi `§N` interni riscritti.
+3. Nuovo `.turbo-ai/skills/default/plan-executor.md` con regola di chiusura transitoria: a task completato chiedere all'utente di aggiornare `tid` con `tai-state.py set --tid <prossimo>`. L'automazione è di 2.9: non anticiparla.
+4. Frontmatter (`title`, `version`, `updated`, `audience`, `mode`) coerente; testi in inglese, zero prosa esplicativa (token discipline di governance).
+5. Misurare e riportare nell'ESITO i byte di monolite, core, core+executor.
+6. Governance snellita, con modifica una tantum via ZIP con script (preservando i fine riga del file): spostare in `turbo-core` il blocco "Token Discipline" (skill senza prosa esplicativa; governance sintetica e senza stato del piano; piano di proprietà dell'utente che l'LLM non legge, salvo i ruoli plan-definer e plan-updater di 2.7) e toglierlo dalla governance. Nel blocco di override documentazione aggiornare il riferimento obsoleto a `skill-uso-tools.md §11` con nome e sezione nuovi (la sezione 11 passa a plan-executor). In governance restano solo Identity, Active Plan, ContextBundler, override documentazione e regola `versione-turbo-ai`. Dopo questo task i task di M2 non toccano più la governance.
+7. Riscrivere in `plan-executor` il §10 attuale, che impone di chiedere all'utente di aggiornare `SOLUTION_GOVERNANCE.md` a ogni cambio di stato operativo e di salvarvi le info per riprendere la sessione. Con M2 lo stato sta in `tai-state.json` e il resto in `info_git.txt` e `info_next_task.md`: nessun aggiornamento di governance per le transizioni di task. Nel §9 la frase "commit boundaries and messages follow project governance" rimanda per ora alla regola del task (il tag di commit arriva con 2.9).
+
+**Fuori scope:** varianti AB e C (2.6), plan-definer e plan-updater (2.7), automazione del `tid` (2.9), altre modifiche a governance oltre al punto 6. **Rollback:** revert del commit.
+
+**Criteri di accettazione:**
+- Tabella di mappatura completa: nessuna regola persa.
+- core+executor ≤ monolite; il core non contiene regole di esecuzione task (Git, chiusura).
+- Avvio su B carica core+executor senza `S02`; nessun rimando a sezioni inesistenti.
+- Governance con le sole sezioni elencate al punto 6 e nessuna regola persa dal blocco rimosso (mappatura nell'ESITO); il §10 non chiede più aggiornamenti di governance a ogni task.
+
+##### Extra Startup Files
+- nessuno
+</task>
+
+### 2.6 — Varianti AB e C sulla scomposizione
+<task tid="2.6">
+**Titolo:** Varianti AB e C riscritte come delta sulla scomposizione di B
+
+**Obiettivo:**
+Portare i canali AB e C sul nuovo layout riducendo la duplicazione rispetto a B: dove la variante è B più aggiunte usare `<include path="B/turbo-core.md" />` e scrivere solo il delta.
+
+**Rischio:** R2 · **Dipendenze:** 2.5
+
+**Azioni:**
+1. Diff ragionato tra i monoliti attuali di AB e C e il testo di B (core e executor di 2.5 sono nel bundle come skill materializzate).
+2. AB: `.turbo-ai/skills/AB/turbo-core.md` = frontmatter + `<include path="B/turbo-core.md" />` + solo il delta del canale A (ruolo agentico esecutore, passaggi B↔A). Se il diff tocca regole di esecuzione task, override `.turbo-ai/skills/AB/plan-executor.md` con `<include path="default/plan-executor.md" />` + delta.
+3. C: stessa tecnica se C è B più aggiunte. Se C sostituisce o rimuove parti (consegna senza ZIP con `FromC-*.py`), resta standalone: `<include>` non supporta rimozioni e non va esteso. Override del solo `plan-executor.md` se serve. Dichiarare la scelta nell'ESITO.
+4. Checklist di non-regressione nell'ESITO: ogni § dei due monoliti originali è nel delta, ereditato via include o scartato di proposito.
+5. Test: espansione del vero AB e confronto con il testo atteso.
+
+**Fuori scope:** modifiche a B, plan-definer e plan-updater. **Rollback:** revert del commit.
+
+**Criteri di accettazione:**
+- Flatten di AB e di C equivale ai vecchi monoliti per regole (checklist completa).
+- Duplicazione ridotta rispetto a B, con byte prima e dopo nell'ESITO.
+- Avvio con canale AB e con canale C senza `S02` né `S03`.
+
+##### Extra Startup Files
+- `.turbo-ai/skills/AB/turbo-core.md`
+- `.turbo-ai/skills/C/turbo-core.md`
+</task>
+
+### 2.7 — Skill `plan-definer` e `plan-updater`
+<task tid="2.7">
+**Titolo:** Skill dei ruoli `plan-definer` e `plan-updater`
+
+**Obiettivo:**
+Scrivere le due skill che costruiscono e aggiornano il piano. Sono i soli ruoli con il piano nel bundle (2.4) e producono task autosufficienti. Le skill di M3/M4 restano segnaposto.
+
+**Rischio:** R2 · **Dipendenze:** 2.5
+
+**Azioni:**
+1. `.turbo-ai/skills/default/plan-definer.md` (inglese, concisa): (a) il piano concluso va spostato in `.ai-context/PianiCompletati/` prima di scrivere il nuovo; (b) sintassi: milestone `## M<n>`, ogni task come heading `###` seguito dalla coppia `<task tid="a.b.c">` e `</task>`, ciascun tag su riga propria (altrimenti l'estrattore non li vede: E01/E10), tid strettamente crescenti, sotto-livelli ammessi; (c) template del task: titolo, obiettivo, azioni, criteri di accettazione, rischio R1-R4, dipendenze, Extra Startup Files con path esatti senza wildcard (layout ignoto: prima `ls.txt`, poi context-request); (d) ogni task basta a una sessione nuova, denso, senza capitoli introduttivi; ordine coerente con le dipendenze, nessun ciclo; (e) consegna del piano via ZIP FromLlm in `.ai-context/<alias>/`; (f) chiusura: `extract-next-task.py <piano> --diagnose` senza errori e `--list`; indicare all'utente `tai-state.py set --role plan-executor --tid <primo tid>` e, per l'alias, l'aggiornamento di `Active Plan` in governance (a cura sua).
+2. `.turbo-ai/skills/default/plan-updater.md`: modifica di un piano esistente. Conversione del legacy (`<next_task>` → tag `<task tid>`, `tid` nello stato, `<next_task>` rimosso) con le regole di `.turbo-ai/aux-skills/plan-legacy-to-task.md`, integrate qui o referenziate: decidere se l'aux-skill resta o diventa ridondante e dichiararlo nell'ESITO. Mai rinumerare tid di task già completati; dopo ogni modifica `--diagnose` pulito; a fine lavoro passaggio a `plan-executor`.
+3. Dichiarare in entrambe, in modo esplicito e prevalente per quel ruolo, l'eccezione alla regola "l'LLM non legge il piano" (nei due ruoli il piano è nel bundle). È funzionamento standard del meccanismo: sta nelle skill, non in governance, che resta riservata alle particolarità della solution (path di documentazione, base64 del ContextBundler e simili).
+4. Test: un piano d'esempio scritto seguendo plan-definer, passato a `extract-next-task.py --diagnose` e `--list`, come fixture minima.
+
+**Fuori scope:** automazione del `tid` e dei comandi di stato (2.9). **Rollback:** revert del commit.
+
+**Criteri di accettazione:**
+- Le due skill si caricano per i rispettivi ruoli senza `S02`.
+- Fixture di piano con 0 errori di diagnostica.
+- Ciascuna skill sensibilmente più piccola del core (byte nell'ESITO).
+
+##### Extra Startup Files
+- `.turbo-ai/aux-skills/plan-legacy-to-task.md`
+- `.ai-context/ZebraVerde/Specifica-T1.0-estrazione-task-tid.md`
+</task>
+
+### 2.8 — Adeguamento di `ToolsTests/skill-verification` al nuovo layout
+<task tid="2.8">
+**Titolo:** Adeguamento della suite `ToolsTests/skill-verification` al layout skill di M2
+
+**Obiettivo:**
+La suite usa la "skill di Canale B corrente" copiata da `docs/skill-uso-tools.md`, che non esiste più. Riallinearla alle skill risolte per canale e ruolo senza aggiungere scenari.
+
+**Rischio:** R2 · **Dipendenze:** 2.6
+
+**Azioni:**
+1. Inventario: `rg -n "skill-uso-tools|tool-skillsets|switch-skill|catsw-utility" ToolsTests` a cura dell'utente (output con `Set-Clipboard -PassThru`). I path degli Extra sono noti dalla struttura della suite e non verificati: se uno manca nel bundle chiedere `ls.txt` con target `ToolsTests`.
+2. `verifica-skill.cmd`: la skill da copiare nella testdir dello scenario diventa quella risolta per il `channel` dello scenario (`resolve-skills.py` più espansione degli include di 2.4), non il file `docs/skill-uso-tools.md`.
+3. La copia parziale di `.turbo-ai` nelle testdir deve includere i file introdotti da M2 che l'avvio richiede (`skills/`, `resolve-skills.py`, `tai-state.py`, `startup-llm-session.py` aggiornato).
+4. `_common/validators.py` e le fixture `info_next_task.md`: verificare che non dipendano dai vecchi percorsi né dall'assenza dell'intestazione `TID:`.
+5. Prova minima: `setup` dello scenario 01 con testdir funzionante. Se non eseguita, dichiararla non verificata nell'ESITO con il motivo.
+
+**Fuori scope:** nuovi scenari, rilancio completo dei 7 scenari, progetto canarino. **Rollback:** revert del commit.
+
+**Criteri di accettazione:**
+- Nessun riferimento ai vecchi percorsi in `ToolsTests` (`rg`).
+- `setup` di almeno lo scenario 01 produce una testdir con le nuove skill, oppure è dichiarato non verificato.
+
+##### Extra Startup Files
+- `ToolsTests/skill-verification/README.md`
+- `ToolsTests/skill-verification/verifica-skill.cmd`
+- `ToolsTests/skill-verification/_common/validators.py`
+</task>
+
+### 2.9 — Tracciamento `tid`: avanzamento, cambio ruolo, tag di commit
+<task tid="2.9">
+**Titolo:** Avanzamento deterministico del `tid`, cambio ruolo con recupero e tag di commit `[<solution-id>-<alias>-<tid>]`
+
+**Obiettivo:**
+Chiudere il ciclo del task: a fine task lo stato avanza al `tid` successivo (ordine di documento del piano, già garantito crescente dall'estrattore), i ruoli sospensivi si recuperano, il commit porta il tag del task COMPLETATO.
+
+**Rischio:** R3 · **Dipendenze:** 2.5, 2.7
+
+**Azioni:**
+1. `tai-state.py`, nuovi comandi. `advance`: solo con `role` plan-executor e piano senza ERROR né `<next_task>`; usa `extract-next-task.py --next-after <tid>` sul piano attivo (path da governance come in 2.4); `(none)` → `tid` = `end`; errori o legacy → stato intatto, exit 2, ACTION plan-updater; stampa le righe fisse `COMPLETED_TID: x`, `NEXT_TID: y|end`, `COMMIT_TAG: [<solution-id>-<alias>-x]` e con `end` le opzioni plan-updater | plan-definer | expert-system. `enter-role R [--recover X]`: per bug-hunter-killer salva il ruolo corrente in `role-recover`, per prepare-expert-system `--recover expert-system`. `restore`: `role` = `role-recover`, `role-recover` svuotato. Guardia: entrare in plan-executor con `tid` end, vuoto o assente da `--list` → exit 2, messaggio e opzioni, stato intatto. `tag [--tid X]` e `check-commit --tid X [--ref HEAD]` verificano che l'oggetto del commit inizi col tag atteso.
+2. Sorgenti del tag: `solution-id` da `.ai-context/tai-state.json` (statico, fissato in 2.1); alias da `Active Plan` → `Alias` di governance, in sola lettura. La governance non si modifica in questo task e non riceve campi nuovi. Se manca `solution-id` o alias: errore con il comando esatto da lanciare (`tai-state.py set --solution-id TAI`).
+3. Avvio: con `tid` = end, oppure ruolo plan-executor e `tid` non risolvibile, non estrarre; `info_next_task.md` riporta `TID: end` o `TID: (nessuno)` con spiegazione e opzioni nel blocco TAI-DIAGNOSTICS, non un E08 anonimo.
+4. `plan-executor.md`: sostituire la chiusura transitoria di 2.5. Verifica positiva → ZIP di chiusura il cui script esegue `tai-state.py advance`, fa `git add` dello scope verificato più `.ai-context/tai-state.json` e propone `git commit -m "<COMMIT_TAG> - <descrizione breve>"`, poi `check-commit`. Il tag usa sempre il tid completato (nello stato c'è già il prossimo). Nessun commit senza verifica positiva. Con `NEXT_TID` = end proporre il cambio ruolo.
+5. Test: avanzamento 2.3 → 2.3.1 → 2.4 (sotto-livelli), ultimo → end, piano con E03 → stato intatto, piano legacy → rifiuto, tag corretto ed errato, `enter-role` e `restore`, guardia su end.
+
+**Fuori scope:** contenuto delle skill di M3/M4, push, hook Git, qualsiasi modifica a governance. **Rollback:** revert del commit; lo stato si ripristina a mano con `tai-state.py set`.
+
+**Criteri di accettazione:**
+- Il commit di chiusura di questo stesso task usa `[TAI-ZebraVerde-2.9]`, con `tai-state.json` già sul `tid` successivo, e `check-commit` PASS.
+- Con `end` o `tid` non risolvibile l'avvio propone il cambio ruolo senza E08 anonimo.
+- Test dei casi del punto 5 PASS.
+
+##### Extra Startup Files
+- `.turbo-ai/artifacts/tai-state.py`
+- `.turbo-ai/artifacts/extract-next-task.py`
+- `.turbo-ai/artifacts/startup-llm-session.py`
+</task>
+
+### 2.10 — Allineamento TDM, changelog e versione
+<task tid="2.10">
+**Titolo:** Allineamento del TDM (`TurboAI.md`), `Documentation/Changelog.md` e incremento di versione
+
+**Obiettivo:**
+Documentare M2 come realizzata nel codice: macchina a stati, override per canale, skill modulari, ciclo del `tid`, e incrementare la versione.
+
+**Rischio:** R1 · **Dipendenze:** 2.9
+
+**Azioni:**
+1. Individuare `TurboAI.md` (non compare nell'`ls.txt` del target Tools) con `rg --files -g TurboAI.md` a cura dell'utente e richiederlo con context-request.
+2. Allineare il TDM a ciò che esiste: `tai-state.json` e ruoli (con recupero), `skills/default` + `skills/<channel>` e `<include>`, skill materializzate in avvio, ciclo `tid` (estrazione, avanzamento, `end`), accesso al piano dei soli plan-definer e plan-updater, tag di commit, `aux-skills`, e il principio che la governance contiene solo le particolarità della solution. Rimuovere dal testo `docs/skill-uso-tools.md` e `tool-skillsets`. Incrementare la versione di `TurboAI.md`.
+3. `Documentation/Changelog.md`: nuova sezione sopra l'ultima versione (oggi 1.2.3, da incrementare di minor → 1.3.0), con lo stesso formato di `info_Changelog.md`; storia intatta. Allineare `versione-turbo-ai` in `.turbo-ai/Readme.md` con la regola di governance (con sezione Unreleased, ultima versione incrementata e alpha temporaneo). Per l'override di governance i riferimenti agentici sono ammessi nella documentazione di TurboAI.
+4. Elencare nel changelog o nell'ESITO i debiti dichiarati nei task precedenti (es. direttiva di sessione in C# di 2.4).
+5. Chiusura di M2: chiedere all'utente il passaggio al primo `tid` di M3 oppure `end`.
+
+**Criteri di accettazione:**
+- Il TDM descrive solo ciò che esiste nel codice.
+- Versioni di `TurboAI.md`, changelog e `Readme.md` coerenti.
+- Nessun riferimento residuo ai vecchi percorsi (`rg`).
+
+##### Extra Startup Files
+- `.turbo-ai/Readme.md`
+</task>
