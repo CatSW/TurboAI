@@ -3,7 +3,7 @@ title: skill-markdown-encapsulation
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
 description: "Previene il troncamento dell'output markdown tramite la regola dell'envelope a 10 backtick"
-version: 1.2.0
+version: 1.2.1
 audience: LLM
 mode: Channel C
 ---

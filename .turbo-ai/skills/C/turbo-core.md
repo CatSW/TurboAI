@@ -1,9 +1,9 @@
 ---
-title: skill-tools-use-channels-c
+title: turbo-core-c
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.1.0
-updated: 2026-08-24
+version: 1.1.1
+updated: 2026-12-09
 audience: LLM
 mode: Channel C
 ---

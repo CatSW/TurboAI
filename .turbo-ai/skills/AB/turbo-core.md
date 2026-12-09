@@ -1,9 +1,9 @@
 ---
-title: skill-tools-use-channels-a-b
+title: turbo-core-ab
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 2.2.1
-updated: 2026-08-24
+version: 2.2.2
+updated: 2026-12-09
 audience: LLM
 mode: Channel A + B
 ---

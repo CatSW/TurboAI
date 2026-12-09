@@ -1,9 +1,9 @@
 ---
-title: skill-tools-use-channels-b
+title: turbo-core-b
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 2.2.1
-updated: 2026-08-24
+version: 2.2.2
+updated: 2026-12-09
 audience: LLM
 mode: Channel B
 ---
@@ -79,6 +79,8 @@ When defining or updating a task in the plan:
 - Use standard context-requests only for context discovered during task execution.
 
 ### At startup:
+
+No explicit user request (bundle/files only): do not ask what to do. Execute the task in `info_next_task.md` (header `# Next task`) per its contract.
 
 1. Read the startup bundle, `SOLUTION_GOVERNANCE.md`, active plan and included skill before asking for anything else.
 2. If `ls.txt` is already included, do not request it again.
