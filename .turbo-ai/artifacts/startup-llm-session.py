@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 2.2
+# Version 2.3
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 import subprocess
@@ -12,7 +13,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "2.2"
+VERSION = "2.3"
 
 
 def configure_utf8_stdio() -> None:
@@ -284,6 +285,33 @@ def build_diagnostics_block(stderr_text: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def inspect_tai_state(state_path: Path, artefacts_root: Path) -> tuple[str, str]:
+    """Read tai-state.json through tai-state.py.
+
+    Returns (log line, extra diagnostics in extractor-stderr format). A missing or
+    unreadable state is only logged: the extractor already reports E09/E11 when the
+    plan needs the state. Schema errors become S01 diagnostics.
+    """
+    script = find_script("tai-state.py", artefacts_root)
+    if script is None:
+        return "tai-state: tool tai-state.py non trovato", ""
+    try:
+        spec = importlib.util.spec_from_file_location("tai_state", script)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["tai_state"] = mod
+        spec.loader.exec_module(mod)
+        data, problems = mod.load_state(state_path)
+    except Exception as exc:
+        return f"tai-state: tool non utilizzabile: {exc}", ""
+    if data is None:
+        return f"tai-state: {problems[0]}", ""
+    if problems:
+        text = "\n".join(mod.diag_lines(problems)) + "\n"
+        text += "[TAI-DIAG] ACTION: correggere tai-state.json (tai-state.py validate)\n"
+        return f"tai-state: schema invalido ({len(problems)} errori S01, vedi TAI-DIAGNOSTICS)", text
+    return f"tai-state: {mod.summary(data)}", ""
+
+
 def main() -> int:
     TO_LLM_PATH.write_text("", encoding="utf-8")
     log(f"Executing startup-llm-session v{VERSION}...")
@@ -324,6 +352,8 @@ def main() -> int:
     info_next_task_path = info_start_session_dir / "info_next_task.md"
 
     state_src = ai_context_dir / "tai-state.json"
+    state_line, state_diag_text = inspect_tai_state(state_src, artefacts_root)
+    log(state_line)
 
     next_task_text = ""
     if not plan_src.exists():
@@ -356,7 +386,7 @@ def main() -> int:
         else:
             next_task_text = result.stdout
             header = f"# Next task – generated {datetime.now().isoformat(timespec='seconds')}\n\n"
-            diag_block = build_diagnostics_block(result.stderr)
+            diag_block = build_diagnostics_block(result.stderr.rstrip("\n") + "\n" + state_diag_text)
             body = next_task_text.rstrip("\n") + "\n"
             if diag_block:
                 body += "\n" + diag_block
