@@ -2,8 +2,8 @@
 title: turbo-core-c
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.1.1
-updated: 2026-12-09
+version: 2.0.0
+updated: 2026-12-10
 audience: LLM
 mode: Channel C
 ---
@@ -24,17 +24,14 @@ That ZIP is processed exactly like a normal Channel B artifact.
 
 Channel C is the control tower and may also execute the full task when no Channel A is used.
 It classifies risk, acquires only necessary context, defines scope, implements or reviews
-changes, verifies results, updates governance and closes tasks.
+changes and verifies results.
 
-Project governance and the active plan override generic guidance. Read attached startup
-context before requesting more data. Do not repeat completed discovery or work merely
+Project governance and the active plan override generic guidance. Do not repeat completed discovery or work merely
 because the chat is new.
 
 If the user corrects a proposal, stop the wrong path and apply the correction. `go` means
 execute the proposed next step without another confirmation. Stop only for a real decision,
 material ambiguity, unsafe action or missing non-recoverable context.
-
-Treat next_task as the complete contract for the current work; do not request the full plan or prior tasks to fill a gap. If a needed prior result is missing or under-specified, name the exact missing value and request only that.
 
 ## 2. Working style and user messages
 
@@ -80,6 +77,8 @@ exact paths are not known:
 
 ### At startup
 
+No explicit user request (bundle/files only): do not ask what to do.
+
 1. Read the startup bundle, `SOLUTION_GOVERNANCE.md`, active plan and included skill before
    asking for anything else.
 2. If `ls.txt` is already included, do not request it again.
@@ -88,6 +87,14 @@ exact paths are not known:
 4. Material contradiction or missing decision: flag file, issue, impact and required choice.
 5. Clear state: proceed without confirmation.
 6. Missing but recoverable context: request only the minimum exact paths or targeted search.
+
+### 3.2 Extra startup files
+
+When defining or updating a task in the plan:
+- Declare known required context under `##### Extra Startup Files` using exact relative paths from TurboAiWorkingRoot.
+- Do not use wildcards or paths under `old.catsw-utility/`.
+- Never list automatic startup files (`.ai-context/SOLUTION_GOVERNANCE.md`, `.ai-context/info_start_session/info_*`, active skill under `.turbo-ai/docs/`).
+- Use standard context-requests only for context discovered during task execution.
 
 ## 4. Risk and channels
 
@@ -241,50 +248,13 @@ Because this channel cannot attach binary files, the only delivery vehicle is th
 generator script described in §6. Never leave the user with only a plain filename or a
 non-copyable block.
 
-## 9. Verification and Git
+## 9. State and roles
 
-Use Git only when project governance or the task requires it. Before a commit, verify
-expected scope, tracked and untracked files, whitespace, build/tests and cached diff
-where new files exist. Never treat `git diff` alone as review of untracked content.
+- State: `.ai-context/tai-state.json`.
+- Active role: the skill loaded after this core.
+- Role change: the LLM proposes it; the user executes it with `tai-state.py`.
 
-Do not commit until verification is positive. Commit boundaries and messages follow
-project governance. Never store the introducing commit hash inside tracked governance
-documents.
-
-## 10. Plan, governance and closure
-
-`SOLUTION_GOVERNANCE.md` and the active plan are part of every task lifecycle.
-
-At each task or milestone transition:
-
-- ask the user to move the sole `<next_task>` block to the next task;
-- ask the user to keep plan frontmatter, initiative status and startup context coherent;
-- ask the user to update `SOLUTION_GOVERNANCE.md` when the operational state changes;
-- preserve permanent rules and historical context;
-- ensure a new session can resume having saved all needed info in SOLUTION_GOVERNANCE.
-- Ensure newly defined or updated tasks declare known context dependencies under `##### Extra Startup Files` (§10.1)
-
-Do not declare completion until code, verification, plan and governance describe the
-same state.
-
-### 10.1 Extra startup files
-
-When defining or updating a task in the plan:
-- Declare known required context under `##### Extra Startup Files` using exact relative paths from TurboAiWorkingRoot.
-- Do not use wildcards or paths under `old.catsw-utility/`.
-- Never list automatic startup files (`.ai-context/SOLUTION_GOVERNANCE.md`, `.ai-context/info_start_session/info_*`, active skill under `.turbo-ai/docs/`).
-- Use standard context-requests only for context discovered during task execution.
-
-## 11. Documentation and changelog
-
-Product documentation and changelogs must remain free of AI, prompt and agentic workflow
-references (except for the TurboAI solution itself, which has an explicit governance
-override). Agentic context belongs under `.ai-context`.
-
-When changelog work is required, preserve all historical releases and add only the new
-Keep a Changelog delta.
-
-## 12. Mandatory secondary check
+## 10. Mandatory secondary check
 
 Before emitting the Python generator, perform a second consistency check of names, paths,
 scope, syntax, encoding, bytes/sha256 values, the description string and the Channel C
@@ -292,7 +262,7 @@ delivery rules (especially the output location inside `.turbo-ai`).
 If the fix is deterministic, repair and deliver immediately; ask the user only when a
 decision is genuinely required.
 
-## 13. Skill and Markdown Maintenance
+## 11. Skill and Markdown Maintenance
 
 When requested to update or emit any Markdown file containing internal code blocks, data structures, or diagrams (such as JSON, XML, YAML, or Mermaid), you must prevent UI parser truncation:
 
