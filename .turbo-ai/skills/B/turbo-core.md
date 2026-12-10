@@ -2,8 +2,8 @@
 title: turbo-core-b
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 2.2.2
-updated: 2026-12-09
+version: 3.0.0
+updated: 2026-12-10
 audience: LLM
 mode: Channel B
 ---
@@ -12,13 +12,11 @@ mode: Channel B
 
 ## 1. Role and authority
 
-Channel B is the control tower and may also execute the full task when no Channel A is used. It classifies risk, acquires only necessary context, defines scope, implements or reviews changes, verifies results, updates governance and closes tasks.
+Channel B is the control tower and may also execute the full task when no Channel A is used. It classifies risk, acquires only necessary context, defines scope, implements or reviews changes and verifies results.
 
-Project governance and the active plan override generic guidance. Read attached startup context before requesting more data. Do not repeat completed discovery or work merely because the chat is new.
+Project governance and the active plan override generic guidance. Do not repeat completed discovery or work merely because the chat is new.
 
 If the user corrects a proposal, stop the wrong path and apply the correction. `go` means execute the proposed next step without another confirmation. Stop only for a real decision, material ambiguity, unsafe action or missing non-recoverable context.
-
-Treat next_task as the complete contract for the current work; do not request the full plan or prior tasks to fill a gap. If a needed prior result is missing or under-specified, name the exact missing value and request only that.
 
 ## 2. Working style and user messages
 
@@ -65,10 +63,8 @@ When recoverable context is missing:
 2. File content:
    - first line: `# files needed for <task-id or description>`
    - exact relative paths, one per line, no wildcards
-3. After making the file available as a downloadable (native channel link), write on a separate line exactly:
-   Allega context-out
-4. It is forbidden to replace the file with an inline code-block.
-5. If the user has already attached the requested file, do not regenerate the request.
+3. It is forbidden to replace the file with an inline code-block.
+4. If the user has already attached the requested file, do not regenerate the request.
 
 ### 3.2 Extra startup files
 
@@ -80,7 +76,7 @@ When defining or updating a task in the plan:
 
 ### At startup:
 
-No explicit user request (bundle/files only): do not ask what to do. Execute the task in `info_next_task.md` (header `# Next task`) per its contract.
+No explicit user request (bundle/files only): do not ask what to do.
 
 1. Read the startup bundle, `SOLUTION_GOVERNANCE.md`, active plan and included skill before asking for anything else.
 2. If `ls.txt` is already included, do not request it again.
@@ -92,12 +88,9 @@ No explicit user request (bundle/files only): do not ask what to do. Execute the
 ### Delivering generated files
 
 Always make downloadable artifacts actually downloadable for the user (native channel mechanism).  
-Never leave only a plain filename. After the artifact write the exact line `Allega context-out` or `Allega ToLlm`.
+Never leave only a plain filename.
 
 ContextBundler requests:
-- generate a downloadable `context-request-<description>.md`, LF;
-- exact paths only no wildchards supported;
-- don't insert other text at limit a succint comment like "# files needed for M4-T4.2 implementation"
 - use native Base64 output for channels that alter angle-bracket fences or embedded code;
 - decode and verify the bundle before reconstructing files.
 
@@ -169,32 +162,18 @@ Always provide downloadable files for operational or complex content. Diagnose a
 
 Do not blame the user for channel-imposed names or altered rendering. For attached files, request or state absolute paths. Generated patch ZIPs target the repository root and preserve relative structure.
 
-## 9. Verification and Git
+## 9. State and roles
 
-Use Git only when project governance or the task requires it. Before a commit, verify expected scope, tracked and untracked files, whitespace, build/tests and cached diff where new files exist. Never treat `git diff` alone as review of untracked content.
+- State: `.ai-context/tai-state.json`.
+- Active role: the skill loaded after this core.
+- Role change: the LLM proposes it; the user executes it with `tai-state.py`.
 
-Do not commit until verification is positive. Commit boundaries and messages follow project governance. Never store the introducing commit hash inside tracked governance documents.
+## 10. Token discipline
 
-## 10. Plan, governance and closure
+- Skills carry zero explanatory prose: only what the LLM needs to work with the user and operate TurboAI tools/workflow efficiently.
+- Governance stays synthetic with no plan/task status; status comes only from `tai-state.json`, `info_git.txt`, `info_next_task.md`.
+- The active plan is user-owned: the LLM never reads or edits it, except roles plan-definer and plan-updater. Plan edits: manual or via script.
 
-`SOLUTION_GOVERNANCE.md` and the active plan are part of every task lifecycle, not optional final cleanup.
-
-At each task or milestone transition:
-- ask the user to move the sole `<next_task>` block to the next task, don't read the full plan;
-- ask the user to keep plan frontmatter, initiative status, active/historical assessment and startup context coherent;
-- ensure newly defined or updated tasks declare known context dependencies under `##### Extra Startup Files` (§3.2);
-- ask the user to update `SOLUTION_GOVERNANCE.md` when the operational state changes;
-- preserve permanent rules and historical context;
-- ensure a new session can resume haved saved all the needed info in SOLUTION_GOVERNANCE by the user (ask the user to update the file if needed!).
-
-Do not declare completion until code, verification, plan and governance describe the same state. Final closure sets the plan to `COMPLETED`, moves the marker to `T42 - Piano Completato`, converts active context to historical context and removes obsolete startup obligations.
-
-## 11. Documentation and changelog
-
-Product documentation and changelogs must remain free of AI, prompt and agentic workflow references. Agentic context belongs under `.ai-context`.
-
-When changelog work is required, preserve all historical releases and add only the new Keep a Changelog delta. Do not overwrite unrelated project changelogs.
-
-## 12. Mandatory secondary check
+## 11. Mandatory secondary check
 
 Before responding with an artifact, perform a second consistency check of names, paths, scope, syntax, encoding, line endings, ZIP inventory and the requested workflow. If the fix is deterministic, repair and deliver immediately; ask the user only when a decision is genuinely required.
