@@ -6,15 +6,26 @@ type: changelog
 product: Turbo-AI Tools
 solution: ContextBundler
 project: ContextBundler
-version: 1.2
 license: MIT
-updated: 2026-08-12
+updated: 2026-12-10
 ---
 # Changelog ContextBundler
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
 
-## [Unreleased]
+## [1.5.0] - 2026-12-10
+
+- aggiornamento pacchetti nuget
+- supporto alle tag <item> al posto delle tag <next_task> in riferimento a `.ai-context/Piano-Multi-Task.md`
+
+## [1.4.0] - 2026-08-21
+
+- T8.1_Estemporaneo - ContextBundler: session directive block + appsettings.json
+
+## [1.3.0] - 2026-08-19
+
+- scrive anche TurboAiWorkingRoot
+- Configurable ContextBundler output mode
 
 ## [1.2.0] - 2026-08-12
 

@@ -14,7 +14,7 @@ internal static class SessionDirectiveConfig
         "  \"SessionDirective\": {\n" +
         "    \"Enabled\": true,\n" +
         "    \"DirectiveLines\": [\n" +
-        "      \"Read this bundle's governance, the active plan's <next_task> block, and the attached skill in full before asking for anything else.\",\n" +
+        "      \"Read this bundle's governance, info_next_task.md, and the attached skill in full before asking for anything else.\",\n" +
         "      \"If the state is clear (no material contradiction), proceed directly per the skill contract - do not wait for a \\\"go\\\" or ask for confirmation.\",\n" +
         "      \"If something is missing or genuinely ambiguous, name the exact missing value or decision and request only that.\"\n" +
         "    ]\n" +

@@ -35,7 +35,7 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 
 ### Added
 
-- implementato - [agosto-rosso-T2.1] modifia gestione list-files
+- implementato - [agosto-rosso-T2.1] modifica gestione list-files
 - implementato - [agosto-rosso-T1.2] Posizioni iniziali sfalsate per le finestre dei watcher
 - implementato - [agosto-rosso-T1.1] aggiornate skill per il supporto alla funzionalia' introdotto in Turbo-AI 1.1.1 " Extra Startup Files"
 

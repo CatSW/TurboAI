@@ -2,7 +2,7 @@
 title: turbo-core-c
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 2.0.0
+version: 2.0.1
 updated: 2026-12-10
 audience: LLM
 mode: Channel C
@@ -79,14 +79,16 @@ exact paths are not known:
 
 No explicit user request (bundle/files only): do not ask what to do.
 
-1. Read the startup bundle, `SOLUTION_GOVERNANCE.md`, active plan and included skill before
-   asking for anything else.
+1. Read the startup bundle, `SOLUTION_GOVERNANCE.md` and included skill before asking for
+   anything else.
 2. If `ls.txt` is already included, do not request it again.
-3. Compare plan status, sole `<next_task>` marker, governance state, known baseline and
-   current scope.
-4. Material contradiction or missing decision: flag file, issue, impact and required choice.
-5. Clear state: proceed without confirmation.
-6. Missing but recoverable context: request only the minimum exact paths or targeted search.
+3. Compare `tai-state.json`, `info_next_task.md`, `info_git.txt`, governance, known baseline
+   and current scope.
+4. If `info_next_task.md` contains a `TAI-DIAGNOSTICS` block, report it first and follow the
+   indicated action.
+5. Material contradiction or missing decision: flag file, issue, impact and required choice.
+6. Clear state: proceed without confirmation.
+7. Missing but recoverable context: request only the minimum exact paths or targeted search.
 
 ### 3.2 Extra startup files
 

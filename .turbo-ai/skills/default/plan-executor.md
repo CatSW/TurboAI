@@ -1,6 +1,6 @@
 ---
 title: plan-executor
-version: 1.0.0
+version: 1.0.1
 updated: 2026-12-10
 audience: LLM
 mode: Role plan-executor
@@ -24,12 +24,12 @@ Do not commit until verification is positive. Commit boundaries and messages fol
 Task transitions do not touch `SOLUTION_GOVERNANCE.md`.
 
 On task completion:
-- ask the user to set the next task: `tai-state.py set --tid <next>` (legacy plan without tids: move the sole `<next_task>` block);
+- ask the user to set the next task: `tai-state.py set --tid <next>`;
 - ask the user to keep plan frontmatter, initiative status, active/historical assessment and startup context coherent;
 - ensure newly defined or updated tasks declare known context dependencies under `##### Extra Startup Files` (core §3.2);
 - preserve permanent rules and historical context.
 
-Do not declare completion until code, verification and plan describe the same state. Final closure sets the plan to `COMPLETED`, moves the marker to `T42 - Piano Completato`, converts active context to historical context and removes obsolete startup obligations.
+Do not declare completion until code, verification and plan describe the same state. Final closure sets the plan to `COMPLETED`, converts active context to historical context and removes obsolete startup obligations.
 
 ## 4. Documentation and changelog
 
