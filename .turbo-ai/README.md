@@ -2,9 +2,9 @@
 title: Readme - Manuale Utente & Architettura TurboAI
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.4
+version: 1.5
 versione-turbo-ai: 1.2.3
-updated: 2026-12-09
+updated: 2026-12-10
 license: MIT
 ---
 
@@ -36,10 +36,10 @@ Lo script apre automaticamente due finestre di supporto:
 
 Entrambe le finestre restano aperte per tutta la sessione di lavoro.
 
-All'avvio lo script rigenera `.ai-context/info_start_session/` (stato git, ultima sezione del changelog, `info_next_task.md`) e il bundle di avvio. Se l'estrazione del task segnala anomalie o la fase transitoria `<next_task>`, le righe `[TAI-DIAG]` compaiono in `ToLlm.txt` e in coda a `info_next_task.md`, nel blocco `TAI-DIAGNOSTICS`.
+All'avvio lo script rigenera `.ai-context/info_start_session/` (stato git, ultima sezione del changelog, `info_next_task.md`) e il bundle di avvio. Le skill del canale e del ruolo indicati in `tai-state.json` (`turbo-core` più la skill del ruolo) vengono materializzate da `skills/` in `info_start_session/info_skill_*.md`, con le direttive `<include path="..." />` espanse. Se l'estrazione del task segnala anomalie o la fase transitoria `<next_task>`, le righe `[TAI-DIAG]` compaiono in `ToLlm.txt` e in coda a `info_next_task.md`, nel blocco `TAI-DIAGNOSTICS`.
 
 Al primo avvio:
-- se manca `skill-uso-tools.md`, viene richiesta la selezione della skill tramite `switch-skill.cmd`;
+- se `.ai-context/tai-state.json` manca o il `channel` non è valido, viene richiesta la selezione della skill tramite `switch-skill.cmd`;
 - le finestre di `tail-watch` e `from-llm-watcher` chiedono di essere posizionate/ridimensionate manualmente (premere INVIO a operazione conclusa); la posizione viene salvata in `tail-watch.json`/`from-llm-watcher.json` e riutilizzata ai lanci successivi. Se si vuole cambiare posizione, cancellare il corrispettivo file json ed al prossimo avvio verrà richiesta la posizione.
 
 

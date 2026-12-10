@@ -1,18 +1,19 @@
 @echo off
 REM Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 REM Licensed under the MIT License. See LICENSE file in the project root for full license information.
-REM Version 1.5
+REM Version 1.6
 
 setlocal
 chcp 65001 >nul
 set "PYTHONUTF8=1"
 set "PYTHONIOENCODING=utf-8"
 
-REM Controllo presenza della skill tools; se manca, invoca switch-skill.cmd
-if not exist "%~dp0docs\skill-uso-tools.md" (
+REM Controllo stato e channel (exit 3 = assenti o non validi); se mancano invoca switch-skill.cmd
+python "%~dp0artifacts\startup-llm-session.py" --check-state >nul 2>&1
+if "%ERRORLEVEL%"=="3" (
     if exist "%~dp0switch-skill.cmd" (
-    	echo [WARNING] File skill-uso-tools.md assente - Selezionare una Skill.
-    	timeout /t 3
+        echo [WARNING] tai-state.json o channel assente/non valido - Selezionare una Skill.
+        timeout /t 3
         call "%~dp0switch-skill.cmd"
         if errorlevel 1 (
             echo [ERROR] Selezione della skill annullata o non completata. Impossibile proseguire.
@@ -21,7 +22,7 @@ if not exist "%~dp0docs\skill-uso-tools.md" (
             exit /b 1
         )
     ) else (
-        echo [WARNING] File skill-uso-tools.md assente e switch-skill.cmd non trovato.
+        echo [WARNING] Stato o channel non validi e switch-skill.cmd non trovato.
     )
 )
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 2.0
+# Version 2.1
 
 import importlib.util
 import os
@@ -13,8 +13,6 @@ from typing import List, Optional, Tuple
 _HERE = Path(__file__).resolve().parent
 BASE_DIR = _HERE.parent  # .turbo-ai/
 SKILLS_DIR = BASE_DIR / "skills"
-# Copia transitoria per l'avvio sessione (rimossa in 2.4)
-TARGET_FILE = BASE_DIR / "docs" / "skill-uso-tools.md"
 CORE_NAME = "turbo-core"
 NO_SELECTION = "Nessuna selezione (Seleziona un canale sotto)"
 
@@ -55,11 +53,11 @@ def load_options(skills_dir: Optional[Path] = None) -> List[Tuple[str, Optional[
 
 
 def apply_channel(channel: str, state_path: Optional[Path] = None,
-                  target_file: Optional[Path] = None,
                   skills_dir: Optional[Path] = None) -> dict:
-    """Scrive `channel` nello stato (con tai-state.py set) e rigenera la copia transitoria.
+    """Scrive `channel` nello stato (con tai-state.py set).
 
-    Ordine: risoluzione di turbo-core e lettura (fallisce prima di scrivere), stato, copia.
+    Prima verifica che turbo-core si risolva per il canale (fallisce prima di scrivere).
+    Le skill non si copiano: l'avvio sessione le materializza dal sorgente.
     Stato assente: creato con role plan-executor, tid / role-recover / solution-id vuoti.
     """
     rs, ts = resolver(), tai_state()
@@ -67,10 +65,6 @@ def apply_channel(channel: str, state_path: Optional[Path] = None,
         skill_path = rs.resolve(channel, CORE_NAME, skills_dir)
     except rs.ResolveError as e:
         raise SwitchError(str(e)) from e
-    try:
-        content = skill_path.read_text(encoding="utf-8")
-    except OSError as e:
-        raise SwitchError(f"lettura di {skill_path} fallita: {e}") from e
 
     try:
         state = Path(state_path) if state_path else ts.default_state_path()
@@ -85,13 +79,7 @@ def apply_channel(channel: str, state_path: Optional[Path] = None,
         code = e.code if isinstance(e.code, int) else 1
     if code != 0:
         raise SwitchError(f"tai-state.py set fallito (exit {code}): stato non modificato")
-
-    target = Path(target_file) if target_file else TARGET_FILE
-    try:
-        target.write_text(content, encoding="utf-8")
-    except OSError as e:
-        raise SwitchError(f"canale scritto nello stato ma copia {target} fallita: {e}") from e
-    return {"channel": channel, "skill": skill_path, "state": state, "target": target}
+    return {"channel": channel, "skill": skill_path, "state": state}
 
 
 # Astrazione per la lettura cross-platform di un tasto in modalità raw
@@ -185,7 +173,7 @@ def main():
         res = apply_channel(channel)
         print(f"\n✅ Canale [{res['channel']}] selezionato.")
         print(f"   Stato: {res['state']}")
-        print(f"   Generato 'docs/skill-uso-tools.md' da [{res['skill'].parent.name}/{res['skill'].name}].")
+        print(f"   turbo-core risolto da [{res['skill'].parent.name}/{res['skill'].name}]; le skill si materializzano all'avvio sessione.")
     except Exception as e:
         print(f"\n❌ SI È VERIFICATO UN ERRORE:\n{e}\n")
         print("Premi INVIO per chiudere...")

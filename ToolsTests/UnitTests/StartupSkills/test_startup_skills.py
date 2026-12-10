@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+# Version 1.0
+"""Test T2.4: include, skill di sessione per canale/ruolo, manifest, parser invariati."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+ARTIFACTS = ROOT / ".turbo-ai" / "artifacts"
+
+
+def _load(name: str, file_name: str):
+    spec = importlib.util.spec_from_file_location(name, ARTIFACTS / file_name)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+S = _load("startup_llm_session", "startup-llm-session.py")
+
+TASK_BODY = """TID: 2.4
+
+**Titolo:** Avvio per canale e ruolo
+
+**Azioni:**
+1. Qualcosa con `.turbo-ai/skills/` nel testo.
+
+##### Extra Startup Files
+- `.turbo-ai/artifacts/startup-llm-session.py`
+- `.turbo-ai/aaa-startup-llm-session.cmd`
+- `.turbo-ai/artifacts/resolve-skills.py`
+"""
+
+
+class TmpCase(unittest.TestCase):
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory()
+        self.addCleanup(self._td.cleanup)
+        self.tmp = Path(self._td.name)
+        self.skills = self.tmp / "skills"
+
+    def put(self, rel: str, text: str) -> Path:
+        p = self.skills / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8", newline="\n")
+        return p
+
+    def expand(self, top: Path) -> str:
+        return S.expand_includes(top.read_text(encoding="utf-8"), self.skills, source=top)
+
+
+class IncludeTests(TmpCase):
+    def test_include_replaced_without_frontmatter(self):
+        self.put("default/part.md", "---\ntitle: p\n---\n\nRiga A\nRiga B\n")
+        top = self.put("B/core.md", "---\ntitle: core\n---\n# Core\n<include path=\"default/part.md\" />\nFine\n")
+        out = self.expand(top)
+        self.assertEqual(out, "---\ntitle: core\n---\n# Core\nRiga A\nRiga B\nFine\n")
+
+    def test_top_level_verbatim_without_includes(self):
+        text = "---\ntitle: x\n---\n# T\n\nTesto  con spazi \n"
+        top = self.put("B/core.md", text)
+        self.assertEqual(self.expand(top), text)
+
+    def test_nested_includes(self):
+        self.put("default/c.md", "C\n")
+        self.put("default/b.md", "B\n<include path=\"default/c.md\" />\n")
+        top = self.put("B/core.md", "A\n<include path=\"default/b.md\" />\nZ\n")
+        self.assertEqual(self.expand(top), "A\nB\nC\nZ\n")
+
+    def _chain(self, n: int) -> Path:
+        for i in range(1, n + 1):
+            nxt = f'<include path="default/f{i + 1}.md" />\n' if i < n else "fine\n"
+            self.put(f"default/f{i}.md", nxt)
+        return self.put("B/core.md", '<include path="default/f1.md" />\n')
+
+    def test_depth_5_ok(self):
+        self.assertEqual(self.expand(self._chain(5)), "fine\n")
+
+    def test_depth_6_fails(self):
+        with self.assertRaises(S.IncludeError) as cm:
+            self.expand(self._chain(6))
+        self.assertIn("profondita'", cm.exception.message)
+        self.assertEqual(cm.exception.line, 1)
+
+    def test_cycle(self):
+        self.put("default/a.md", "x\n<include path=\"default/b.md\" />\n")
+        self.put("default/b.md", "y\n\n<include path=\"default/a.md\" />\n")
+        top = self.put("B/core.md", "<include path=\"default/a.md\" />\n")
+        with self.assertRaises(S.IncludeError) as cm:
+            self.expand(top)
+        self.assertIn("ciclo", cm.exception.message)
+        self.assertEqual(cm.exception.line, 3)
+        self.assertIn("default/b.md", cm.exception.message)
+
+    def test_self_include(self):
+        top = self.put("B/core.md", "ok\n<include path=\"B/core.md\" />\n")
+        with self.assertRaises(S.IncludeError) as cm:
+            self.expand(top)
+        self.assertIn("ciclo", cm.exception.message)
+        self.assertEqual(cm.exception.line, 2)
+
+    def test_missing_file_reports_line_and_path(self):
+        top = self.put("B/core.md", "a\nb\n<include path=\"default/manca.md\" />\n")
+        with self.assertRaises(S.IncludeError) as cm:
+            self.expand(top)
+        self.assertEqual(cm.exception.line, 3)
+        self.assertIn("default/manca.md", cm.exception.message)
+        self.assertTrue(cm.exception.diag_line().startswith("[TAI-DIAG] ERROR S03 (riga 3):"))
+
+    def test_no_channel_fallback(self):
+        self.put("default/x.md", "x\n")
+        top = self.put("B/core.md", "<include path=\"B/x.md\" />\n")
+        with self.assertRaises(S.IncludeError):
+            self.expand(top)
+
+    def test_path_outside_skills(self):
+        (self.tmp / "segreto.md").write_text("s\n", encoding="utf-8")
+        top = self.put("B/core.md", "<include path=\"../segreto.md\" />\n")
+        with self.assertRaises(S.IncludeError) as cm:
+            self.expand(top)
+        self.assertIn("fuori da skills/", cm.exception.message)
+
+    def test_directive_not_on_own_line_is_verbatim(self):
+        self.put("default/x.md", "x\n")
+        text = "vedi `<include path=\"default/x.md\" />` nel testo\n"
+        top = self.put("B/core.md", text)
+        self.assertEqual(self.expand(top), text)
+
+    def test_materialize_counts_includes(self):
+        self.put("default/x.md", "x\n")
+        top = self.put("B/core.md", "<include path=\"default/x.md\" />\n<include path=\"default/x.md\" />\n")
+        out = self.tmp / "out.md"
+        self.assertEqual(S.materialize_skill(top, out, self.skills), 2)
+        self.assertEqual(out.read_text(encoding="utf-8"), "x\nx\n")
+
+
+class ActivePlanTests(TmpCase):
+    def gov(self, text: str) -> Path:
+        d = self.tmp / ".ai-context"
+        d.mkdir(exist_ok=True)
+        (d / "SOLUTION_GOVERNANCE.md").write_text(text, encoding="utf-8")
+        return self.tmp
+
+    def test_reads_block(self):
+        root = self.gov("# G\n\n## Active Plan\n- File: `.ai-context/Altro-Piano.md`\n- Alias: Z\n")
+        self.assertEqual(S.resolve_active_plan(root), (".ai-context/Altro-Piano.md", "governance"))
+
+    def test_no_block_falls_back(self):
+        root = self.gov("# G\n## Identity\n- File: x/y.md\n")
+        self.assertEqual(S.resolve_active_plan(root), (S.DEFAULT_PLAN_REL, "default"))
+
+    def test_file_outside_block_ignored(self):
+        root = self.gov("## Identity\n- File: x/y.md\n## Active Plan\n- Alias: A\n## Altro\n- File: z/w.md\n")
+        self.assertEqual(S.resolve_active_plan(root), (S.DEFAULT_PLAN_REL, "default"))
+
+    def test_word_boundary(self):
+        root = self.gov("## Active Plan\n- Profile: x/y.md\n- File: .ai-context/P.md\n")
+        self.assertEqual(S.resolve_active_plan(root)[0], ".ai-context/P.md")
+
+    def test_invalid_value_falls_back(self):
+        for bad in ("../fuori.md", "/abs/p.md", "C:/p.md"):
+            root = self.gov(f"## Active Plan\n- File: {bad}\n")
+            self.assertEqual(S.resolve_active_plan(root), (S.DEFAULT_PLAN_REL, "invalid-governance"), bad)
+
+    def test_missing_governance(self):
+        self.assertEqual(S.resolve_active_plan(self.tmp), (S.DEFAULT_PLAN_REL, "default"))
+
+
+class SessionSkillsTests(TmpCase):
+    def state(self, **kw):
+        data = {"channel": "B", "role": "plan-executor", "tid": "2.4", "role-recover": "", "solution-id": "TAI"}
+        data.update(kw)
+        p = self.tmp / "tai-state.json"
+        p.write_text(json.dumps(data), encoding="utf-8")
+        return p
+
+    def prepare(self, state: Path):
+        out = self.tmp / "out"
+        return S.prepare_session_skills(state, ARTIFACTS, self.skills, out), out
+
+    def test_executor_unresolved_role_warns_and_loads_core_only(self):
+        self.put("B/turbo-core.md", "---\ntitle: c\n---\nCORE\n")
+        res, out = self.prepare(self.state())
+        self.assertEqual(res.outputs, ["info_skill_turbo-core.md"])
+        self.assertIn("WARNING S02", res.diag_text)
+        self.assertEqual((out / "info_skill_turbo-core.md").read_text(encoding="utf-8"), "---\ntitle: c\n---\nCORE\n")
+        self.assertTrue(any("S02" in l for l in res.log_lines))
+
+    def test_core_and_role_resolved_with_default_fallback_and_stale_cleanup(self):
+        self.put("B/turbo-core.md", "CORE\n<include path=\"default/shared.md\" />\n")
+        self.put("default/shared.md", "---\nt: s\n---\nSHARED\n")
+        self.put("default/plan-definer.md", "DEFINER\n")
+        out = self.tmp / "out"
+        out.mkdir()
+        (out / "info_skill_vecchia.md").write_text("stale", encoding="utf-8")
+        res = S.prepare_session_skills(self.state(role="plan-definer"), ARTIFACTS, self.skills, out)
+        self.assertEqual(res.outputs, ["info_skill_turbo-core.md", "info_skill_plan-definer.md"])
+        self.assertEqual(res.diag_text, "")
+        self.assertEqual((out / "info_skill_turbo-core.md").read_text(encoding="utf-8"), "CORE\nSHARED\n")
+        self.assertFalse((out / "info_skill_vecchia.md").exists())
+
+    def test_empty_role_defaults_to_plan_executor(self):
+        self.put("B/turbo-core.md", "C\n")
+        self.put("B/plan-executor.md", "E\n")
+        res, _ = self.prepare(self.state(role=""))
+        self.assertEqual(res.role, "plan-executor")
+        self.assertEqual(res.outputs, ["info_skill_turbo-core.md", "info_skill_plan-executor.md"])
+
+    def test_state_absent(self):
+        with self.assertRaises(S.StateError):
+            S.read_channel_role(self.tmp / "nope.json", ARTIFACTS, self.skills)
+
+    def test_channel_empty_or_invalid(self):
+        self.put("B/turbo-core.md", "C\n")
+        for ch in ("", "Z", "../B"):
+            with self.assertRaises(S.StateError, msg=repr(ch)):
+                S.read_channel_role(self.state(channel=ch), ARTIFACTS, self.skills)
+
+    def test_include_error_propagates(self):
+        self.put("B/turbo-core.md", "<include path=\"default/manca.md\" />\n")
+        with self.assertRaises(S.IncludeError):
+            self.prepare(self.state())
+
+
+class ManifestTests(unittest.TestCase):
+    BASE = [
+        "# Files to bundle", "",
+        ".ai-context/SOLUTION_GOVERNANCE.md",
+        ".ai-context/info_start_session/info_git.txt",
+        ".ai-context/info_start_session/info_Changelog.md",
+        ".ai-context/info_start_session/info_next_task.md",
+    ]
+
+    def test_plan_executor_no_plan_no_legacy_skill(self):
+        lines = S.build_manifest_lines(["info_skill_turbo-core.md", "info_skill_plan-executor.md"],
+                                       "plan-executor", ".ai-context/P.md", ["a/b.py"])
+        self.assertEqual(lines, self.BASE + [
+            ".ai-context/info_start_session/info_skill_turbo-core.md",
+            ".ai-context/info_start_session/info_skill_plan-executor.md",
+            "a/b.py",
+        ])
+        self.assertNotIn(".turbo-ai/docs/skill-uso-tools.md", lines)
+        self.assertNotIn(".ai-context/P.md", lines)
+
+    def test_plan_definer_adds_plan_before_extras_deduped(self):
+        for role in ("plan-definer", "plan-updater"):
+            lines = S.build_manifest_lines(["info_skill_turbo-core.md", f"info_skill_{role}.md"], role,
+                                           ".ai-context/P.md", ["a/b.py", ".ai-context/P.md"])
+            self.assertEqual(lines[-2:], [".ai-context/P.md", "a/b.py"])
+            self.assertEqual(lines.count(".ai-context/P.md"), 1)
+
+    def test_core_only_when_role_unresolved(self):
+        lines = S.build_manifest_lines(["info_skill_turbo-core.md"], "plan-executor", None, [])
+        self.assertEqual(lines[-1], ".ai-context/info_start_session/info_skill_turbo-core.md")
+
+
+class ParserTests(unittest.TestCase):
+    def test_extra_files_unchanged(self):
+        self.assertEqual(S.extract_extra_startup_files(TASK_BODY), [
+            ".turbo-ai/artifacts/startup-llm-session.py",
+            ".turbo-ai/aaa-startup-llm-session.cmd",
+            ".turbo-ai/artifacts/resolve-skills.py",
+        ])
+
+    def test_extra_files_unaffected_by_diagnostics_block(self):
+        diag = S.build_diagnostics_block("[TAI-DIAG] WARNING S02: ruolo x\n")
+        self.assertIn("S02", diag)
+        self.assertEqual(S.extract_extra_startup_files(TASK_BODY + "\n" + diag),
+                         S.extract_extra_startup_files(TASK_BODY))
+
+    def test_override_changelog_unchanged(self):
+        self.assertIsNone(S._extract_override_changelog_path(TASK_BODY))
+        self.assertEqual(S._extract_override_changelog_path(TASK_BODY + "\nOverrideChangeLogPath: Documentation/\n"),
+                         "Documentation/")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 2.3
+# Version 2.4
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "2.3"
+VERSION = "2.4"
 
 
 def configure_utf8_stdio() -> None:
@@ -71,6 +71,58 @@ def _read_governance_key(solution_root: Path, key_name: str) -> str | None:
         if m:
             return m.group(1)
     return None
+
+
+CORE_SKILL = "turbo-core"
+DEFAULT_ROLE = "plan-executor"
+PLAN_ROLES = ("plan-definer", "plan-updater")
+DEFAULT_PLAN_REL = ".ai-context/Piano-Multi-Task.md"
+SKILL_OUT_PREFIX = "info_skill_"
+MAX_INCLUDE_DEPTH = 5
+STATE_EXIT_CODE = 3
+
+_ACTIVE_PLAN_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+Active\s+Plan\s*$", re.IGNORECASE)
+_ANY_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+\S")
+_ACTIVE_PLAN_FILE_RE = re.compile(
+    r"""^\s*(?:[-*+]\s+)?File\s*[:=]\s*[`'"]?([^\s`'"]+)[`'"]?""", re.IGNORECASE
+)
+
+
+def _read_governance_active_plan(solution_root: Path) -> str | None:
+    """Valore di `File` nel solo blocco `## Active Plan` (nessun match fuori dal blocco)."""
+    gov_path = solution_root / ".ai-context" / "SOLUTION_GOVERNANCE.md"
+    try:
+        text = gov_path.read_text(encoding="utf-8-sig")
+    except OSError:
+        return None
+    in_block = False
+    for line in text.splitlines():
+        if _ACTIVE_PLAN_HEADING_RE.match(line):
+            in_block = True
+            continue
+        if in_block and _ANY_HEADING_RE.match(line):
+            break
+        if in_block:
+            m = _ACTIVE_PLAN_FILE_RE.match(line)
+            if m:
+                return m.group(1)
+    return None
+
+
+def resolve_active_plan(solution_root: Path) -> tuple[str, str]:
+    """(path relativo con '/', source): governance, default o invalid-governance."""
+    raw = _read_governance_active_plan(solution_root)
+    if raw is None:
+        return DEFAULT_PLAN_REL, "default"
+    rel = raw.strip().replace("\\", "/")
+    if (
+        _is_plausible_relpath(rel)
+        and not rel.startswith("/")
+        and not re.match(r"^[A-Za-z]:", rel)
+        and ".." not in rel.split("/")
+    ):
+        return rel, "governance"
+    return DEFAULT_PLAN_REL, "invalid-governance"
 
 
 def _read_governance_base64(solution_root: Path) -> bool | None:
@@ -312,6 +364,229 @@ def inspect_tai_state(state_path: Path, artefacts_root: Path) -> tuple[str, str]
     return f"tai-state: {mod.summary(data)}", ""
 
 
+class StateError(Exception):
+    """Stato assente o channel mancante/non valido (exit 3: serve switch-skill)."""
+
+
+class IncludeError(Exception):
+    """Direttiva <include> non espandibile (S03)."""
+
+    def __init__(self, line: int, message: str):
+        super().__init__(message)
+        self.line = line
+        self.message = message
+
+    def diag_line(self) -> str:
+        return f"[TAI-DIAG] ERROR S03 (riga {self.line}): {self.message}"
+
+
+_INCLUDE_RE = re.compile(r'^[ \t]*<include\s+path="([^"]*)"\s*/>[ \t]*$')
+_FRONTMATTER_RE = re.compile(r"\A---[ \t]*\n(?:.*?\n)?---[ \t]*(?:\n|\Z)", re.DOTALL)
+
+
+def _load_sibling(mod_name: str, file_name: str, artefacts_root: Path):
+    mod = sys.modules.get(mod_name)
+    if mod is not None:
+        return mod
+    script = find_script(file_name, artefacts_root)
+    if script is None:
+        raise RuntimeError(f"{file_name} non trovato")
+    spec = importlib.util.spec_from_file_location(mod_name, script)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = mod  # required by dataclass + annotations
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _label(path: Path, skills_root: Path) -> str:
+    try:
+        return Path(path).resolve().relative_to(skills_root).as_posix()
+    except ValueError:
+        return Path(path).name
+
+
+def strip_frontmatter(text: str) -> str:
+    m = _FRONTMATTER_RE.match(text)
+    return text[m.end():].lstrip("\n") if m else text
+
+
+def expand_includes(
+    text: str,
+    skills_dir: Path,
+    source: Path | None = None,
+    _chain: tuple = (),
+    _depth: int = 0,
+    _stats: dict | None = None,
+) -> str:
+    """Sostituisce ogni riga `<include path="X/nome.md" />` col contenuto del file incluso
+    privo di frontmatter. Path relativo a skills_dir, file esatto, nessun fallback.
+    Profondita' massima MAX_INCLUDE_DEPTH; ciclo, file mancante o path non valido -> IncludeError (S03).
+    Il testo di primo livello resta verbatim (frontmatter compreso)."""
+    skills_root = Path(skills_dir).resolve()
+    label = _label(source, skills_root) if source else "<testo>"
+    chain = _chain or ((Path(source).resolve(),) if source else ())
+    out: list[str] = []
+    for lineno, line in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
+        m = _INCLUDE_RE.match(line)
+        if not m:
+            out.append(line)
+            continue
+        rel = m.group(1).strip()
+        if not rel:
+            raise IncludeError(lineno, f"{label}: <include> con path vuoto")
+        if _depth + 1 > MAX_INCLUDE_DEPTH:
+            raise IncludeError(
+                lineno, f"{label}: profondita' massima {MAX_INCLUDE_DEPTH} superata da {rel!r}"
+            )
+        if Path(rel).is_absolute() or rel.startswith(("/", "\\")):
+            raise IncludeError(lineno, f"{label}: path non relativo a skills/: {rel!r}")
+        target = (skills_root / rel).resolve()
+        try:
+            target.relative_to(skills_root)
+        except ValueError:
+            raise IncludeError(lineno, f"{label}: path fuori da skills/: {rel!r}") from None
+        if target in chain:
+            cycle = " -> ".join(
+                [*(_label(c, skills_root) for c in chain[chain.index(target):]), _label(target, skills_root)]
+            )
+            raise IncludeError(lineno, f"{label}: ciclo di include su {rel!r} ({cycle})")
+        if not target.is_file():
+            raise IncludeError(lineno, f"{label}: file incluso mancante: {rel!r}")
+        try:
+            included = target.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise IncludeError(lineno, f"{label}: file incluso illeggibile: {rel!r} ({exc})") from exc
+        body = expand_includes(
+            strip_frontmatter(included.replace("\r\n", "\n")),
+            skills_dir,
+            source=target,
+            _chain=(*chain, target),
+            _depth=_depth + 1,
+            _stats=_stats,
+        ).rstrip("\n")
+        if _stats is not None:
+            _stats["includes"] = _stats.get("includes", 0) + 1
+        if body:
+            out.append(body)
+    return "\n".join(out)
+
+
+def materialize_skill(skill_path: Path, out_path: Path, skills_dir: Path) -> int:
+    """Scrive la skill con gli include espansi; ritorna il numero di include espansi."""
+    text = Path(skill_path).read_text(encoding="utf-8-sig")
+    stats: dict = {}
+    expanded = expand_includes(text, skills_dir, source=Path(skill_path), _stats=stats)
+    Path(out_path).write_text(expanded, encoding="utf-8", newline="\n")
+    return stats.get("includes", 0)
+
+
+def read_channel_role(state_path: Path, artefacts_root: Path, skills_dir: Path):
+    """(channel, role, core_path) dallo stato. StateError se stato assente o channel mancante/non valido."""
+    ts = _load_sibling("tai_state", "tai-state.py", artefacts_root)
+    rs = _load_sibling("resolve_skills", "resolve-skills.py", artefacts_root)
+    data, problems = ts.load_state(Path(state_path))
+    if data is None:
+        raise StateError(f"stato assente o illeggibile: {problems[0]}")
+    channel = data.get("channel")
+    if not isinstance(channel, str) or not channel.strip():
+        raise StateError("'channel' mancante nello stato")
+    channel = channel.strip()
+    role = data.get("role")
+    role = role.strip() if isinstance(role, str) and role.strip() else DEFAULT_ROLE
+    try:
+        core = rs.resolve(channel, CORE_SKILL, skills_dir)
+    except rs.ResolveError as exc:
+        raise StateError(f"channel {channel!r} non valido: {exc.message}") from exc
+    return channel, role, core
+
+
+class SessionSkills:
+    def __init__(self, channel: str, role: str):
+        self.channel = channel
+        self.role = role
+        self.outputs: list[str] = []      # nomi file info_skill_*.md, core per primo
+        self.log_lines: list[str] = []
+        self.diag_text = ""               # righe [TAI-DIAG] nel formato dell'estrattore
+
+
+def prepare_session_skills(
+    state_path: Path, artefacts_root: Path, skills_dir: Path, out_dir: Path
+) -> SessionSkills:
+    """Risolve core + ruolo dallo stato e li materializza in out_dir come info_skill_<name>.md.
+    Ruolo non risolvibile: WARNING S02, solo il core. Include non espandibile: IncludeError."""
+    channel, role, core_path = read_channel_role(state_path, artefacts_root, skills_dir)
+    rs = _load_sibling("resolve_skills", "resolve-skills.py", artefacts_root)
+    skills_root = Path(skills_dir).resolve()
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for old in out_dir.glob(f"{SKILL_OUT_PREFIX}*.md"):
+        old.unlink()
+
+    res = SessionSkills(channel, role)
+    res.log_lines.append(f"Skill di sessione (channel={channel}, role={role}):")
+
+    def emit(name: str, path: Path) -> None:
+        out_name = f"{SKILL_OUT_PREFIX}{name}.md"
+        n = materialize_skill(path, out_dir / out_name, skills_dir)
+        res.outputs.append(out_name)
+        res.log_lines.append(
+            f"  {name} <- skills/{_label(path, skills_root)} (include espansi: {n}) -> {out_name}"
+        )
+
+    emit(CORE_SKILL, core_path)
+    try:
+        role_path = rs.resolve(channel, role, skills_dir)
+    except rs.ResolveError as exc:
+        res.diag_text += (
+            f"[TAI-DIAG] WARNING S02: ruolo {role!r} non risolto per il canale {channel!r} "
+            f"({exc.code}): caricato solo {CORE_SKILL}\n"
+        )
+        res.log_lines.append(f"  {role}: NON risolto (S02), caricato solo {CORE_SKILL}")
+    else:
+        emit(role, role_path)
+    return res
+
+
+def build_manifest_lines(
+    skill_names: list[str], role: str, plan_rel: str | None, extra_files: list[str]
+) -> list[str]:
+    """Manifest del bundle: file automatici, skill materializzate (core, poi ruolo),
+    piano attivo per plan-definer/plan-updater (se plan_rel), extra startup files."""
+    lines = [
+        "# Files to bundle",
+        "",
+        ".ai-context/SOLUTION_GOVERNANCE.md",
+        ".ai-context/info_start_session/info_git.txt",
+        ".ai-context/info_start_session/info_Changelog.md",
+        ".ai-context/info_start_session/info_next_task.md",
+    ]
+    lines += [f".ai-context/info_start_session/{n}" for n in skill_names]
+    if role in PLAN_ROLES and plan_rel and plan_rel not in lines:
+        lines.append(plan_rel)
+    for ef in extra_files:
+        if ef not in lines:
+            lines.append(ef)
+    return lines
+
+
+def check_state_main() -> int:
+    """Preflight per il .cmd: 0 stato e channel validi, 3 stato/channel da (ri)selezionare."""
+    try:
+        artefacts_root = Path(__file__).resolve().parent
+        repo_root = discover_working_root(artefacts_root)
+        read_channel_role(
+            repo_root / ".ai-context" / "tai-state.json", artefacts_root, artefacts_root.parent / "skills"
+        )
+    except StateError as exc:
+        print(f"[STATE] {exc}")
+        return STATE_EXIT_CODE
+    except Exception as exc:
+        print(f"[STATE] errore inatteso: {exc}", file=sys.stderr)
+        return 1
+    print("OK")
+    return 0
+
+
 def main() -> int:
     TO_LLM_PATH.write_text("", encoding="utf-8")
     log(f"Executing startup-llm-session v{VERSION}...")
@@ -347,13 +622,32 @@ def main() -> int:
 
     child_env = utf8_child_env()
 
-    plan_src = ai_context_dir / "Piano-Multi-Task.md"
+    plan_rel, plan_source = resolve_active_plan(repo_root)
+    plan_src = repo_root / plan_rel
+    log(f"Piano attivo: {plan_rel} (source={plan_source})")
+    if plan_source == "invalid-governance":
+        log(f"ATTENZIONE: Active Plan -> File non valido in governance, uso {DEFAULT_PLAN_REL}")
     extract_next_task_script = find_script("extract-next-task.py", artefacts_root)
     info_next_task_path = info_start_session_dir / "info_next_task.md"
 
     state_src = ai_context_dir / "tai-state.json"
     state_line, state_diag_text = inspect_tai_state(state_src, artefacts_root)
     log(state_line)
+
+    try:
+        session_skills = prepare_session_skills(
+            state_src, artefacts_root, utility_root / "skills", info_start_session_dir
+        )
+    except StateError as exc:
+        log(f"ERRORE: {exc}\nEseguire switch-skill.cmd per selezionare il canale.")
+        return STATE_EXIT_CODE
+    except IncludeError as exc:
+        log(f"ERRORE: {exc.diag_line()}")
+        return 1
+    for line in session_skills.log_lines:
+        log(line)
+    if session_skills.diag_text:
+        log(session_skills.diag_text.rstrip("\n"))
 
     next_task_text = ""
     if not plan_src.exists():
@@ -386,7 +680,7 @@ def main() -> int:
         else:
             next_task_text = result.stdout
             header = f"# Next task – generated {datetime.now().isoformat(timespec='seconds')}\n\n"
-            diag_block = build_diagnostics_block(result.stderr.rstrip("\n") + "\n" + state_diag_text)
+            diag_block = build_diagnostics_block(result.stderr.rstrip("\n") + "\n" + state_diag_text + session_skills.diag_text)
             body = next_task_text.rstrip("\n") + "\n"
             if diag_block:
                 body += "\n" + diag_block
@@ -456,23 +750,22 @@ def main() -> int:
     manifest_name = f"context-request-start-session-{timestamp}.md"
     manifest_path = utility_root / manifest_name
 
-    manifest_lines = [
-        "# Files to bundle",
-        "",
-        ".ai-context/SOLUTION_GOVERNANCE.md",
-        ".ai-context/info_start_session/info_git.txt",
-        ".ai-context/info_start_session/info_Changelog.md",
-        ".ai-context/info_start_session/info_next_task.md",
-        ".turbo-ai/docs/skill-uso-tools.md",
-    ]
-
     extra_files = extract_extra_startup_files(next_task_text)
     if extra_files:
         log(f"Extra startup files trovati nel task attivo ({len(extra_files)}):")
         for ef in extra_files:
             log(f"  + {ef}")
-            if ef not in manifest_lines:
-                manifest_lines.append(ef)
+
+    plan_for_manifest = None
+    if session_skills.role in PLAN_ROLES:
+        if plan_src.is_file():
+            plan_for_manifest = plan_rel
+        else:
+            log(f"ATTENZIONE: piano attivo non trovato, non incluso nel bundle: {plan_rel}")
+
+    manifest_lines = build_manifest_lines(
+        session_skills.outputs, session_skills.role, plan_for_manifest, extra_files
+    )
 
     manifest_content = "\n".join(manifest_lines) + "\n"
     manifest_path.write_text(manifest_content, encoding="utf-8", newline="\n")
@@ -502,6 +795,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if "--check-state" in sys.argv[1:]:
+        sys.exit(check_state_main())
     try:
         sys.exit(main())
     except Exception as exc:

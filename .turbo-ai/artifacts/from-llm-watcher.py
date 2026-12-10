@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.4
+# Version 1.5
 r"""
 from-llm-watcher.py
 Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
-Version 1.4
+Version 1.5
 
 Monitora %USERPROFILE%\Downloads e, quando arrivano file FromLlm-*, FromC-*.py
 o context-request-*, lancia l'unico orchestratore process-from-llm.cmd
@@ -55,8 +55,8 @@ CATSW_DIR = SCRIPT_DIR.parent                         # .../.turbo-ai
 # Unico entry-point unificato (sostituisce i due vecchi .cmd)
 PROCESS_CMD = CATSW_DIR / "process-from-llm.cmd"
 
-# File da cui leggere canale (frontmatter mode:) e versione TurboAI (frontmatter versione-turbo-ai:)
-SKILL_USO_TOOLS = CATSW_DIR / "docs" / "skill-uso-tools.md"
+# File da cui leggere canale (tai-state.json, chiave channel) e versione TurboAI (frontmatter versione-turbo-ai:)
+TAI_STATE = CATSW_DIR.parent / ".ai-context" / "tai-state.json"
 README_MD = CATSW_DIR / "Readme.md"
 
 # Config posizione/dimensione finestra (aggiornata su Ctrl+C se cambiata)
@@ -140,12 +140,13 @@ def read_frontmatter_field(path: Path, key: str) -> Optional[str]:
 
 
 def get_channel_letter() -> str:
-    """Estrae la lettera canale da 'mode: Channel B' nel frontmatter di skill-uso-tools.md."""
-    value = read_frontmatter_field(SKILL_USO_TOOLS, "mode")
-    if not value:
+    """Legge `channel` da .ai-context/tai-state.json; '?' se stato assente o illeggibile."""
+    try:
+        data = json.loads(TAI_STATE.read_text(encoding="utf-8-sig"))
+        value = data.get("channel")
+    except (OSError, ValueError, AttributeError):
         return "?"
-    parts = value.split()
-    return parts[-1] if parts else "?"
+    return value.strip() if isinstance(value, str) and value.strip() else "?"
 
 
 def get_turboai_version() -> str:
@@ -399,7 +400,7 @@ def run_with_polling() -> None:
 def main() -> int:
     channel = get_channel_letter()
     version = get_turboai_version()
-    print(f"{CLR_CYAN}=== from-llm-watcher V1.4 Avviato - TurboAI V{version} su Canale {channel} ==={CLR_RESET}")
+    print(f"{CLR_CYAN}=== from-llm-watcher V1.5 Avviato - TurboAI V{version} su Canale {channel} ==={CLR_RESET}")
     log.info("Cartella monitorata : %s", DOWNLOADS)
     log.info("Cartella .turbo-ai: %s", CATSW_DIR)
     log.info("Cmd unificato       : %s", PROCESS_CMD.name)
