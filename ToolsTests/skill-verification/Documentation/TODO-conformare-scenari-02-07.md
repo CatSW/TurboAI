@@ -74,7 +74,7 @@ la context-request di follow-up, il context-out finale.
 
 ### 05-zip-delivery-sanity
 L'LLM deve consegnare uno ZIP `FromLlm-*.zip` conforme al contratto
-(skill-uso-tools.md §6). Qui il tester scarica lo ZIP e lo lascia
+(turbo-core §6). Qui il tester scarica lo ZIP e lo lascia
 processare dal watcher/orchestratore locale, che lo sposta in
 `.turbo-ai/history/` aggiungendo `-YYYYMMDD-HHMMSS` prima di `.zip`.
 `run_test.py verify` deve:

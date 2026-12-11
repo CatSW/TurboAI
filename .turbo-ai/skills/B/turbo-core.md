@@ -72,7 +72,7 @@ When recoverable context is missing:
 When defining or updating a task in the plan:
 - Declare known required context under `##### Extra Startup Files` using exact relative paths from TurboAiWorkingRoot.
 - Do not use wildcards or paths under `old.catsw-utility/`.
-- Never list automatic startup files (`.ai-context/SOLUTION_GOVERNANCE.md`, `.ai-context/info_start_session/info_*`, active skill under `.turbo-ai/docs/`).
+- Never list automatic startup files (`.ai-context/SOLUTION_GOVERNANCE.md`, `.ai-context/info_start_session/info_*`, active skill under `.turbo-ai/skills/`).
 - Use standard context-requests only for context discovered during task execution.
 
 ### At startup:

@@ -372,7 +372,7 @@ ToolsTests/skill-verification/.turbo-ai/
 ToolsTests/skill-verification/reports/**
 !ToolsTests/skill-verification/reports/.gitkeep
 ToolsTests/skill-verification/.turbo-ai/output/
-ToolsTests/skill-verification/01-start-session-acquisition/golden/skill-uso-tools.md
+ToolsTests/skill-verification/01-start-session-acquisition/golden/info_skill_*.md
 ToolsTests/skill-verification/01-start-session-acquisition/testdir/.turbo-ai/
 Tools/ContextBundler/.turbo-ai/
 ToolsTests/skill-verification/.ai-context/info_start_session/

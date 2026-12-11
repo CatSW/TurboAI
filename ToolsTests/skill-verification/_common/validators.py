@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.3
+# Version 1.4
 """
 Validatori condivisi per gli scenari di skill-verification.
 Ogni funzione ritorna (ok: bool, dettagli: list[str]). Sono controlli
@@ -102,7 +102,7 @@ def check_context_out_has_paths(context_out_text: str, expected_paths: list[str]
 
 def check_fromllm_zip(zip_path: Path) -> tuple[bool, list[str]]:
     """
-    Verifica il contratto FromLlm ZIP (skill-uso-tools.md §6):
+    Verifica il contratto FromLlm ZIP (turbo-core §6):
     nome FromLlm-*.zip, nessuna directory contenitore, al massimo uno
     script operativo sotto .turbo-ai/temp/FromLlm-*.py|.ps1, nessun
     path assoluto/traversal, nessuna entry a dimensione zero.
@@ -139,7 +139,7 @@ def check_fromllm_zip(zip_path: Path) -> tuple[bool, list[str]]:
 def check_script_conventions(text: str) -> tuple[bool, list[str]]:
     """
     Verifica euristica delle convenzioni per script Python generati
-    (skill-uso-tools.md §5): deriva i path dalla propria posizione,
+    (turbo-core §5): deriva i path dalla propria posizione,
     configura stdout/stderr UTF-8, non hardcoda path utente/repo assoluti.
     """
     issues: list[str] = []
@@ -181,7 +181,7 @@ def write_report(
     if turbo_version:
         lines.append(f"- Versione TurboAI: {turbo_version}")
     if skill_version:
-        lines.append(f"- Versione skill Canale B: {skill_version}")
+        lines.append(f"- Versione skill di sessione: {skill_version}")
     lines.append(f"- Esito controlli automatici: {'PASS' if ok else 'FAIL'}")
     lines.append("")
     lines.append("## Dettagli")

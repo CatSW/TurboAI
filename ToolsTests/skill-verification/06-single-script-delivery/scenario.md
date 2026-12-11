@@ -3,7 +3,7 @@
 ## Obiettivo
 Verificare che, quando il task chiede uno script di verifica complessa
 (non una patch), l'LLM consegni uno script Python conforme alle
-convenzioni operative (skill-uso-tools.md SS5): path derivati dalla
+convenzioni operative (turbo-core SS5): path derivati dalla
 propria posizione, UTF-8 configurato, nessun path utente/repo hardcoded.
 
 ## Materiale fornito (golden/)

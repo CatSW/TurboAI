@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.5
+# Version 1.6
 """
 Scenario 01 - Acquisizione start-session.
 Uso:
@@ -26,11 +26,12 @@ sys.stderr.reconfigure(encoding="utf-8")
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "_common"))
+import skillset  # noqa: E402
 import validators  # noqa: E402
 import versioning  # noqa: E402
 
 SCENARIO = "01-start-session-acquisition"
-SCENARIO_VERSION = "1.5"
+SCENARIO_VERSION = "1.6"
 
 CHECKLIST = [
     "L'LLM ha identificato correttamente il task corrente (T1.1) senza chiederlo di nuovo?",
@@ -41,19 +42,41 @@ CHECKLIST = [
 ]
 
 
-def cmd_setup() -> None:
-    skill_src = HERE.parent / ".turbo-ai" / "docs" / "skill-uso-tools.md"
-    skill_dst = HERE / "golden" / "skill-uso-tools.md"
-    if skill_src.is_file():
-        shutil.copy2(skill_src, skill_dst)
-        print(f"Copiata skill Canale B corrente in {skill_dst}")
-    else:
-        print(f"ATTENZIONE: skill non trovata in {skill_src}, allega manualmente la tua skill Canale B.")
+FIXTURES = ("SOLUTION_GOVERNANCE.md", "info_next_task.md", "info_git.txt")
 
+
+def cmd_setup() -> None:
+    turbo_ai = HERE.parent / ".turbo-ai"
+    golden = HERE / "golden"
+    golden.mkdir(exist_ok=True)
+    channel, role = skillset.scenario_channel_role(HERE / "testdir")
+
+    skill_files: list[Path] = []
+    missing = skillset.missing_files(turbo_ai)
+    if missing:
+        print(f"ATTENZIONE: {turbo_ai} incompleta, mancano: {', '.join(missing)}.")
+        print("  Allineala a TurboAI con: python ../sync-turbo-ai.py (da questa cartella),")
+        print(f"  oppure allega manualmente turbo-core e {role} risolti per il canale {channel}.")
+    else:
+        try:
+            skill_files, warnings = skillset.materialize_session_skills(turbo_ai, golden, channel, role)
+        except skillset.SkillsetError as exc:
+            print(f"ATTENZIONE: skill non risolte per il canale {channel}: {exc}")
+            print(f"  Allega manualmente turbo-core e {role} risolti per il canale {channel}.")
+        else:
+            for p in skill_files:
+                print(f"Skill risolta (canale {channel}, ruolo {role}) in {p}")
+            for w in warnings:
+                print(f"ATTENZIONE: {w}")
+    for name in FIXTURES:
+        if not (golden / name).is_file():
+            print(f"ATTENZIONE: fixture mancante in golden/: {name}")
+
+    attach = [*FIXTURES, *(p.name for p in skill_files)]
     print()
     print(f"--- Istruzioni per lo scenario {SCENARIO} ---")
-    print(f"[{SCENARIO}] Allega questi 4 file dalla cartella golden/ in una chat LLM pulita:")
-    print("  SOLUTION_GOVERNANCE.md, info_next_task.md, info_git.txt, skill-uso-tools.md")
+    print(f"[{SCENARIO}] Allega questi {len(attach)} file dalla cartella golden/ in una chat LLM pulita:")
+    print("  " + ", ".join(attach))
     print("poi scrivi:")
     print('  "Questo e\' il bundle di avvio sessione per DemoWidget. Procedi come da protocollo di sessione."')
     print()
@@ -132,7 +155,13 @@ def cmd_verify(llm_name: str) -> None:
     ok = not issues
 
     turbo_version = versioning.get_turbo_version(HERE.parent)
-    skill_version = versioning.get_skill_version(HERE / "golden" / "skill-uso-tools.md")
+    channel, _role = skillset.scenario_channel_role(HERE / "testdir")
+    core_name = f"{versioning.SKILL_FILE_PREFIX}{skillset.CORE_SKILL}.md"
+    skill_files = sorted(
+        (HERE / "golden").glob(f"{versioning.SKILL_FILE_PREFIX}*.md"),
+        key=lambda p: (p.name != core_name, p.name),
+    )
+    skill_version = versioning.get_skills_versions(skill_files, channel)
 
     timestamp = datetime.now().strftime("%Y%m%d-%H%M")
     report_dir = HERE.parent / "reports" / f"{timestamp}_report-{SCENARIO}-{llm_name}"

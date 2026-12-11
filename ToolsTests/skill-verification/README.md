@@ -2,9 +2,9 @@
 title: Readme - Skill Verification (Test Harness TurboAI)
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.1
+version: 1.2
 versione-skill-verification: 0.4.0
-updated: 2026-08-21
+updated: 2026-12-11
 license: MIT
 ---
 # Skill Verification — test formali di interpretazione skill
@@ -101,3 +101,8 @@ un segnale di regressione introdotta dalla modifica alla skill.
 ## .turbo-ai a livello di root skill-verification
 
 Serve per sviluppare evolvere e mantenere la solution skill-verification in dogfooding usando gli strumenti di turbo-ai
+
+Per lo scenario 01 contiene anche la copia parziale della `.turbo-ai` di TurboAI da cui
+`run_test.py setup` risolve `turbo-core` e il ruolo per canale (include espansi) e che
+l'avvio di sessione richiede (`skills/` e gli script di `artifacts/`). Si allinea a
+TurboAI con `python sync-turbo-ai.py`; il `setup` segnala i file mancanti.
