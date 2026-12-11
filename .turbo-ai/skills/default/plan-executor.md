@@ -1,6 +1,6 @@
 ---
 title: plan-executor
-version: 1.0.1
+version: 1.1.0
 updated: 2026-12-10
 audience: LLM
 mode: Role plan-executor
@@ -36,3 +36,21 @@ Do not declare completion until code, verification and plan describe the same st
 Product documentation and changelogs must remain free of AI, prompt and agentic workflow references. Agentic context belongs under `.ai-context`.
 
 When changelog work is required, preserve all historical releases and add only the new Keep a Changelog delta. Do not overwrite unrelated project changelogs.
+
+## 5. Deviation from the task
+
+If implementation or tests expose a bug, gap or missing requirement outside the current task:
+1. Check the plan first (ask the user for a targeted `rg` on it): if a task with a greater tid already covers the problem, report `already planned in <tid>` and carry on. No duplicates, no role switch.
+2. Otherwise stop. If committing the partial work keeps the solution valid and stable (builds, tests pass, no half-applied change), commit it with the current tid and `partial` in the description; otherwise leave it uncommitted.
+3. Deliver `.ai-context/temp/for-plan-updater.md` in a ZIP (no script needed), exactly this layout:
+```
+tid: <current tid>
+## Problem
+## Evidence (files, output)
+## Suggested plan change
+## Done (what the current task already completed)
+## Remaining (what is missing to close the current task, per its actions; `none` if complete)
+## Commit (partial work committed: yes/no)
+## Uncommitted files (`git status --short`, or `none`)
+```
+4. Ask the user to run `tai-state.py set --role plan-updater --role-recover plan-executor` (tid and other fields unchanged), then start a new session. Never edit `tai-state.json` yourself.

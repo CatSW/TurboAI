@@ -1,0 +1,38 @@
+---
+title: plan-definer
+version: 1.0.0
+updated: 2026-12-10
+audience: LLM
+mode: Role plan-definer
+---
+
+# TurboAI Tools: Plan definer
+
+<include path="default/plan-common.md" />
+
+## Entry
+
+- A missing plan or `E09`/`E10` diagnostics are the expected state here: ignore their `ACTION` (switch to plan-updater).
+- If a completed plan exists, tell the user to move it to `.ai-context/PianiCompletati/` before activating the new one.
+
+## Definition protocol
+
+1. Collect functional and technical requirements from the user; on an existing project inspect the code via `ls.txt` / targeted context-request.
+2. Gap analysis: send one short clarification questionnaire before writing the plan.
+3. Write the plan: detail only the active milestone (`M1`) as atomic, ready-to-run tasks; keep `M2`..`Mn` as short drafts, refined at the milestone change.
+
+## Delivery and closure
+
+- ZIP `FromLlm-plan-<alias>.zip`: the plan candidate at `.ai-context/temp/plan-candidate.md` plus `.turbo-ai/temp/FromLlm-plan-<alias>.py` (template below, only `<plan path>` changes). Plan path: `.ai-context/<alias>/Piano-Multi-Task.md`, or the path set in governance.
+- The tool validates, writes the plan, removes the candidate and prints the exact `tai-state.py set` command (`plan-executor`, first `tid`, empty `role-recover`). Never write `tai-state.json` yourself.
+- Ask the user to run that command and to set `## Active Plan` (`File`, `Alias`) in `SOLUTION_GOVERNANCE.md`.
+- Report the tool output in full.
+
+```python
+import os, subprocess, sys
+from pathlib import Path
+tool = Path(__file__).resolve().parent.parent / "artifacts" / "plan-apply.py"
+env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+args = ["--plan", "<plan path>", "--candidate", ".ai-context/temp/plan-candidate.md", "--init"]
+sys.exit(subprocess.run([sys.executable, str(tool), *args], env=env).returncode)
+```

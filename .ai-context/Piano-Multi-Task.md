@@ -435,6 +435,18 @@ Definire e implementare le skill dei ruoli `plan-definer` e `plan-updater` (le u
 
 **Fuori scope:** automazione CLI di `advance` / `enter-role` / `restore` in `tai-state.py` (restano di `2.9`), contenuto definitivo delle skill di `M3`/`M4` (`prepare-expert-system`, `expert-system`, `bug-hunter-killer`), aggiornamento di `TurboAI.md` (resta di `2.10`). **Rollback:** revert del commit.
 
+ESITO T2.7 - completato.
+- plan-common.md (incluso) + plan-definer.md + plan-updater.md; plan-executor v1.1.0 (sezione Deviation + formato for-plan-updater.md); turbo-core v3.0.2 (riga `cr`).
+- startup-llm-session v2.5: for-plan-updater.md nel manifest solo per plan-updater e solo se esiste.
+- plan-apply.py v1.0 (--edits | --candidate | --init): diagnostica a 0 errori, guard task completati, backup, scrittura atomica, rimozione handoff, stampa del comando tai-state.py set.
+- Handoff a metà task: "Mancante" copiato nel task di completamento X.n a valle dei task nuovi; tid dopo l'update = successivo a X.
+- Test: 22 nuovi (ToolsTests/UnitTests/PlanRoles) + 30 + 41 esistenti, tutti PASS.
+- Byte per sessione (core + ruolo): executor 13391 (era 12157), definer 14168, updater 15601; monolitica v2.1.4: 11708. L'include risparmia 2061 B rispetto a copiare plan-common due volte.
+- Non toccata: plan-legacy-to-task.md (regola 6 sovrascrive lo stato; dichiarata superata in plan-updater).
+- Note differite: .ai-context/ZebraVerde/Note-differite-2.7.md.
+PROPAGATE TO 2.9: restore/enter-role sostituiscono i comandi `tai-state.py set` stampati da plan-apply.py e indicati all'executor.
+PROPAGATE TO 2.10: documentare in TurboAI.md l'handoff e plan-apply.py.
+
 ##### Extra Startup Files
 - `.turbo-ai/skills/default/plan-executor.md`
 - `.turbo-ai/aux-skills/plan-legacy-to-task.md`

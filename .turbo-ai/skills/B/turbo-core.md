@@ -2,8 +2,8 @@
 title: turbo-core-b
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 3.0.1
-updated: 2026-12-10
+version: 3.0.2
+updated: 2026-12-11
 audience: LLM
 mode: Channel B
 ---
@@ -28,6 +28,7 @@ If the user corrects a proposal, stop the wrong path and apply the correction. `
 - Do not simulate builds, tests, pack, Git output or tool results. Empty output is not automatically failure.
 - After a ZIP, patch or verification-script link, write `Allega ToLlm` on a separate line.
 - After a context-request link, write `Allega context-out` on a separate line.
+- In user messages `cr` means context-request (§3.1).
 - Link text must equal the physical filename exactly, with no “Download”, decoration, quotes or backticks.
 
 ## 3. Session and context

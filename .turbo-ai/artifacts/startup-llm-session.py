@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 2.4
+# Version 2.5
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "2.4"
+VERSION = "2.5"
 
 
 def configure_utf8_stdio() -> None:
@@ -76,6 +76,8 @@ def _read_governance_key(solution_root: Path, key_name: str) -> str | None:
 CORE_SKILL = "turbo-core"
 DEFAULT_ROLE = "plan-executor"
 PLAN_ROLES = ("plan-definer", "plan-updater")
+UPDATER_ROLE = "plan-updater"
+HANDOFF_REL = ".ai-context/temp/for-plan-updater.md"
 DEFAULT_PLAN_REL = ".ai-context/Piano-Multi-Task.md"
 SKILL_OUT_PREFIX = "info_skill_"
 MAX_INCLUDE_DEPTH = 5
@@ -547,11 +549,23 @@ def prepare_session_skills(
     return res
 
 
+def resolve_handoff(solution_root: Path, role: str) -> str | None:
+    """Path relativo dell'handoff per plan-updater, solo se il file esiste."""
+    if role != UPDATER_ROLE:
+        return None
+    return HANDOFF_REL if (Path(solution_root) / HANDOFF_REL).is_file() else None
+
+
 def build_manifest_lines(
-    skill_names: list[str], role: str, plan_rel: str | None, extra_files: list[str]
+    skill_names: list[str],
+    role: str,
+    plan_rel: str | None,
+    extra_files: list[str],
+    handoff_rel: str | None = None,
 ) -> list[str]:
     """Manifest del bundle: file automatici, skill materializzate (core, poi ruolo),
-    piano attivo per plan-definer/plan-updater (se plan_rel), extra startup files."""
+    piano attivo per plan-definer/plan-updater (se plan_rel), handoff per plan-updater
+    (se handoff_rel), extra startup files."""
     lines = [
         "# Files to bundle",
         "",
@@ -563,6 +577,8 @@ def build_manifest_lines(
     lines += [f".ai-context/info_start_session/{n}" for n in skill_names]
     if role in PLAN_ROLES and plan_rel and plan_rel not in lines:
         lines.append(plan_rel)
+    if handoff_rel and handoff_rel not in lines:
+        lines.append(handoff_rel)
     for ef in extra_files:
         if ef not in lines:
             lines.append(ef)
@@ -763,8 +779,16 @@ def main() -> int:
         else:
             log(f"ATTENZIONE: piano attivo non trovato, non incluso nel bundle: {plan_rel}")
 
+    handoff_for_manifest = resolve_handoff(repo_root, session_skills.role)
+    if handoff_for_manifest:
+        log(f"Handoff per plan-updater incluso nel bundle: {handoff_for_manifest}")
+
     manifest_lines = build_manifest_lines(
-        session_skills.outputs, session_skills.role, plan_for_manifest, extra_files
+        session_skills.outputs,
+        session_skills.role,
+        plan_for_manifest,
+        extra_files,
+        handoff_for_manifest,
     )
 
     manifest_content = "\n".join(manifest_lines) + "\n"
