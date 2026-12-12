@@ -1,6 +1,6 @@
 ---
 title: prepare-expert-system
-version: 1.0.0
+version: 1.1.0
 updated: 2026-12-12
 audience: LLM
 mode: Role prepare-expert-system
@@ -16,12 +16,17 @@ mode: Role prepare-expert-system
 
 ## 2. Knowledge base & map structure
 
-- Organize outputs for low token overhead and fast lookup:
-  - Executive map: components, responsibilities, boundaries, and key file paths.
-  - Flows & contracts: key execution paths, state transitions, schemas, and interfaces.
-  - Conventions & pitfalls: naming, encodings, governance constraints, and known edge cases.
-  - Open unknowns & pointers: explicitly mark unverified assumptions and exact files/symbols to inspect next.
-- Preserve exact paths, identifiers, and commands without inventing details.
+- Keep the architectural map concise and token-efficient (target `< 150-200` lines), using compact tables/bullets and exact file/symbol pointers rather than prose narratives.
+- Mandatory sections for every architectural map:
+  1. **Identity & constraints**: scope, runtime/framework/language targets, governance/policy constraints, token/size budget.
+  2. **Module & dependency graph**: bounded modules/projects, directional dependencies, layering/entry points, and forbidden cycles/boundaries.
+  3. **Data flow & lifecycle**: primary inputs/outputs, state transitions, startup/execution/teardown lifecycle, and key contracts/schemas.
+  4. **Binary status (`[IMPLEMENTATO]` vs `[PIANIFICATO - NON ASSUMERE ESISTENTE]`)**: tag every feature, module, command, or integration strictly as `[IMPLEMENTATO]` (verified in current code/files) or `[PIANIFICATO - NON ASSUMERE ESISTENTE]` (planned/unverified; do not assume presence or behavior).
+  5. **Known issues & unknowns**: confirmed bugs/limitations, edge cases, open unknowns, and exact pointers to inspect next.
+- Multi-project & `.NET` solution scaling (`< 150-200` lines):
+  - Group by `.sln` / solution folders and `.csproj` projects (e.g., `Entry/Host`, `Application/Domain`, `Infrastructure/Adapters`, `Tests`), showing `ProjectReference` direction and shared props (`Directory.Build.props` / `Directory.Packages.props` if present) in compact rows.
+  - Summarize target frameworks (`TargetFramework` / `TargetFrameworks`), DI composition boundaries, and cross-project DTO/contract boundaries without dumping per-file class lists.
+  - Apply `[IMPLEMENTATO]` vs `[PIANIFICATO - NON ASSUMERE ESISTENTE]` per project/capability so planned `.csproj` layers or handlers are never treated as existing code.
 
 ## 3. On-demand reading & boundaries
 

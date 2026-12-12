@@ -1,6 +1,6 @@
 ---
 title: expert-system
-version: 1.0.0
+version: 1.1.0
 updated: 2026-12-12
 audience: LLM
 mode: Role expert-system
@@ -18,7 +18,12 @@ mode: Role expert-system
 
 1. Inspect real code entry points, state transitions, schemas, contracts, and invariants.
 2. Verify pointers (file paths, symbols, commands, exit codes) against the actual repository state.
-3. Update or produce the aligned architectural map with clear boundaries, flows, conventions, and known pitfalls.
+3. Produce or align a synthetic architectural map (`< 150-200` lines) with low token overhead covering:
+   - **Identity & constraints**: boundaries, runtime/targets, governance rules, and concise size budget.
+   - **Module & dependency graph**: components/projects, dependency direction, and boundaries (for multi-project and `.NET` solutions: `.sln` grouping, `.csproj` layers, `ProjectReference` flow, shared build/package props, and DI/contract seams without exhaustive file listings).
+   - **Data flow & lifecycle**: entry-to-exit execution paths, state transitions, lifecycle hooks, and key contracts.
+   - **Binary status**: tag items explicitly as `[IMPLEMENTATO]` (verified in code/repo) or `[PIANIFICATO - NON ASSUMERE ESISTENTE]` (not verified/not yet implemented; never assume existing).
+   - **Known issues & unknowns**: confirmed issues, workarounds, open unknowns, and exact next-inspection pointers.
 4. Explicitly flag unverified assumptions or gaps discovered during reverse-engineering.
 
 ## 3. Boundaries & handoff
