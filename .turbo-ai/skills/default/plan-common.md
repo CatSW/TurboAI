@@ -2,26 +2,42 @@
 title: plan-common
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.0.0
-updated: 2026-12-10
+version: 1.1.0
+updated: 2026-12-12
 audience: LLM
 mode: Shared module (included by plan-definer and plan-updater)
 ---
 
 ## Plan format
 
-- Milestone: `## M<n> — <Title>`. Task: heading `### <Short title>` on its own line, then `<task tid="a.b.c">` ... `</task>`. Each tag alone on its line, outside fenced blocks (else E01/E10). The heading sits outside the tags and the extractor drops it, so the task body repeats the title.
-- `tid`: integers joined by `.`, no leading zeros, strictly increasing in document order (`1.10` > `1.2`). Sub-levels (`2.6.2`, `1.1.1`) insert between existing tasks. No `<next_task>`: the current task is `tid` in `tai-state.json`.
+- Milestone: `## M<n> — <Title>`; a draft milestone has `[BOZZA ...]` in its heading, a detailed one `[DETTAGLIATA]`. Task: heading `### <Short title>` on its own line, then `<task tid="a.b.c">` ... `</task>`. Each tag alone on its line, outside fenced blocks (else E01/E10). The heading sits outside the tags and the extractor drops it, so the task body repeats the title.
+- `tid`: integers joined by `.`, no leading zeros, strictly increasing in document order (`1.10` > `1.2`; `3.0` < `3.1` < `3.1.1` < `3.2`). No `<next_task>`: the current task is `tid` in `tai-state.json`.
+
+## Numbering
+
+- Tasks of milestone M are `M.1`, `M.2`...: the second level is the sequence inside the milestone.
+- Third level only for insertions between existing tasks: `3.1.1`, `3.1.2`.
+- `M.0` is the milestone definition task (section below). The tasks it defines are `M.1`...`M.n`, never `M.0.1`.
+- Handoff from a deviation of task X (executor §5): inserted tasks are `X.1`, `X.2`...
+- Discriminant: last component of the `tid:` on the handoff's first line; `0` = milestone definition, anything else = deviation.
 
 ## Task anatomy
 
 Body fields, in order:
 - Title; Objective (verifiable).
-- Risk `R1`-`R4` · Dependencies (explicit, acyclic).
+- Risk `R1`-`R4` · Dependencies (explicit, acyclic) · `Doc impact: none|note` (mandatory). `note`: the closing ZIP carries `.ai-context/doc-notes/<tid>.md` (executor §3).
+- `Role: documenter:<plugin>` only in documentation tasks: one plug-in per task. Such a task lists under Extra Startup Files the explicit doc-note paths of the tids it covers (no wildcards).
 - Target Paths / Actions: exact paths relative to TurboAiWorkingRoot, concrete create/modify/test actions. Never invent paths: if the layout is unknown, plan a discovery step (`list-files.cmd` -> `ls.txt` -> context-request).
 - Acceptance criteria: objective closing conditions, plus `PROPAGATE TO <tid>: <value>` where a later task depends on the outcome.
 - Out of scope; Rollback (when relevant); Delivery only if it deviates from core §6.
 - `##### Extra Startup Files`: core §3.2.
+
+## Task M.0
+
+- One `M.0` for every milestone delivered as draft, placed first in it. None for M1 or for milestones already detailed.
+- Body: the complete draft word for word (the executor sees only its own task), plus the usual fields. Objective: produce the handoff that defines `M.1`...`M.n`. `M.0` changes no code and no plan. R1, `Doc impact: none`.
+- Flow: executor §6, then plan-updater case "handoff from `M.0`".
+- The last task of every milestone aligns TDM and changelog.
 
 ## Granularity
 
@@ -29,7 +45,7 @@ Body fields, in order:
 - Sized for one free-tier session, so the user can rotate models between tasks.
 - Dense text, no introductory chapters.
 - Every decision, path or key fixed by a task is restated in full in each later task it affects (no implicit leakage).
-- Plans keep documentation and changelog current per governance; add a final methodology/architecture alignment task when the plan calls for it.
+- Plans keep documentation and changelog current per governance.
 
 ## Validation
 

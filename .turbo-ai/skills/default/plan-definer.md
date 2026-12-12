@@ -1,7 +1,7 @@
 ---
 title: plan-definer
-version: 1.0.0
-updated: 2026-12-10
+version: 1.1.0
+updated: 2026-12-12
 audience: LLM
 mode: Role plan-definer
 ---
@@ -19,7 +19,7 @@ mode: Role plan-definer
 
 1. Collect functional and technical requirements from the user; on an existing project inspect the code via `ls.txt` / targeted context-request.
 2. Gap analysis: send one short clarification questionnaire before writing the plan.
-3. Write the plan: detail only the active milestone (`M1`) as atomic, ready-to-run tasks; keep `M2`..`Mn` as short drafts, refined at the milestone change.
+3. Write the plan: detail only the active milestone (`M1`) as atomic, ready-to-run tasks `1.1`, `1.2`... (no `1.0`); keep `M2`..`Mn` as short drafts (`[BOZZA ...]`), each with its task `M.0` holding the full draft verbatim (plan-common, Task M.0). The draft is refined by the executor on `M.0` at the milestone change.
 
 ## Delivery and closure
 

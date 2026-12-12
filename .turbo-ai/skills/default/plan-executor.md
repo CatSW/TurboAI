@@ -1,7 +1,7 @@
 ---
 title: plan-executor
-version: 1.2.0
-updated: 2026-12-11
+version: 1.3.0
+updated: 2026-12-12
 audience: LLM
 mode: Role plan-executor
 ---
@@ -12,6 +12,7 @@ mode: Role plan-executor
 
 - Read `TID:` in `info_next_task.md` and execute the task per its contract. It is the complete contract for the current work: do not request the full plan or prior tasks to fill a gap.
 - If a needed prior result is missing or under-specified, name the exact missing value and request only that.
+- `TID` ending in `.0` (`M.0`): §6 replaces §3 and §5.
 
 ## 2. Verification and Git
 
@@ -24,7 +25,7 @@ Do not commit until verification is positive. Commit boundaries and messages fol
 Task transitions do not touch `SOLUTION_GOVERNANCE.md`.
 
 On task completion, only after positive verification (§2):
-- deliver a closing ZIP whose script runs `tai-state.py advance` (stop on non-zero exit), then `git add` of the verified scope plus `.ai-context/tai-state.json`, then prints for the user `git commit -m "<COMMIT_TAG> - <short description>"` followed by `tai-state.py check-commit --tid <COMPLETED_TID>`;
+- deliver a closing ZIP whose script runs `tai-state.py advance` (stop on non-zero exit), then `git add` of the verified scope plus `.ai-context/tai-state.json` (plus `.ai-context/doc-notes/<COMPLETED_TID>.md` when `Doc impact: note`), then prints for the user `git commit -m "<COMMIT_TAG> - <short description>"` followed by `tai-state.py check-commit --tid <COMPLETED_TID>`;
 - `COMPLETED_TID`, `NEXT_TID`, `COMMIT_TAG` are the lines printed by `advance`; the tag always uses the completed tid, the state already holds the next one;
 - `advance` exit 2 (plan errors, legacy plan, tid not in plan, missing `solution-id` or alias): state untouched, no `git add`, no commit; follow the printed ACTION;
 - `NEXT_TID: end`: propose a role change among the printed options; the user runs `tai-state.py enter-role <role>`;
@@ -39,6 +40,8 @@ Do not declare completion until code, verification and plan describe the same st
 Product documentation and changelogs must remain free of AI, prompt and agentic workflow references. Agentic context belongs under `.ai-context`.
 
 When changelog work is required, preserve all historical releases and add only the new Keep a Changelog delta. Do not overwrite unrelated project changelogs.
+
+Doc notes: with `Doc impact: note` the closing ZIP includes `.ai-context/doc-notes/<tid>.md`, one file per tid, never append, max 15 lines: first line `tid: <tid>`, then `## Cosa cambia`, `## Per chi` (user, developer or both), `## File e comandi toccati`, `## Decisioni e motivo`, `## Documenti da aggiornare`. Notes are the context of documentation tasks, which list them under Extra Startup Files.
 
 ## 5. Deviation from the task
 
@@ -57,3 +60,11 @@ tid: <current tid>
 ## Uncommitted files (`git status --short`, or `none`)
 ```
 4. Ask the user to run `tai-state.py set --role plan-updater --role-recover plan-executor` (tid and other fields unchanged), then start a new session. Never edit `tai-state.json` yourself.
+
+## 6. Task M.0 (milestone definition)
+
+No code change, no plan edit, no `advance`, no commit.
+1. Verify on the real code the facts the draft takes for granted (targeted context-requests, never the whole plan). Check the decisions of earlier milestones the new one must respect and restate them in full in the tasks.
+2. Write the handoff in the §5 layout: `tid: M.0`; Problem = `Definizione dei task di M<n>`; Evidence = verified facts; Suggested plan change = complete list of tasks `M.1`...`M.n` in plan-common format, the last one aligning TDM and changelog, plus the heading change `[BOZZA ...]` to `[DETTAGLIATA]`; Done = checks made; Remaining = `none`; Commit = no; Uncommitted files = `none` or the list.
+3. Deliver a ZIP with `.ai-context/temp/for-plan-updater.md` and `.turbo-ai/temp/FromLlm-<description>.py` running `tai-state.py enter-role plan-updater --recover plan-executor` (stop on non-zero exit). Then a new session.
+4. plan-updater applies the handoff; the user runs the printed command (tid `M.1`) and commits `[<tag>-M.0] - <description>` with the modified plan, then `tai-state.py check-commit --tid M.0`.
