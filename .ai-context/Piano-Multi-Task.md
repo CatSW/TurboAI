@@ -918,7 +918,7 @@ Target Paths:
 
 ---
 
-## M4 — Stato `bug-hunter-killer` [BOZZA DA RIFINIRE A FINE M3]
+## M4 — Stato `bug-hunter-killer` [DETTAGLIATA]
 
 **Obiettivi e specifiche raccolte:**
 - **Modalità di stato dedicata (non semplice `aux-skills`):** `bug-hunter-killer` è uno stato vero e proprio della macchina a stati in `tai-state.json` con relativa skill `bug-hunter-killer.md` in `skills/default` (più eventuali override per canale).
@@ -958,6 +958,248 @@ Intestazione: M4 — Stato `bug-hunter-killer` [BOZZA DA RIFINIRE A FINE M3]
 
 ##### Extra Startup Files
 - .ai-context/spec/tdm-1.4-numerazione-m0.md
+</task>
+
+### Skill bug-hunter-killer in skills/default e override di canale
+<task tid="4.1">
+4.1 - Skill bug-hunter-killer in skills/default e override di canale
+
+Objective: creare la skill operativa `.turbo-ai/skills/default/bug-hunter-killer.md` e verificare/allineare gli eventuali override di canale per la modalità di emergenza `bug-hunter-killer` (sostituendo il comportamento stub con il flusso mirato di diagnosi, isolamento e risoluzione bug/regressione).
+Risk: R2. Dependencies: 4.0.
+Doc impact: note
+
+Target Paths:
+- .turbo-ai/skills/default/bug-hunter-killer.md
+- .turbo-ai/skills/B/bug-hunter-killer.md
+- .turbo-ai/skills/C/bug-hunter-killer.md
+- .turbo-ai/skills/AB/bug-hunter-killer.md
+
+Actions:
+1. Creare `.turbo-ai/skills/default/bug-hunter-killer.md` (inglese tecnico conciso, zero prosa superflua, allineato alle regole di `tai-state.py`, `resolve-skills.py` e `startup-llm-session.py`): definire il ruolo `bug-hunter-killer` per gestire in modo mirato bug o regressioni urgenti senza alterare il piano principale, con raccolta contesto tramite `context-request-*.md` (o `list-files.cmd` / `rg`), patch circoscritta, verifica mirata e gestione del rientro (`.\tais restore` oppure deviazione verso `plan-updater` tramite `.ai-context/temp/for-plan-updater.md` e `.\tais set --role plan-updater --role-recover plan-executor` se emerge un impatto strutturale sul piano).
+2. Verificare la risoluzione tramite `.turbo-ai/artifacts/resolve-skills.py` sui canali presenti e aggiungere/aggiornare gli override di canale solo dove necessario per le specificità del canale (senza duplicare inutilmente `default/bug-hunter-killer.md`).
+3. Applicare la regola di co-evoluzione architetturale e delle dipendenze di contesto: indicare chiaramente nel task e nella relativa doc-note i confini/moduli/contratti toccati e gli eventuali file di contesto (`##### Extra Startup Files`) per i task successivi.
+4. Scrivere `.ai-context/doc-notes/4.1.md` (massimo 15 righe, prima riga `tid: 4.1`, sezioni `## Cosa cambia`, `## Per chi`, `## File e comandi toccati`, `## Decisioni e motivo`, `## Documenti da aggiornare`).
+
+Acceptance criteria:
+- `.turbo-ai/skills/default/bug-hunter-killer.md` esiste ed è sintatticamente valido con codifica UTF-8 e fine riga LF.
+- `resolve-skills.py` risolve `bug-hunter-killer` senza errori `R01`/`R02`/`R03` sui canali configurati.
+- `.ai-context/doc-notes/4.1.md` è presente, ha al più 15 righe e rispetta il formato TDM 1.4 D4.
+- PROPAGATE TO 4.2: percorso `.turbo-ai/skills/default/bug-hunter-killer.md`, comportamento di `enter-role bug-hunter-killer` e `restore` in `tai-state.py`, e vincoli di schema v1 di `.ai-context/tai-state.json`.
+- PROPAGATE TO 4.7: `.ai-context/doc-notes/4.1.md`.
+
+Out of scope: modificare `tai-state.py`, `startup-llm-session.py`, `plan-apply.py` o `Documentation/Changelog.md`.
+Rollback: ripristino dei file creati/modificati tramite `git checkout` / rimozione file non tracciati.
+
+##### Extra Startup Files
+- .turbo-ai/artifacts/resolve-skills.py
+- .turbo-ai/artifacts/tai-state.py
+</task>
+
+### Stato e rientro sul tid sospeso per bug-hunter-killer in tai-state.py
+<task tid="4.2">
+4.2 - Stato e rientro sul tid sospeso per bug-hunter-killer in tai-state.py
+
+Objective: estendere `.turbo-ai/artifacts/tai-state.py` (schema v1 estensibile con chiavi preservate dopo `KEYS` oppure gestione coerente dello stato di rientro del `tid` sospeso) affinché l'ingresso in `bug-hunter-killer` possa preservare il `tid` interrotto e il ripristino (`restore`) consenta di rientrare sul `tid` sospeso del piano principale senza alterare i task del piano.
+Risk: R3. Dependencies: 4.1.
+Doc impact: note
+
+Target Paths:
+- .turbo-ai/artifacts/tai-state.py
+
+Actions:
+1. Mantenere invariate le cinque chiavi obbligatorie dello schema v1 in `KEYS` (`channel`, `role`, `tid`, `role-recover`, `solution-id`) e la conservazione delle chiavi sconosciute/aggiuntive dopo `KEYS` in `canonical()`.
+2. Analizzare e implementare in `enter_role` e `restore` il salvataggio e il ripristino del `tid` sospeso quando si entra in `bug-hunter-killer` (ad esempio tramite chiave extra validata nello schema, lasciando vuota la chiave quando non c'è sospensione o dopo `restore`), verificando `guard_executor` sul `tid` ripristinato e mantenendo intatto lo stato (exit 2 con `[TAI-DIAG] ERROR Sxx` e `ACTION` ove previsto) in caso di rifiuto.
+3. Preservare il tracciamento deterministico `[TAI-OUTCOME]` su stderr/stdout per le operazioni `enter-role` e `restore`, la scrittura atomica UTF-8 senza BOM con LF e l'uso del comando utente `.\tais`.
+4. Scrivere `.ai-context/doc-notes/4.2.md` (massimo 15 righe, prima riga `tid: 4.2`, sezioni `## Cosa cambia`, `## Per chi`, `## File e comandi toccati`, `## Decisioni e motivo`, `## Documenti da aggiornare`).
+
+Acceptance criteria:
+- `tai-state.py` valida lo stato, salva il ruolo in `role-recover` e il `tid` sospeso all'ingresso in `bug-hunter-killer` (senza sovrascrivere se già presente salvo esplicita gestione), e con `restore` ripristina `role` e `tid` svuotando i campi di recupero.
+- Su rifiuto (exit 2) lo stato su disco rimane invariato.
+- `.ai-context/doc-notes/4.2.md` è presente, ha al più 15 righe e rispetta il formato TDM 1.4 D4.
+- PROPAGATE TO 4.3: nome esatto della chiave di stato per il `tid` sospeso in `tai-state.py` e comportamento di `restore` / `startup-llm-session.py`.
+- PROPAGATE TO 4.7: `.ai-context/doc-notes/4.2.md`.
+
+Out of scope: modificare `Piano-Multi-Task.md`, `Documentation/Changelog.md` o le skill di piano.
+Rollback: ripristino di `.turbo-ai/artifacts/tai-state.py` e rimozione di `.ai-context/doc-notes/4.2.md`.
+
+##### Extra Startup Files
+- .turbo-ai/artifacts/tai-state.py
+- .ai-context/doc-notes/4.1.md
+- .turbo-ai/skills/default/bug-hunter-killer.md
+- .ai-context/tai-state.json
+</task>
+
+### Allineamento avvio sessione e diagnostica per il flusso bug-hunter-killer
+<task tid="4.3">
+4.3 - Allineamento avvio sessione e diagnostica per il flusso bug-hunter-killer
+
+Objective: allineare `.turbo-ai/artifacts/startup-llm-session.py` affinché la materializzazione delle skill e i controlli di avvio/gate riflettano correttamente la modalità `bug-hunter-killer` e l'eventuale `tid` sospeso/ripristinato, mantenendo i messaggi `[TAI-OUTCOME]` verso `ToLlm.txt`.
+Risk: R3. Dependencies: 4.2.
+Doc impact: note
+
+Target Paths:
+- .turbo-ai/artifacts/startup-llm-session.py
+
+Actions:
+1. Verificare `prepare_session_skills`, `task_gate` e `build_manifest_lines` in `.turbo-ai/artifacts/startup-llm-session.py` rispetto alla chiave di `tid` sospeso introdotta in `tai-state.py` (task 4.2) e al ruolo `bug-hunter-killer`.
+2. Assicurare che durante la sospensione in `bug-hunter-killer` non scattino falsi errori `N02` quando il task principale è sospeso in modo valido, e che `info_next_task.md` e `[TAI-OUTCOME]` riportino informazioni chiare e deterministiche.
+3. Mantenere invariati il limite di profondità `MAX_INCLUDE_DEPTH = 5`, l'errore `S03`, l'inclusione del piano attivo solo per `plan-definer` e `plan-updater` e l'inclusione dell'handoff `.ai-context/temp/for-plan-updater.md` solo per `plan-updater`.
+4. Scrivere `.ai-context/doc-notes/4.3.md` (massimo 15 righe, prima riga `tid: 4.3`, sezioni `## Cosa cambia`, `## Per chi`, `## File e comandi toccati`, `## Decisioni e motivo`, `## Documenti da aggiornare`).
+
+Acceptance criteria:
+- `startup-llm-session.py` materializza `bug-hunter-killer` e gestisce coerentemente `task_gate` e `[TAI-OUTCOME]` senza regressioni sui ruoli esistenti.
+- `.ai-context/doc-notes/4.3.md` è presente, ha al più 15 righe e rispetta il formato TDM 1.4 D4.
+- PROPAGATE TO 4.4: regole di interazione tra `bug-hunter-killer`, `restore` e `plan-apply.py` / deviazione verso `plan-updater`.
+- PROPAGATE TO 4.7: `.ai-context/doc-notes/4.3.md`.
+
+Out of scope: modificare `tai-state.py`, `plan-apply.py` o `Documentation/Changelog.md`.
+Rollback: ripristino di `.turbo-ai/artifacts/startup-llm-session.py` e rimozione di `.ai-context/doc-notes/4.3.md`.
+
+##### Extra Startup Files
+- .turbo-ai/artifacts/startup-llm-session.py
+- .turbo-ai/artifacts/tai-state.py
+- .ai-context/doc-notes/4.2.md
+</task>
+
+### Integrazione con plan-apply.py e deviazione strutturale verso plan-updater
+<task tid="4.4">
+4.4 - Integrazione con plan-apply.py e deviazione strutturale verso plan-updater
+
+Objective: verificare e allineare `.turbo-ai/artifacts/plan-apply.py` quando il flusso `bug-hunter-killer` rivela un impatto strutturale sul piano e richiede una deviazione verso `plan-updater` (con `.ai-context/temp/for-plan-updater.md`), preservando la protezione dei task completati e la numerazione TDM 1.4.
+Risk: R2. Dependencies: 4.3.
+Doc impact: note
+
+Target Paths:
+- .turbo-ai/artifacts/plan-apply.py
+
+Actions:
+1. Verificare come `plan-apply.py` gestisce il `tid` corrente e `role-recover` quando l'utente entra in `plan-updater` da `bug-hunter-killer` (`.\tais set --role plan-updater --role-recover plan-executor` oppure `--recover bug-hunter-killer` se il rientro deve passare per la diagnosi/risoluzione del bug).
+2. Assicurare che `plan-apply.py` non corrompa o perda il `tid` sospeso e stampi il comando `.\tais set ...` coerente con lo stato risultante, applicando la numerazione TDM 1.4 (task di milestone da `M.1`, terzo livello per inserimenti, `M.0` per definizione milestone) e la protezione dei task già completati.
+3. Scrivere `.ai-context/doc-notes/4.4.md` (massimo 15 righe, prima riga `tid: 4.4`, sezioni `## Cosa cambia`, `## Per chi`, `## File e comandi toccati`, `## Decisioni e motivo`, `## Documenti da aggiornare`).
+
+Acceptance criteria:
+- `plan-apply.py` valida il piano candidato o `--edits`, rispetta `completed_problems`, rimuove l'handoff solo dopo la scrittura atomica e stampa il comando `.\tais set ...` corretto.
+- `.ai-context/doc-notes/4.4.md` è presente, ha al più 15 righe e rispetta il formato TDM 1.4 D4.
+- PROPAGATE TO 4.5: esito della verifica e delle modifiche in `tai-state.py`, `startup-llm-session.py` e `plan-apply.py` per la co-evoluzione delle skill di piano.
+- PROPAGATE TO 4.7: `.ai-context/doc-notes/4.4.md`.
+
+Out of scope: modificare il piano attivo o `Documentation/Changelog.md`.
+Rollback: ripristino di `.turbo-ai/artifacts/plan-apply.py` e rimozione di `.ai-context/doc-notes/4.4.md`.
+
+##### Extra Startup Files
+- .turbo-ai/artifacts/plan-apply.py
+- .turbo-ai/artifacts/tai-state.py
+- .ai-context/doc-notes/4.3.md
+</task>
+
+### Co-evoluzione delle skill di piano per bug-hunter-killer e rientro
+<task tid="4.5">
+4.5 - Co-evoluzione delle skill di piano per bug-hunter-killer e rientro
+
+Objective: allineare le skill di piano (`.turbo-ai/skills/default/plan-common.md`, `plan-executor.md`, `plan-definer.md`, `plan-updater.md`) alle regole di sospensione/ripristino tramite `bug-hunter-killer`, alla numerazione TDM 1.4 D1–D3, all'uso di `.\tais` e alla co-evoluzione della mappa architetturale e delle dipendenze di contesto (`##### Extra Startup Files`).
+Risk: R2. Dependencies: 4.4.
+Doc impact: note
+
+Target Paths:
+- .turbo-ai/skills/default/plan-common.md
+- .turbo-ai/skills/default/plan-executor.md
+- .turbo-ai/skills/default/plan-definer.md
+- .turbo-ai/skills/default/plan-updater.md
+
+Actions:
+1. Aggiornare `plan-common.md` e le skill di piano (`plan-executor.md`, `plan-definer.md`, `plan-updater.md`) in inglese tecnico conciso senza introdurre prosa superflua, includendo per esteso le regole TDM 1.4 D1–D6 pertinenti (numerazione `M.1...M.n`, terzo livello per inserimenti, `M.0` per definizione milestone, `Doc impact: none | note` con `.ai-context/doc-notes/<tid>.md` max 15 righe, comandi `.\tais`).
+2. Documentare il flusso di sospensione in `bug-hunter-killer` e rientro sul `tid` sospeso (o deviazione verso `plan-updater` con `.ai-context/temp/for-plan-updater.md`), mantenendo la regola di co-evoluzione della mappa architetturale sintetica e di `##### Extra Startup Files` (path espliciti relativi a `TurboAiWorkingRoot`, nessun wildcard, nessun file di avvio automatico).
+3. Scrivere `.ai-context/doc-notes/4.5.md` (massimo 15 righe, prima riga `tid: 4.5`, sezioni `## Cosa cambia`, `## Per chi`, `## File e comandi toccati`, `## Decisioni e motivo`, `## Documenti da aggiornare`).
+
+Acceptance criteria:
+- Le skill di piano sono coerenti tra loro, espandono correttamente `<include path="default/plan-common.md" />` e non contengono riferimenti obsoleti o comandi errati.
+- `.ai-context/doc-notes/4.5.md` è presente, ha al più 15 righe e rispetta il formato TDM 1.4 D4.
+- PROPAGATE TO 4.6: elenco dei file e dei comandi verificati per il task documentale con plug-in.
+- PROPAGATE TO 4.7: `.ai-context/doc-notes/4.5.md`.
+
+Out of scope: modificare i tool Python in `.turbo-ai/artifacts/` o `Documentation/Changelog.md`.
+Rollback: ripristino delle skill modificate in `.turbo-ai/skills/default/` e rimozione di `.ai-context/doc-notes/4.5.md`.
+
+##### Extra Startup Files
+- .turbo-ai/skills/default/plan-common.md
+- .turbo-ai/skills/default/plan-executor.md
+- .turbo-ai/skills/default/plan-definer.md
+- .turbo-ai/skills/default/plan-updater.md
+- .ai-context/doc-notes/4.4.md
+</task>
+
+### Documentazione tecnica di bug-hunter-killer tramite plug-in documenter
+<task tid="4.6">
+4.6 - Documentazione tecnica di bug-hunter-killer tramite plug-in documenter
+
+Objective: produrre la documentazione tecnica mirata per `bug-hunter-killer` e il rientro sul `tid` sospeso utilizzando un solo plug-in `documenter` (verificando o creando il plug-in dedicato in `.turbo-ai/aux-skills/documenters/` e applicando le regole della skill base `documenter`).
+Risk: R1. Dependencies: 4.5.
+Role: documenter:bug-hunter-killer
+Doc impact: note
+
+Target Paths:
+- .turbo-ai/aux-skills/documenters/bug-hunter-killer.md
+- .turbo-ai/skills/default/documenter.md
+
+Actions:
+1. Verificare `.turbo-ai/skills/default/documenter.md` e creare il plug-in dedicato `.turbo-ai/aux-skills/documenters/bug-hunter-killer.md` con front matter `description:` per la discovery automatica in `startup-llm-session.py` e `.\tais` / `aux-skills.cmd`.
+2. Applicare le regole non indebolibili di `documenter.md`: nessun riferimento AI nella documentazione destinata alle solution cliente; un solo plug-in per task documentale (`Role: documenter:bug-hunter-killer`); elencare le doc-notes rilevanti sotto `##### Extra Startup Files`.
+3. Scrivere `.ai-context/doc-notes/4.6.md` (massimo 15 righe, prima riga `tid: 4.6`, sezioni `## Cosa cambia`, `## Per chi`, `## File e comandi toccati`, `## Decisioni e motivo`, `## Documenti da aggiornare`).
+
+Acceptance criteria:
+- Il plug-in `.turbo-ai/aux-skills/documenters/bug-hunter-killer.md` viene scoperto dinamicamente da `discover_documenter_plugins` con `description:` valorizzata.
+- `.ai-context/doc-notes/4.6.md` è presente, ha al più 15 righe e rispetta il formato TDM 1.4 D4.
+- PROPAGATE TO 4.7: `.ai-context/doc-notes/4.6.md` e sintesi delle modifiche documentate per l'allineamento finale di M4.
+
+Out of scope: modificare `TurboAI.md` o `Documentation/Changelog.md` (riservati al task finale 4.7).
+Rollback: rimozione di `.turbo-ai/aux-skills/documenters/bug-hunter-killer.md` e `.ai-context/doc-notes/4.6.md`.
+
+##### Extra Startup Files
+- .turbo-ai/skills/default/documenter.md
+- .ai-context/doc-notes/4.1.md
+- .ai-context/doc-notes/4.2.md
+- .ai-context/doc-notes/4.3.md
+- .ai-context/doc-notes/4.4.md
+- .ai-context/doc-notes/4.5.md
+</task>
+
+### Allineamento TDM (TurboAI.md), versione e Changelog per la chiusura di M4
+<task tid="4.7">
+4.7 - Allineamento TDM (TurboAI.md), versione e Changelog per la chiusura di M4
+
+Objective: allineare `.turbo-ai/docs/TurboAI.md` (con incremento di versione `TDM-version`), `Documentation/Changelog.md` (nuova sezione release Keep a Changelog preservando lo storico) e `versione-turbo-ai` nel front-matter di `.turbo-ai/Readme.md` secondo `.ai-context/SOLUTION_GOVERNANCE.md` per la chiusura di M4.
+Risk: R1. Dependencies: 4.6.
+Doc impact: none
+
+Target Paths:
+- .turbo-ai/docs/TurboAI.md
+- Documentation/Changelog.md
+- .turbo-ai/Readme.md
+
+Actions:
+1. Aggiornare `.turbo-ai/docs/TurboAI.md` (in particolare la Sezione 12 su stato, ruoli, `bug-hunter-killer`, rientro sul `tid` sospeso, skill e ciclo del `tid`) e incrementare `TDM-version` (da `1.5` a `1.6`) con data `updated: 2026-12-12`.
+2. Aggiornare `Documentation/Changelog.md` preservando tutte le release storiche e aggiungendo la nuova sezione per la chiusura di M4 (incremento di versione coerente con la release corrente `1.4.0` -> `1.5.0`, data `2026-12-12`), applicando la governance TurboAI (documentazione del proprio workflow/dogfooding ammessa).
+3. Allineare il campo `versione-turbo-ai` nel front-matter di `.turbo-ai/Readme.md` alla versione di `Documentation/Changelog.md` (o alla versione incrementata con `alpha` se `Unreleased`), come prescritto da `.ai-context/SOLUTION_GOVERNANCE.md`.
+
+Acceptance criteria:
+- `.turbo-ai/docs/TurboAI.md` ha `TDM-version: 1.6` e descrive accuratamente lo stato `bug-hunter-killer` e il rientro sul `tid` sospeso.
+- `Documentation/Changelog.md` contiene la nuova sezione M4 senza alterare le versioni precedenti.
+- `.turbo-ai/Readme.md` ha `versione-turbo-ai` allineato a `Documentation/Changelog.md`.
+
+Out of scope: modificare i tool Python in `.turbo-ai/artifacts/` o creare nuovi task di piano.
+Rollback: ripristino di `.turbo-ai/docs/TurboAI.md`, `Documentation/Changelog.md` e `.turbo-ai/Readme.md` tramite `git checkout`.
+
+##### Extra Startup Files
+- .ai-context/SOLUTION_GOVERNANCE.md
+- .turbo-ai/docs/TurboAI.md
+- Documentation/Changelog.md
+- .turbo-ai/Readme.md
+- .ai-context/doc-notes/4.1.md
+- .ai-context/doc-notes/4.2.md
+- .ai-context/doc-notes/4.3.md
+- .ai-context/doc-notes/4.4.md
+- .ai-context/doc-notes/4.5.md
+- .ai-context/doc-notes/4.6.md
 </task>
 
 ---
