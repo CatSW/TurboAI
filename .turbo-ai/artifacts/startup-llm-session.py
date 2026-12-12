@@ -423,19 +423,40 @@ def inspect_tai_state(state_path: Path, artefacts_root: Path) -> tuple[str, str,
             outcome,
         )
     summary_text = mod.summary(data)
+    suspended_tid = _get_suspended_tid(data)
+    role_recover = str(data.get("role-recover") or "").strip()
+    detail_parts = [summary_text]
+    if role_recover:
+        detail_parts.append(f"role-recover={role_recover}")
+    if suspended_tid:
+        detail_parts.append(f"tid-recover={suspended_tid}")
+    detail_text = " ".join(detail_parts)
     outcome = format_critical_outcome(
-        "inspect-state", "OK", 0, diag="none", detail=summary_text
+        "inspect-state", "OK", 0, diag="none", detail=detail_text
     )
-    return f"tai-state: {summary_text}", "", outcome
+    return f"tai-state: {detail_text}", "", outcome
 
 
 NO_TASK_OPTIONS = "plan-updater | plan-definer | expert-system"
+
+
+def _get_suspended_tid(state: dict) -> str:
+    """Restituisce il tid sospeso (`tid-recover`) se presente e non vuoto nello stato."""
+    if not isinstance(state, dict):
+        return ""
+    for key in ("tid-recover", "tid_recover"):
+        val = state.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return ""
 
 
 def task_gate(state: dict, plan_text: str | None, ent) -> tuple[str, str, str] | None:
     """Casi in cui NON si estrae: (etichetta TID, motivo, righe [TAI-DIAG]) oppure None.
 
     - tid = end (qualunque ruolo): il piano non ha altri task.
+    - ruolo bug-hunter-killer con tid-recover valido: sospensione valida del task principale,
+      nessun falso errore N02.
     - ruolo plan-executor, piano senza <next_task> con almeno un <task>, tid vuoto o assente
       dal piano: tid non risolvibile.
     Un piano legacy (<next_task>) o senza tag non passa di qui: resta all'estrattore."""
@@ -448,7 +469,18 @@ def task_gate(state: dict, plan_text: str | None, ent) -> tuple[str, str, str] |
             f"[TAI-DIAG] ACTION: proporre il cambio ruolo ({NO_TASK_OPTIONS}), "
             "da eseguire con tai-state.py enter-role <ruolo>\n"
         )
-    if state.get("role") != "plan-executor" or plan_text is None:
+    role = state.get("role")
+    suspended_tid = _get_suspended_tid(state)
+    if role == "bug-hunter-killer" and suspended_tid:
+        if plan_text is None or ent is None:
+            return None
+        model = ent.analyze(plan_text)
+        if any(b.kind == "next_task" for b in model.blocks):
+            return None
+        tids = [b.tid for b in model.blocks if b.kind == "task" and b.tid is not None]
+        if not tids or suspended_tid in tids:
+            return None
+    if role != "plan-executor" or plan_text is None:
         return None
     model = ent.analyze(plan_text)
     if any(b.kind == "next_task" for b in model.blocks):
@@ -903,6 +935,18 @@ def main() -> int:
             detail=f"channel={session_skills.channel} role={session_skills.role} skills={len(session_skills.outputs)}",
         )
 
+    suspended_tid = ""
+    current_role_for_gate = ""
+    try:
+        _ts_gate = _load_sibling("tai_state", "tai-state.py", artefacts_root)
+        _st_gate, _st_probs = _ts_gate.load_state(state_src)
+        if isinstance(_st_gate, dict):
+            suspended_tid = _get_suspended_tid(_st_gate)
+            current_role_for_gate = str(_st_gate.get("role") or "").strip()
+    except Exception:
+        suspended_tid = ""
+        current_role_for_gate = ""
+
     next_task_text = ""
     gate = _startup_task_gate(state_src, plan_src, artefacts_root)
     if gate is not None:
@@ -957,8 +1001,19 @@ def main() -> int:
                 body += "\n" + diag_block
             info_next_task_path.write_text(header + body, encoding="utf-8")
             ext_status = "WARNING" if result.returncode == 2 else "OK"
+            detail = f"plan={plan_rel}"
+            if current_role_for_gate == "bug-hunter-killer" and suspended_tid:
+                detail = f"{detail} role=bug-hunter-killer tid-recover={suspended_tid}"
+                log(f"Bug-hunter-killer attivo: tid sospeso (tid-recover) = {suspended_tid}")
+                cur_content = info_next_task_path.read_text(encoding="utf-8")
+                susp_line = f"TID-RECOVER: {suspended_tid}" + chr(10)
+                if susp_line not in cur_content:
+                    lines_nt = cur_content.splitlines(keepends=True)
+                    insert_idx = 1 if lines_nt and lines_nt[0].startswith("TID:") else 0
+                    lines_nt.insert(insert_idx, susp_line)
+                    info_next_task_path.write_text("".join(lines_nt), encoding="utf-8")
             log_critical_outcome(
-                "extract-next-task", ext_status, result.returncode, diag="none", detail=f"plan={plan_rel}"
+                "extract-next-task", ext_status, result.returncode, diag="none", detail=detail
             )
 
     changelog_path, changelog_source, changelog_raw = resolve_changelog_path(
