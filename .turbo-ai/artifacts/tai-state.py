@@ -12,7 +12,7 @@ Usage:
     tai-state.py show     [--state PATH]
     tai-state.py validate [--state PATH]
     tai-state.py set      [--state PATH] [--channel X] [--role X] [--tid X]
-                          [--role-recover X] [--solution-id X]
+                          [--role-recover X] [--tid-recover X] [--solution-id X]
     tai-state.py advance  [--state PATH] [--root PATH] [--plan PATH] [--dry-run]
     tai-state.py enter-role ROLE [--recover X] [--state PATH] [--root PATH] [--plan PATH]
     tai-state.py restore  [--state PATH] [--root PATH] [--plan PATH]
@@ -26,8 +26,10 @@ Active plan and alias are read (read-only) from SOLUTION_GOVERNANCE.md,
 `## Active Plan`; solution-id comes from the state. On any refusal the state
 is left untouched (exit 2).
 `enter-role`: bug-hunter-killer saves the current role in `role-recover`
-(unless --recover is given); prepare-expert-system defaults --recover to
-expert-system. `restore`: role <- role-recover, role-recover emptied.
+(unless --recover is given) and the suspended `tid` in `tid-recover` (unless
+already set); prepare-expert-system defaults --recover to expert-system.
+`restore`: role <- role-recover, role-recover emptied; if `tid-recover` is set,
+tid <- tid-recover and tid-recover emptied.
 Entering plan-executor (also via restore) with tid end, empty or absent from
 the plan is refused (exit 2, options printed). `check-commit` PASS only if the
 commit subject starts with the expected tag.
@@ -75,6 +77,7 @@ tid_key = _ent.tid_key
 EXTRACTOR = _HERE / "extract-next-task.py"
 
 KEYS = ("channel", "role", "tid", "role-recover", "solution-id")
+TID_RECOVER_KEY = "tid-recover"
 BASE_ROLES = (
     "plan-executor",
     "plan-definer",
@@ -100,7 +103,7 @@ LEGACY_CODES = ("W01", "W02", "W03")
 
 
 def split_role_plugin(role_value: str) -> Tuple[str, Optional[str], Optional[str]]:
-    """Parse `<role>` or `<role>:<plugin>` into `(base_role, plugin_name, error_msg)`."""
+    """Parse `<role>` or `<role>:<plugin>` into `(base_role, plugin_name, error_msg)` ."""
     if not isinstance(role_value, str) or not role_value.strip():
         return "", None, "ruolo vuoto"
     if ":" not in role_value:
@@ -126,7 +129,8 @@ def role_validation_error(field_name: str, value: str, allow_empty: bool = False
     if err:
         return f"'{field_name}' non valido: {err}"
     if base not in BASE_ROLES:
-        return f"'{field_name}' non valido: {value!r} (ammessi: {', '.join(BASE_ROLES)})"
+        allowed = ", ".join(BASE_ROLES)
+        return f"'{field_name}' non valido: {value!r} (ammessi: {allowed})"
     return None
 
 
@@ -210,6 +214,12 @@ def validate(data: object) -> List[str]:
         elif key == "solution-id":
             if not _SOLUTION_ID_RE.match(v):
                 problems.append(f"'solution-id' non valido: {v!r} (solo alfanumerico, vuoto ammesso)")
+    if TID_RECOVER_KEY in data:
+        tr = data[TID_RECOVER_KEY]
+        if not isinstance(tr, str):
+            problems.append(f"{TID_RECOVER_KEY!r} deve essere una stringa (trovato {type(tr).__name__})")
+        elif tr and (tr == END_TID or not TID_RE.match(tr)):
+            problems.append(f"'{TID_RECOVER_KEY}' non valido: {tr!r} (atteso tid o vuoto)")
     return problems
 
 
@@ -383,7 +393,8 @@ def advance(state_path: Path, root: Path, plan_arg: Optional[str], dry_run: bool
         )
     tid = data["tid"]
     if not tid or tid == END_TID:
-        raise Refused("S04", f"advance richiede un tid da completare (stato: {tid or 'vuoto'})",
+        state_tid = tid or "vuoto"
+        raise Refused("S04", f"advance richiede un tid da completare (stato: {state_tid})",
                       f"cambiare ruolo: tai-state.py enter-role <{NO_TASK_OPTIONS}>")
     solution_id, alias = tag_sources(data, root)
     plan = active_plan(root, plan_arg)
@@ -422,6 +433,15 @@ def enter_role(state_path: Path, root: Path, plan_arg: Optional[str], role: str,
         changes["role-recover"] = data["role"]
     elif role == "prepare-expert-system":
         changes["role-recover"] = "expert-system"
+
+    if role == "bug-hunter-killer":
+        existing_tid_recover = str(data.get(TID_RECOVER_KEY) or "")
+        current_tid = str(data.get("tid") or "")
+        if not existing_tid_recover and current_tid and current_tid != END_TID:
+            changes[TID_RECOVER_KEY] = current_tid
+        elif TID_RECOVER_KEY not in data:
+            changes[TID_RECOVER_KEY] = ""
+
     new = apply_set(data, changes)
     problems = validate(new)
     if problems:
@@ -437,7 +457,17 @@ def restore(state_path: Path, root: Path, plan_arg: Optional[str]) -> dict:
     target = data["role-recover"]
     if not target:
         raise Refused("S04", "role-recover vuoto: niente da recuperare, stato intatto")
-    new = apply_set(data, {"role": target, "role-recover": ""})
+    suspended_tid = str(data.get(TID_RECOVER_KEY) or "")
+    changes: Dict[str, str] = {"role": target, "role-recover": ""}
+    if suspended_tid:
+        changes["tid"] = suspended_tid
+        changes[TID_RECOVER_KEY] = ""
+    elif TID_RECOVER_KEY in data:
+        changes[TID_RECOVER_KEY] = ""
+    new = apply_set(data, changes)
+    problems = validate(new)
+    if problems:
+        raise Refused("S01", "; ".join(problems))
     if base_role_of(target) == EXECUTOR_ROLE:
         guard_executor(new, root, plan_arg)
     write_state(state_path, new)
@@ -447,7 +477,8 @@ def restore(state_path: Path, root: Path, plan_arg: Optional[str]) -> dict:
 def resolve_tag_tid(data: dict, tid_arg: Optional[str]) -> str:
     tid = tid_arg if tid_arg is not None else data.get("tid", "")
     if not tid or tid == END_TID or not TID_RE.match(tid):
-        raise Refused("S04", f"tid non utilizzabile per il tag: {tid or 'vuoto'!r} (usare --tid X)")
+        tid_label = tid or "vuoto"
+        raise Refused("S04", f"tid non utilizzabile per il tag: {tid_label!r} (usare --tid X)")
     return tid
 
 
@@ -487,6 +518,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--role")
     s.add_argument("--tid")
     s.add_argument("--role-recover", dest="role_recover")
+    s.add_argument("--tid-recover", dest="tid_recover")
     s.add_argument("--solution-id", dest="solution_id")
 
     def common(sp, plan=False):
@@ -543,11 +575,13 @@ def _flow_main(args) -> int:
             return advance(state, root, args.plan, args.dry_run)
         if args.cmd == "enter-role":
             new = enter_role(state, root, args.plan, args.role, args.recover)
-            detail = f"{summary(new)} role-recover={new.get('role-recover')}"
+            tid_rec = new.get(TID_RECOVER_KEY, "")
+            detail = f"{summary(new)} role-recover={new.get('role-recover')} tid-recover={tid_rec}"
             return [f"OK: {detail}", format_outcome("enter-role", "OK", 0, diag="none", detail=detail)]
         if args.cmd == "restore":
             new = restore(state, root, args.plan)
-            detail = f"{summary(new)} role-recover={new.get('role-recover')}"
+            tid_rec = new.get(TID_RECOVER_KEY, "")
+            detail = f"{summary(new)} role-recover={new.get('role-recover')} tid-recover={tid_rec}"
             return [f"OK: {detail}", format_outcome("restore", "OK", 0, diag="none", detail=detail)]
         if args.cmd == "tag":
             data = load_valid_state(state)
@@ -591,12 +625,13 @@ def main(argv=None) -> int:
             ("role", args.role),
             ("tid", args.tid),
             ("role_recover", args.role_recover),
+            ("tid_recover", args.tid_recover),
             ("solution_id", args.solution_id),
         )
         if v is not None
     }
     if not changes:
-        build_parser().error("set richiede almeno una opzione tra --channel --role --tid --role-recover --solution-id")
+        build_parser().error("set richiede almeno una opzione tra --channel --role --tid --role-recover --tid-recover --solution-id")
 
     data, problems = load_state(path)
     if data is None:
