@@ -11,6 +11,18 @@ updated: 2026-12-12
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
 
+## [1.4.0] - 2026-12-12
+
+- Milestone M3: analisi architetturale con prepare-expert-system ed expert-system, mappa architetturale e co-evoluzione, tracciamento [TAI-OUTCOME], aux-skills.cmd, ruolo documenter con plug-in e allineamento documentale
+- Skill prepare-expert-system: preparazione di basi di conoscenza e mappe architetturali sintetiche tramite lettura mirata on-demand con role-recover predefinito su expert-system
+- Skill expert-system: reverse-engineering mirato sul codice reale e allineamento della mappa architetturale a chiusura piano/milestone o on-demand, mantenuto senza task (NO_TASK_ROLES)
+- Formato di mappa architetturale sintetica (< 150-200 righe) con adattamento multi-project e .NET, sezioni obbligatorie e stato esplicito ([IMPLEMENTATO] vs [PIANIFICATO - NON ASSUMERE ESISTENTE])
+- Regola di co-evoluzione della mappa architetturale e delle dipendenze di contesto nelle skill di piano (plan-common, plan-definer, plan-updater)
+- Tracciamento deterministico [TAI-OUTCOME] dell'esito delle operazioni critiche in tai-state.py e startup-llm-session.py verso ToLlm.txt
+- Comando .turbo-ai/aux-skills.cmd con menu dinamico sui soli file .md diretti in .turbo-ai/aux-skills/ (escluse le sottocartelle come documenters/), copia in Downloads e codifica UTF-8
+- Ruolo base documenter, supporto parametrico documenter:<plug-in>, discovery dinamica in .turbo-ai/aux-skills/documenters/, plug-in iniziale database.md, indice plug-in su invocazione senza plug-in, advance abilitato senza cambio ruolo implicito e vincolo a un solo plug-in per task documentale con relative doc-notes
+- Allineamento TDM (.turbo-ai/docs/TurboAI.md v1.5), .turbo-ai/Readme.md (versione-turbo-ai: 1.4.0) e Changelog per la chiusura di M3
+
 ## [1.3.0] - 2026-12-12
 
 - Milestone M2: macchina a stati del lavoro, skill modulari per canale e ruolo, ciclo del tid
@@ -31,7 +43,7 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 - Numerazione tid (TDM 1.4): task di milestone da M.1, terzo livello solo per inserimenti, M.0 per definizione milestone in bozza
 - Task M.0: definizione dei task M.1…M.n tramite handoff; nessun advance né commit da parte dell'executor
 - Doc impact note: ogni task dichiara none|note; con note lo ZIP di chiusura include .ai-context/doc-notes/<tid>.md (formato fisso, max 15 righe)
-- Wrapper .\tais (tais.cmd) per i comandi di stato; i messaggi rivolti all'utente stampano .\tais … al posto di python artifacts/tai-state.py …
+- Wrapper .	ais (tais.cmd) per i comandi di stato; i messaggi rivolti all'utente stampano .	ais … al posto di python artifacts/tai-state.py …
 
 ## [1.2.3] - 2026-12-09
 

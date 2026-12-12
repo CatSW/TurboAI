@@ -3,7 +3,7 @@ title: Piano Multi-Task — TurboAI: ZebraVerde
 solution: TurboAI
 solution_id: TAI
 release_target: TurboAI 1.4.0
-workflow: TDM 1.4
+workflow: TDM 1.5
 project_alias: ZebraVerde
 status: IN_PROGRESS
 updated: 2026-12-12
