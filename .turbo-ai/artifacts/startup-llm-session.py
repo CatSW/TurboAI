@@ -85,6 +85,8 @@ STATE_EXIT_CODE = 3
 
 _ACTIVE_PLAN_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+Active\s+Plan\s*$", re.IGNORECASE)
 _ANY_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+\S")
+
+
 def read_active_plan_field(solution_root: Path, field: str) -> str | None:
     """Valore di `field` (File, Alias, ...) nel solo blocco `## Active Plan`, sola lettura
     (nessun match fuori dal blocco)."""
@@ -94,7 +96,7 @@ def read_active_plan_field(solution_root: Path, field: str) -> str | None:
     except OSError:
         return None
     field_re = re.compile(
-        rf"""^\s*(?:[-*+]\s+)?{re.escape(field)}\s*[:=]\s*[`'"]?([^\s`'"]+)[`'"]?""", re.IGNORECASE
+        rf"""^\s*(?:[-*+]\s+)?{re.escape(field)}\s*[:=]\s*[`'\"]?([^\s`'\"]+)[`'\"]?""", re.IGNORECASE
     )
     in_block = False
     for line in text.splitlines():
@@ -275,6 +277,38 @@ def log(msg: str) -> None:
         f.write(msg + "\n")
 
 
+def format_critical_outcome(
+    op: str,
+    status: str,
+    exit_code: int,
+    diag: str = "none",
+    detail: str = "",
+) -> str:
+    """Formatta in modo deterministico l'esito di un'operazione critica per ToLlm.txt."""
+    norm_status = status.strip().upper()
+    norm_diag = diag.strip() if diag and diag.strip() else "none"
+    line = (
+        f"[TAI-OUTCOME] op={op} status={norm_status} "
+        f"exit_code={exit_code} diag={norm_diag}"
+    )
+    if detail and detail.strip():
+        return f"{line} detail={detail.strip()}"
+    return line
+
+
+def log_critical_outcome(
+    op: str,
+    status: str,
+    exit_code: int,
+    diag: str = "none",
+    detail: str = "",
+) -> str:
+    """Registra su stdout e ToLlm.txt l'esito deterministico di un'operazione critica."""
+    line = format_critical_outcome(op, status, exit_code, diag=diag, detail=detail)
+    log(line)
+    return line
+
+
 def run(cmd: list[str], cwd: Path | None = None) -> str:
     result = subprocess.run(
         cmd,
@@ -342,16 +376,17 @@ def build_diagnostics_block(stderr_text: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def inspect_tai_state(state_path: Path, artefacts_root: Path) -> tuple[str, str]:
+def inspect_tai_state(state_path: Path, artefacts_root: Path) -> tuple[str, str, str]:
     """Read tai-state.json through tai-state.py.
 
-    Returns (log line, extra diagnostics in extractor-stderr format). A missing or
-    unreadable state is only logged: the extractor already reports E09/E11 when the
-    plan needs the state. Schema errors become S01 diagnostics.
+    Returns (log line, extra diagnostics in extractor-stderr format, outcome line).
     """
     script = find_script("tai-state.py", artefacts_root)
     if script is None:
-        return "tai-state: tool tai-state.py non trovato", ""
+        outcome = format_critical_outcome(
+            "inspect-state", "ERROR", 1, diag="S01", detail="tai-state.py non trovato"
+        )
+        return "tai-state: tool tai-state.py non trovato", "", outcome
     try:
         spec = importlib.util.spec_from_file_location("tai_state", script)
         mod = importlib.util.module_from_spec(spec)
@@ -359,14 +394,36 @@ def inspect_tai_state(state_path: Path, artefacts_root: Path) -> tuple[str, str]
         spec.loader.exec_module(mod)
         data, problems = mod.load_state(state_path)
     except Exception as exc:
-        return f"tai-state: tool non utilizzabile: {exc}", ""
+        outcome = format_critical_outcome(
+            "inspect-state", "ERROR", 1, diag="S01", detail=f"tool non utilizzabile: {exc}"
+        )
+        return f"tai-state: tool non utilizzabile: {exc}", "", outcome
     if data is None:
-        return f"tai-state: {problems[0]}", ""
+        reason = problems[0] if problems else "stato assente o non leggibile"
+        outcome = format_critical_outcome(
+            "inspect-state", "ERROR", 2, diag="S01", detail=reason
+        )
+        return f"tai-state: {reason}", "", outcome
     if problems:
         text = "\n".join(mod.diag_lines(problems)) + "\n"
         text += "[TAI-DIAG] ACTION: correggere tai-state.json (tai-state.py validate)\n"
-        return f"tai-state: schema invalido ({len(problems)} errori S01, vedi TAI-DIAGNOSTICS)", text
-    return f"tai-state: {mod.summary(data)}", ""
+        outcome = format_critical_outcome(
+            "inspect-state",
+            "ERROR",
+            2,
+            diag="S01",
+            detail=f"schema invalido ({len(problems)} errori)",
+        )
+        return (
+            f"tai-state: schema invalido ({len(problems)} errori S01, vedi TAI-DIAGNOSTICS)",
+            text,
+            outcome,
+        )
+    summary_text = mod.summary(data)
+    outcome = format_critical_outcome(
+        "inspect-state", "OK", 0, diag="none", detail=summary_text
+    )
+    return f"tai-state: {summary_text}", "", outcome
 
 
 NO_TASK_OPTIONS = "plan-updater | plan-definer | expert-system"
@@ -415,8 +472,9 @@ def _startup_task_gate(state_path: Path, plan_path: Path, artefacts_root: Path):
         ent = _load_sibling("extract_next_task", "extract-next-task.py", artefacts_root)
         plan_text = Path(plan_path).read_text(encoding="utf-8-sig") if Path(plan_path).is_file() else None
         return task_gate(data, plan_text, ent)
-    except Exception as exc:  # il gate e' un'aggiunta: se fallisce resta il flusso di estrazione
+    except Exception as exc:
         log(f"ATTENZIONE: controllo tid non eseguito: {exc}")
+        log_critical_outcome("task-gate", "WARNING", 0, diag="none", detail=f"controllo non eseguito: {exc}")
         return None
 
 
@@ -449,7 +507,7 @@ def _load_sibling(mod_name: str, file_name: str, artefacts_root: Path):
         raise RuntimeError(f"{file_name} non trovato")
     spec = importlib.util.spec_from_file_location(mod_name, script)
     mod = importlib.util.module_from_spec(spec)
-    sys.modules[mod_name] = mod  # required by dataclass + annotations
+    sys.modules[mod_name] = mod
     spec.loader.exec_module(mod)
     return mod
 
@@ -474,10 +532,6 @@ def expand_includes(
     _depth: int = 0,
     _stats: dict | None = None,
 ) -> str:
-    """Sostituisce ogni riga `<include path="X/nome.md" />` col contenuto del file incluso
-    privo di frontmatter. Path relativo a skills_dir, file esatto, nessun fallback.
-    Profondita' massima MAX_INCLUDE_DEPTH; ciclo, file mancante o path non valido -> IncludeError (S03).
-    Il testo di primo livello resta verbatim (frontmatter compreso)."""
     skills_root = Path(skills_dir).resolve()
     label = _label(source, skills_root) if source else "<testo>"
     chain = _chain or ((Path(source).resolve(),) if source else ())
@@ -528,7 +582,6 @@ def expand_includes(
 
 
 def materialize_skill(skill_path: Path, out_path: Path, skills_dir: Path) -> int:
-    """Scrive la skill con gli include espansi; ritorna il numero di include espansi."""
     text = Path(skill_path).read_text(encoding="utf-8-sig")
     stats: dict = {}
     expanded = expand_includes(text, skills_dir, source=Path(skill_path), _stats=stats)
@@ -537,7 +590,6 @@ def materialize_skill(skill_path: Path, out_path: Path, skills_dir: Path) -> int
 
 
 def read_channel_role(state_path: Path, artefacts_root: Path, skills_dir: Path):
-    """(channel, role, core_path) dallo stato. StateError se stato assente o channel mancante/non valido."""
     ts = _load_sibling("tai_state", "tai-state.py", artefacts_root)
     rs = _load_sibling("resolve_skills", "resolve-skills.py", artefacts_root)
     data, problems = ts.load_state(Path(state_path))
@@ -560,16 +612,14 @@ class SessionSkills:
     def __init__(self, channel: str, role: str):
         self.channel = channel
         self.role = role
-        self.outputs: list[str] = []      # nomi file info_skill_*.md, core per primo
+        self.outputs: list[str] = []
         self.log_lines: list[str] = []
-        self.diag_text = ""               # righe [TAI-DIAG] nel formato dell'estrattore
+        self.diag_text = ""
 
 
 def prepare_session_skills(
     state_path: Path, artefacts_root: Path, skills_dir: Path, out_dir: Path
 ) -> SessionSkills:
-    """Risolve core + ruolo dallo stato e li materializza in out_dir come info_skill_<name>.md.
-    Ruolo non risolvibile: WARNING S02, solo il core. Include non espandibile: IncludeError."""
     channel, role, core_path = read_channel_role(state_path, artefacts_root, skills_dir)
     rs = _load_sibling("resolve_skills", "resolve-skills.py", artefacts_root)
     skills_root = Path(skills_dir).resolve()
@@ -604,7 +654,6 @@ def prepare_session_skills(
 
 
 def resolve_handoff(solution_root: Path, role: str) -> str | None:
-    """Path relativo dell'handoff per plan-updater, solo se il file esiste."""
     if role != UPDATER_ROLE:
         return None
     return HANDOFF_REL if (Path(solution_root) / HANDOFF_REL).is_file() else None
@@ -617,9 +666,6 @@ def build_manifest_lines(
     extra_files: list[str],
     handoff_rel: str | None = None,
 ) -> list[str]:
-    """Manifest del bundle: file automatici, skill materializzate (core, poi ruolo),
-    piano attivo per plan-definer/plan-updater (se plan_rel), handoff per plan-updater
-    (se handoff_rel), extra startup files."""
     lines = [
         "# Files to bundle",
         "",
@@ -640,7 +686,6 @@ def build_manifest_lines(
 
 
 def check_state_main() -> int:
-    """Preflight per il .cmd: 0 stato e channel validi, 3 stato/channel da (ri)selezionare."""
     try:
         artefacts_root = Path(__file__).resolve().parent
         repo_root = discover_working_root(artefacts_root)
@@ -665,7 +710,6 @@ def main() -> int:
     utility_root = artefacts_root.parent
     repo_root = discover_working_root(artefacts_root)
 
-    solution_name = repo_root.name
     ai_context_dir = repo_root / ".ai-context"
     ai_context_dir.mkdir(exist_ok=True)
 
@@ -697,12 +741,21 @@ def main() -> int:
     log(f"Piano attivo: {plan_rel} (source={plan_source})")
     if plan_source == "invalid-governance":
         log(f"ATTENZIONE: Active Plan -> File non valido in governance, uso {DEFAULT_PLAN_REL}")
+        log_critical_outcome(
+            "active-plan", "WARNING", 0, diag="none", detail=f"invalid-governance fallback={DEFAULT_PLAN_REL}"
+        )
+    else:
+        log_critical_outcome(
+            "active-plan", "OK", 0, diag="none", detail=f"{plan_rel} ({plan_source})"
+        )
+
     extract_next_task_script = find_script("extract-next-task.py", artefacts_root)
     info_next_task_path = info_start_session_dir / "info_next_task.md"
 
     state_src = ai_context_dir / "tai-state.json"
-    state_line, state_diag_text = inspect_tai_state(state_src, artefacts_root)
+    state_line, state_diag_text, state_outcome = inspect_tai_state(state_src, artefacts_root)
     log(state_line)
+    log(state_outcome)
 
     try:
         session_skills = prepare_session_skills(
@@ -710,20 +763,44 @@ def main() -> int:
         )
     except StateError as exc:
         log(f"ERRORE: {exc}\nEseguire switch-skill.cmd per selezionare il canale.")
+        log_critical_outcome(
+            "prepare-skills", "ERROR", STATE_EXIT_CODE, diag="S01", detail=str(exc)
+        )
         return STATE_EXIT_CODE
     except IncludeError as exc:
         log(f"ERRORE: {exc.diag_line()}")
+        log_critical_outcome(
+            "prepare-skills", "ERROR", 1, diag="S03", detail=exc.message
+        )
         return 1
     for line in session_skills.log_lines:
         log(line)
     if session_skills.diag_text:
         log(session_skills.diag_text.rstrip("\n"))
+        log_critical_outcome(
+            "prepare-skills",
+            "WARNING",
+            0,
+            diag="S02",
+            detail=f"channel={session_skills.channel} role={session_skills.role} core-only",
+        )
+    else:
+        log_critical_outcome(
+            "prepare-skills",
+            "OK",
+            0,
+            diag="none",
+            detail=f"channel={session_skills.channel} role={session_skills.role} skills={len(session_skills.outputs)}",
+        )
 
     next_task_text = ""
     gate = _startup_task_gate(state_src, plan_src, artefacts_root)
     if gate is not None:
         gate_label, gate_reason, gate_diag = gate
+        gate_code = "N01" if gate_label == "end" else "N02"
+        gate_status = "WARNING" if gate_code == "N01" else "ERROR"
         log(f"Nessuna estrazione: TID: {gate_label} ({gate_reason})")
+        log_critical_outcome("task-gate", gate_status, 0, diag=gate_code, detail=gate_reason)
         header = f"# Next task – generated {datetime.now().isoformat(timespec='seconds')}\n\n"
         body = f"TID: {gate_label}\n\n# Nessun task estratto: {gate_reason}\n"
         diag_block = build_diagnostics_block(gate_diag + state_diag_text + session_skills.diag_text)
@@ -731,9 +808,11 @@ def main() -> int:
         next_task_text = body
     elif not plan_src.exists():
         log(f"ATTENZIONE: Piano non trovato: {plan_src}")
+        log_critical_outcome("extract-next-task", "ERROR", 1, diag="S06", detail=f"piano mancante: {plan_rel}")
         info_next_task_path.write_text("# Plan not found\n", encoding="utf-8")
     elif not extract_next_task_script or not extract_next_task_script.exists():
         log("ATTENZIONE: extract-next-task.py non trovato")
+        log_critical_outcome("extract-next-task", "ERROR", 1, diag="none", detail="tool mancante")
         info_next_task_path.write_text("# extract tool missing\n", encoding="utf-8")
     else:
         result = subprocess.run(
@@ -749,21 +828,28 @@ def main() -> int:
             encoding="utf-8",
             env=child_env,
         )
-        # Exit 0 = payload (warnings allowed), 2 = diagnostic errors (payload
-        # still usable), anything else = tool failure.
         if result.stderr.strip():
             log(f"extract-next-task (exit {result.returncode}) stderr:\n{result.stderr.rstrip()}")
         if result.returncode not in (0, 2):
             log(f"Errore extract-next-task: exit {result.returncode}")
+            log_critical_outcome(
+                "extract-next-task", "ERROR", result.returncode, diag="none", detail="estrazione fallita"
+            )
             info_next_task_path.write_text("# Extraction failed\n", encoding="utf-8")
         else:
             next_task_text = result.stdout
             header = f"# Next task – generated {datetime.now().isoformat(timespec='seconds')}\n\n"
-            diag_block = build_diagnostics_block(result.stderr.rstrip("\n") + "\n" + state_diag_text + session_skills.diag_text)
+            diag_block = build_diagnostics_block(
+                result.stderr.rstrip("\n") + "\n" + state_diag_text + session_skills.diag_text
+            )
             body = next_task_text.rstrip("\n") + "\n"
             if diag_block:
                 body += "\n" + diag_block
             info_next_task_path.write_text(header + body, encoding="utf-8")
+            ext_status = "WARNING" if result.returncode == 2 else "OK"
+            log_critical_outcome(
+                "extract-next-task", ext_status, result.returncode, diag="none", detail=f"plan={plan_rel}"
+            )
 
     changelog_path, changelog_source, changelog_raw = resolve_changelog_path(
         repo_root, next_task_text
@@ -775,18 +861,22 @@ def main() -> int:
         "(nel task attivo) devono essere un path relativo a TurboAiWorkingRoot.\n"
         "  Esempi validi:\n"
         "    Documentation/Changelog.md     (file esplicito)\n"
-        "    Documentation/                 (directory → appende Changelog.md)\n"
+        "    Documentation/                 (directory -> appende Changelog.md)\n"
         "    Documentation                 (idem, senza trailing slash)\n"
         "  Non usare placeholder tipo <path>."
     )
 
     if changelog_source == "unset" or changelog_path is None:
         log("ERRORE: nessun changelog configurato.\n" + _CHANGELOG_FORMAT_HINT)
+        log_critical_outcome("extract-changelog", "ERROR", 1, diag="none", detail="changelog non configurato")
     else:
         if changelog_source == "invalid-governance":
             log(
                 f"ERRORE: DefaultChangeLogPath ha un valore non valido: {changelog_raw!r}\n"
                 + _CHANGELOG_FORMAT_HINT
+            )
+            log_critical_outcome(
+                "extract-changelog", "ERROR", 1, diag="none", detail=f"invalid-governance={changelog_raw!r}"
             )
             return 1
 
@@ -806,9 +896,11 @@ def main() -> int:
             elif not parent.exists():
                 hint = f" (anche la directory padre non existe: {parent})"
             log(f"ATTENZIONE: Changelog non trovato: {changelog_path}{hint}")
+            log_critical_outcome("extract-changelog", "WARNING", 0, diag="none", detail="file non trovato")
             info_changelog_path.write_text("# Changelog not found\n", encoding="utf-8")
         elif not extract_changelog_script or not extract_changelog_script.exists():
             log("ATTENZIONE: extract-latest-changelog.py non trovato")
+            log_critical_outcome("extract-changelog", "ERROR", 1, diag="none", detail="tool mancante")
             info_changelog_path.write_text("# extract tool missing\n", encoding="utf-8")
         else:
             result = subprocess.run(
@@ -820,10 +912,14 @@ def main() -> int:
             )
             if result.returncode != 0:
                 log(f"Errore extract-latest-changelog: {result.stderr}")
+                log_critical_outcome(
+                    "extract-changelog", "ERROR", result.returncode, diag="none", detail=result.stderr.strip()
+                )
                 info_changelog_path.write_text("# Extraction failed\n", encoding="utf-8")
             else:
                 header = f"# Latest Changelog section – generated {datetime.now().isoformat(timespec='seconds')}\n\n"
                 info_changelog_path.write_text(header + result.stdout, encoding="utf-8")
+                log_critical_outcome("extract-changelog", "OK", 0, diag="none", detail=changelog_path.name)
 
     timestamp = datetime.now().strftime("%Y%m%d-%H%M")
     manifest_name = f"context-request-start-session-{timestamp}.md"
@@ -860,6 +956,7 @@ def main() -> int:
     bundler = find_script("ContextBundler.exe", artefacts_root)
     if not bundler or not bundler.exists():
         log(f"ERRORE: ContextBundler.exe non trovato in {artefacts_root}")
+        log_critical_outcome("context-bundler", "ERROR", 1, diag="none", detail="ContextBundler.exe mancante")
         return 1
 
     to_base64, source = resolve_base64_mode(repo_root)
@@ -875,8 +972,14 @@ def main() -> int:
     )
     if result.returncode != 0:
         log(f"ContextBundler ha restituito exit code {result.returncode}")
+        log_critical_outcome(
+            "context-bundler", "ERROR", result.returncode, diag="none", detail=f"base64={to_base64}"
+        )
         return result.returncode
 
+    log_critical_outcome(
+        "context-bundler", "OK", 0, diag="none", detail=f"manifest={manifest_name} base64={to_base64}"
+    )
     log("Done.")
     return 0
 
@@ -888,4 +991,5 @@ if __name__ == "__main__":
         sys.exit(main())
     except Exception as exc:
         log(f"ERRORE: {exc}")
+        log_critical_outcome("startup-session", "ERROR", 1, diag="none", detail=str(exc))
         sys.exit(1)

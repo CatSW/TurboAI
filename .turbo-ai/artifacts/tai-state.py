@@ -93,6 +93,33 @@ _DIAG_CODE_RE = re.compile(r"^\[TAI-DIAG\] (ERROR|WARNING) (\w+)", re.MULTILINE)
 LEGACY_CODES = ("W01", "W02", "W03")
 
 
+def format_outcome(
+    cmd: str,
+    status: str,
+    exit_code: int,
+    diag: str = "none",
+    detail: str = "",
+) -> str:
+    """Formatta in modo deterministico l'esito di un'operazione su tai-state."""
+    norm_status = status.strip().upper()
+    norm_diag = diag.strip() if diag and diag.strip() else "none"
+    line = (
+        f"[TAI-OUTCOME] op={cmd} status={norm_status} "
+        f"exit_code={exit_code} diag={norm_diag}"
+    )
+    if detail and detail.strip():
+        return f"{line} detail={detail.strip()}"
+    return line
+
+
+def _extract_diag_from_lines(lines: List[str]) -> str:
+    for ln in lines:
+        m = _DIAG_CODE_RE.match(ln.strip())
+        if m:
+            return m.group(2)
+    return "none"
+
+
 def discover_working_root(start: Path) -> Path:
     for candidate in (start, *start.parents):
         if (candidate / ".turbo-ai").is_dir() and (candidate / ".ai-context").is_dir():
@@ -202,6 +229,7 @@ class Refused(Exception):
 
     def __init__(self, code: str, message: str, action: Optional[str] = None, extra: Optional[List[str]] = None):
         super().__init__(message)
+        self.code = code
         self.lines: List[str] = list(extra or [])
         self.lines.append(f"[TAI-DIAG] ERROR {code}: {message}")
         if action:
@@ -308,13 +336,16 @@ def advance(state_path: Path, root: Path, plan_arg: Optional[str], dry_run: bool
     solution_id, alias = tag_sources(data, root)
     plan = active_plan(root, plan_arg)
     nxt = next_tid_after(plan, tid)
-    out = [f"COMPLETED_TID: {tid}", f"NEXT_TID: {nxt}", f"COMMIT_TAG: {commit_tag(solution_id, alias, tid)}"]
+    tag = commit_tag(solution_id, alias, tid)
+    out = [f"COMPLETED_TID: {tid}", f"NEXT_TID: {nxt}", f"COMMIT_TAG: {tag}"]
     if nxt == END_TID:
         out.append(f"OPTIONS: {NO_TASK_OPTIONS}")
     if dry_run:
         out.append("DRY-RUN: stato non modificato")
+        out.append(format_outcome("advance", "OK", 0, diag="none", detail=f"dry-run completed={tid} next={nxt} tag={tag}"))
     else:
         write_state(state_path, apply_set(data, {"tid": nxt}))
+        out.append(format_outcome("advance", "OK", 0, diag="none", detail=f"completed={tid} next={nxt} tag={tag}"))
     return out
 
 
@@ -431,18 +462,22 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def _fail(problems: List[str]) -> int:
-    for line in diag_lines(problems):
+def _fail(problems: List[str], cmd: str = "state") -> int:
+    lines = diag_lines(problems)
+    for line in lines:
         print(line, file=sys.stderr)
+    print(format_outcome(cmd, "INVALID", 2, diag="S01", detail="; ".join(problems)), file=sys.stderr)
     return 2
 
 
-def _run_refusable(fn) -> int:
+def _run_refusable(fn, cmd: str) -> int:
     try:
         lines = fn()
     except Refused as e:
         for line in e.lines:
             print(line, file=sys.stderr)
+        diag = _extract_diag_from_lines(e.lines) or e.code
+        print(format_outcome(cmd, "REFUSED", 2, diag=diag, detail=str(e)), file=sys.stderr)
         return 2
     for line in lines:
         print(line)
@@ -456,17 +491,22 @@ def _flow_main(args) -> int:
             return advance(state, root, args.plan, args.dry_run)
         if args.cmd == "enter-role":
             new = enter_role(state, root, args.plan, args.role, args.recover)
-            return [f"OK: {summary(new)} role-recover={new.get('role-recover')}"]
+            detail = f"{summary(new)} role-recover={new.get('role-recover')}"
+            return [f"OK: {detail}", format_outcome("enter-role", "OK", 0, diag="none", detail=detail)]
         if args.cmd == "restore":
             new = restore(state, root, args.plan)
-            return [f"OK: {summary(new)} role-recover={new.get('role-recover')}"]
+            detail = f"{summary(new)} role-recover={new.get('role-recover')}"
+            return [f"OK: {detail}", format_outcome("restore", "OK", 0, diag="none", detail=detail)]
         if args.cmd == "tag":
             data = load_valid_state(state)
             solution_id, alias = tag_sources(data, root)
-            return [commit_tag(solution_id, alias, resolve_tag_tid(data, args.tid))]
-        return [check_commit(state, root, args.tid, args.ref)]
+            tid = resolve_tag_tid(data, args.tid)
+            tag = commit_tag(solution_id, alias, tid)
+            return [tag, format_outcome("tag", "OK", 0, diag="none", detail=f"tid={tid} tag={tag}")]
+        msg = check_commit(state, root, args.tid, args.ref)
+        return [msg, format_outcome("check-commit", "OK", 0, diag="none", detail=f"tid={args.tid} ref={args.ref}")]
 
-    return _run_refusable(go)
+    return _run_refusable(go, args.cmd)
 
 
 def main(argv=None) -> int:
@@ -478,15 +518,18 @@ def main(argv=None) -> int:
     if args.cmd == "show":
         data, problems = load_state(path)
         if data is None:
-            return _fail(problems)
+            return _fail(problems, "show")
         print(json.dumps(canonical(data), ensure_ascii=False))
+        print(format_outcome("show", "OK", 0, diag="none", detail=summary(data)))
         return 0
 
     if args.cmd == "validate":
         data, problems = load_state(path)
         if data is None or problems:
-            return _fail(problems)
-        print(f"OK: {summary(data)}")
+            return _fail(problems, "validate")
+        detail = summary(data)
+        print(f"OK: {detail}")
+        print(format_outcome("validate", "OK", 0, diag="none", detail=detail))
         return 0
 
     changes = {
@@ -506,17 +549,19 @@ def main(argv=None) -> int:
     data, problems = load_state(path)
     if data is None:
         if path.is_file():  # exists but unreadable: never overwrite it blindly
-            return _fail(problems)
+            return _fail(problems, "set")
         data = {}
     if not path.parent.is_dir():
-        return _fail([f"cartella inesistente: {path.parent}"])
+        return _fail([f"cartella inesistente: {path.parent}"], "set")
 
     new = apply_set(data, changes)
     new_problems = validate(new)
     if new_problems:
-        return _fail(new_problems)
+        return _fail(new_problems, "set")
     write_state(path, new)
-    print(f"OK: {summary(new)}")
+    detail = summary(new)
+    print(f"OK: {detail}")
+    print(format_outcome("set", "OK", 0, diag="none", detail=detail))
     return 0
 
 
