@@ -3,18 +3,18 @@ title: Piano Multi-Task — TurboAI: ZebraVerde
 solution: TurboAI
 solution_id: TAI
 release_target: TurboAI 1.4.0
-workflow: TDM 1.2
+workflow: TDM 1.4
 project_alias: ZebraVerde
 status: IN_PROGRESS
-updated: 2026-12-10
+updated: 2026-12-12
 ---
 
 # Piano Multi-Task — TurboAI: ZebraVerde 
 
 ## Regole Generali del Piano
-- **Approccio incrementale:** solo la milestone attiva (`M1`) è dettagliata in task atomici; `M2`–`M6` sono mantenute in stato bozza e verranno rifinite singolarmente al termine della milestone precedente.
-- **Allineamento continuo del TDM (`TurboAI.md`):** ogni milestone prevede esplicitamente un task finale dedicato ad adeguare il documento metodologico `TurboAI.md` (TDM, attualmente alla v1.2, con incremento di versione es. `1.3`, `1.4`, ..., `2.0`) e il relativo riferimento nel front-matter del piano quando la milestone introduce evoluzioni metodologiche o operative.
-- **Formato task & tracciamento:** i task usano `<task tid="a.b.c">...</task>` con `tid` numerici gerarchici ordinati (`1`, `1.1`, `1.1.1`, `1.2`, `2`, ...). I task completati sono tracciati nei commit Git tramite `[TAI-ZebraVerde-<TID>]` (in generale `[<SOLUTION_ID>-<PROJECT_ALIAS>-<TID>]`).
+- **Approccio incrementale:** solo le milestone già dettagliate hanno task atomici; le altre restano in bozza e hanno un task `M.0` che le definisce: l'executor lo esegue al termine della milestone precedente e consegna un handoff a plan-updater, che inserisce i task `M.1...M.n`.
+- **Allineamento continuo del TDM (`TurboAI.md`):** ogni milestone prevede esplicitamente un task finale dedicato ad adeguare il documento metodologico `TurboAI.md` (TDM, attualmente alla v1.4, con incremento di versione es. `1.5`, ..., `2.0`) e il relativo riferimento nel front-matter del piano quando la milestone introduce evoluzioni metodologiche o operative.
+- **Formato task & tracciamento:** i task usano `<task tid="a.b.c">...</task>` con `tid` numerici gerarchici ordinati (secondo livello = sequenza della milestone, `M.0` = definizione della milestone, terzo livello riservato agli inserimenti: un task mancante fra `3.1` e `3.2` si chiama `3.1.1`). I task completati sono tracciati nei commit Git tramite `[TAI-ZebraVerde-<TID>]` (in generale `[<SOLUTION_ID>-<PROJECT_ALIAS>-<TID>]`).
 - **Vincoli di implementazione:** codice nuovo `.NET` (es. `M5` WebView2 ed eventuali interventi su `ContextBundler`) in **.NET 11** e **C# 15**; script operativi in Python UTF-8 ove applicabile; ogni milestone aggiorna documentazione TurboAI e `Documentation/Changelog.md`.
 - **Contenimento token:** ogni task deve essere autosufficiente, denso, sintetico e completabile in una singola sessione con LLM free tier.
 
@@ -539,6 +539,97 @@ Documentare M2 come realizzata nel codice: macchina a stati, override per canale
 - `.turbo-ai/Readme.md`
 </task>
 
+### Numerazione dei tid, task M.0 e note di documentazione (skill)
+<task tid="2.11">
+2.11 - Numerazione dei tid, task `M.0` e note di documentazione (skill)
+
+Objective: le skill plan-common, plan-definer, plan-updater e plan-executor applicano le decisioni D1-D4 di `.ai-context/spec/tdm-1.4-numerazione-m0.md` (allegato). Verificabile: i quattro file riportano le regole e `extract-next-task.py <piano> --diagnose --state .ai-context/tai-state.json` resta a 0 errori.
+Risk: R1 (solo testo di skill). Dependencies: 2.10 chiuso.
+Doc impact: note
+
+Target Paths / Actions:
+- `.turbo-ai/skills/default/plan-common.md`: regola di numerazione (D1); campi `Doc impact: none|note` e, per i task di documentazione, `Role: documenter:<plugin>` (un plug-in per task) in "Task anatomy"; task `M.0` per le milestone consegnate come bozza, con la bozza integrale nel corpo (D2); l'ultimo task di una milestone allinea TDM e changelog.
+- `.turbo-ai/skills/default/plan-definer.md`: crea `M.0` per ogni milestone in bozza (M1 dettagliata, senza `M.0`).
+- `.turbo-ai/skills/default/plan-updater.md`: caso "handoff da `M.0`" (ultimo componente del tid dell'handoff = 0): nuovi task `M.1...M.n` subito dopo `M.0`, intestazione da `[BOZZA ...]` a `[DETTAGLIATA]`, nessun task di completamento (Remaining = none). Il caso "handoff da deviazione" resta `X.1...`.
+- `.turbo-ai/skills/default/plan-executor.md`: nuova sezione per i task `M.0` (D3: niente advance e niente commit; consegna = handoff nel layout della sezione 5 + script `enter-role plan-updater --recover plan-executor`; sessione nuova); regola delle note: con `Doc impact: note` lo ZIP di chiusura include `.ai-context/doc-notes/<tid>.md` (D4) e il `git add` lo comprende.
+- Incrementare la versione e `updated` di ogni skill modificata. Le skill restano dense e in inglese.
+- `.ai-context/doc-notes/2.11.md`: la nota di questo task, nel formato D4 (prima prova del meccanismo).
+
+Acceptance criteria:
+- Le quattro skill riportano D1-D4 senza contraddire la sezione 5 (deviazione) di plan-executor.
+- `--diagnose` sul piano: 0 errori. Nessun path inesistente citato nelle skill (rg sui nomi file).
+- `.ai-context/doc-notes/2.11.md` esiste, formato D4, massimo 15 righe.
+Out of scope: codice (`tai-state.py`, `startup-llm-session.py`), ruolo documenter, `tais.cmd`, TurboAI.md (task 2.13).
+Rollback: `git restore` dei quattro file.
+Delivery: ZIP con i file modificati e la nota, script di verifica; chiusura standard.
+
+##### Extra Startup Files
+- .ai-context/spec/tdm-1.4-numerazione-m0.md
+- .turbo-ai/skills/default/plan-common.md
+- .turbo-ai/skills/default/plan-definer.md
+- .turbo-ai/skills/default/plan-updater.md
+- .turbo-ai/skills/default/plan-executor.md
+</task>
+
+### Comando tais e comandi stampati per l'utente
+<task tid="2.12">
+2.12 - Comando `tais` e comandi stampati per l'utente
+
+Objective: `.turbo-ai/tais.cmd` esegue `tai-state.py` con gli argomenti dati e mostra l'uso senza argomenti; `plan-apply.py` e la skill plan-executor stampano i comandi per l'utente come `.\tais <comando>` (D5 di `.ai-context/spec/tdm-1.4-numerazione-m0.md`, allegato).
+Risk: R1. Dependencies: 2.11.
+Doc impact: note
+
+Target Paths / Actions:
+- `.turbo-ai/tais.cmd` (nuovo, v1.0, intestazione copyright e licenza come gli altri `.cmd`): `chcp 65001`, `PYTHONUTF8=1`, `PYTHONIOENCODING=utf-8`; senza argomenti stampa l'uso (cartella da cui lanciare, un esempio completo `.\tais ...` per show, validate, set, advance, enter-role, restore, tag, check-commit) ed esce con 1; con argomenti esegue `python "%~dp0artifacts\tai-state.py" %*` e propaga l'exit code.
+- `.turbo-ai/artifacts/plan-apply.py` (v1.1): la riga "PROSSIMO PASSO" stampa `.\tais set --role <r> --role-recover= --tid <t>`. Cercare con rg i test che citano `PROSSIMO PASSO` o `tai-state.py set` (cartella `ToolsTests/`) e chiederli con una context-request mirata; aggiornarli.
+- `.turbo-ai/skills/default/plan-executor.md`: lo script di chiusura stampa `.\tais check-commit --tid <COMPLETED_TID>` (e `.\tais enter-role <ruolo>` dove serve); i comandi si lanciano da `.turbo-ai`. Incrementare la versione.
+- `.ai-context/doc-notes/2.12.md`: nota del task (formato D4).
+
+Acceptance criteria:
+- `.\tais` senza argomenti: uso ed exit 1. `.\tais show`: stesso output ed exit code di `python artifacts\tai-state.py show`; stesso exit code 2 di `advance --dry-run` in un repo di prova con stato rifiutato.
+- Nessuna occorrenza residua di `python artifacts/tai-state.py set` nel codice che stampa comandi.
+- Suite di test esistente di plan-apply: verde.
+Out of scope: ruoli, documenter, modifiche a `tai-state.py`, aggiunta di `.turbo-ai` al PATH.
+Rollback: `git restore` e rimozione di `tais.cmd`.
+Delivery: ZIP con i file e script di verifica; chiusura standard.
+
+##### Extra Startup Files
+- .ai-context/spec/tdm-1.4-numerazione-m0.md
+- .turbo-ai/artifacts/plan-apply.py
+- .turbo-ai/skills/default/plan-executor.md
+</task>
+
+### Allineamento TDM e changelog (M2)
+<task tid="2.13">
+2.13 - Allineamento TDM e changelog (M2)
+
+Objective: `TurboAI.md` e il changelog descrivono solo ciò che 2.11 e 2.12 hanno realizzato (D1-D5 di `.ai-context/spec/tdm-1.4-numerazione-m0.md`, allegato). Verificabile: ogni regola citata esiste nelle skill o nel codice.
+Risk: R1. Dependencies: 2.12.
+Doc impact: none
+
+Target Paths / Actions:
+- `.turbo-ai/docs/TurboAI.md`: la versione resta `1.4` (M2 non ancora chiusa), aggiornare `updated`; §12.3 e §12.5 con numerazione e flusso `M.0`; nuova sottosezione per le note di documentazione (`doc-notes`, un file per tid, formato D4); comandi con `tais` dove oggi c'è `tai-state.py` (sezioni 12.1-12.6). Non descrivere il ruolo documenter: non esiste ancora nel codice.
+- `Documentation/Changelog.md`: righe aggiunte alla sezione `[1.3.0]` (non ancora rilasciata): numerazione, `M.0`, note, `tais`. Storia delle altre sezioni intatta.
+- `.turbo-ai/README.md`: riga `tais.cmd` nel layout; `versione-turbo-ai` invariata (`1.3.0`).
+- Leggere `.ai-context/doc-notes/2.11.md` e `2.12.md` come fonte (non ricostruire da git).
+
+Acceptance criteria:
+- Nessun riferimento a funzioni inesistenti; nessun vecchio path di skill.
+- Versioni coerenti: TDM `1.4`, changelog prima sezione `1.3.0`, README `1.3.0`.
+- Chiusura: `advance` porta al task `3.0`.
+Out of scope: codice, skill.
+Rollback: `git restore` dei tre file.
+Delivery: ZIP con i file modificati e script di verifica; chiusura standard.
+
+##### Extra Startup Files
+- .ai-context/spec/tdm-1.4-numerazione-m0.md
+- .ai-context/doc-notes/2.11.md
+- .ai-context/doc-notes/2.12.md
+- .turbo-ai/docs/TurboAI.md
+- Documentation/Changelog.md
+- .turbo-ai/README.md
+</task>
+
 ---
 
 ## M3 — Stato Sistema Esperto (`PROJECT_MAP.md`), Osservabilità Watcher e `.turbo-ai/aux-skills/` [BOZZA DA RIFINIRE A FINE M2]
@@ -550,6 +641,45 @@ Documentare M2 come realizzata nel codice: macchina a stati, override per canale
 - **Osservabilità watcher `ToLlm` e comando `aux-skills.cmd`:** verifica deterministica nel watcher `ToLlm` dell'esito delle operazioni critiche (es. cambi di stato) e comando `aux-skills.cmd` con menu dinamico sui file `.md` presenti in `.turbo-ai/aux-skills/`, che copia la micro-skill scelta in `Downloads` avvisando l'utente di allegarla in chat (in attesa dell'automazione in `M5`).
 - **Aggiornamento continuo & Allineamento TDM:** documentazione TurboAI, `Documentation/Changelog.md` e **task finale dedicato all'allineamento del TDM (`TurboAI.md`) con incremento di versione** (introduzione dello stato `expert-system`, mappa architetturale e catalogo `aux-skills`).
 
+### Definizione dei task di M3
+<task tid="3.0">
+3.0 - Definizione dei task di M3
+
+Objective: produrre l'handoff `.ai-context/temp/for-plan-updater.md` che definisce i task `3.1...3.k` di M3, pronti per plan-updater (D1-D3 di `.ai-context/spec/tdm-1.4-numerazione-m0.md`). `3.0` non modifica codice né piano.
+Risk: R1. Dependencies: 2.13 chiuso.
+Doc impact: none
+
+Actions:
+1. Leggi la bozza di M3 in fondo a questo testo, integrale.
+2. Verifica sul codice reale i fatti che la bozza dà per scontati (context-request mirate; non chiedere il piano intero).
+3. Controlla le decisioni delle milestone precedenti che M3 deve rispettare e riscrivile per esteso nei task.
+   Punti aperti da decidere qui con l'utente (D12-D13 di `.ai-context/spec/tdm-1.4-ruoli-documenter.md`): definizione di `prepare-expert-system` (la bozza non la specifica), elenco dei ruoli da file invece che da tupla, collocazione del documenter (dentro M3 o milestone nuova in coda), comportamento di `aux-skills.cmd` con la cartella `documenters`.
+4. Scrivi l'handoff nel layout di plan-executor sezione 5: prima riga `tid: 3.0`; Problem = "Definizione dei task di M3"; Suggested plan change = elenco completo dei task `3.1...3.k` in formato plan-common (ultimo task = allineamento TDM e changelog) e cambio dell'intestazione da `[BOZZA ...]` a `[DETTAGLIATA]`; Done = verifiche svolte; Remaining = none; Commit = no.
+5. Consegna: ZIP con l'handoff e uno script che esegue `tai-state.py enter-role plan-updater --recover plan-executor`. Nessun advance, nessun commit. Poi sessione nuova.
+
+Acceptance criteria:
+- Ogni task proposto è closed-book, con tid `3.1...3.k` crescenti (terzo livello riservato agli inserimenti), `Doc impact`, Target Paths esatti o un task di discovery, `##### Extra Startup Files` come ultima sezione.
+- Task di documentazione: un solo plug-in per task (`Role: documenter:<plugin>`), in sequenza dopo la parte che documentano; parti funzionalmente indipendenti in milestone distinte.
+- Ogni task è eseguibile in una sessione free tier; altrimenti va spezzato.
+- L'handoff comincia con la riga `tid: 3.0`.
+Out of scope: scrivere il piano, modificare codice o skill.
+Rollback: nessuno (solo file temporanei).
+
+Bozza di M3 (testo integrale)
+Intestazione: M3 — Stato Sistema Esperto (`PROJECT_MAP.md`), Osservabilità Watcher e `.turbo-ai/aux-skills/` [BOZZA DA RIFINIRE A FINE M2]
+
+**Obiettivi e specifiche raccolte:**
+- **Stato e skill `expert-system.md`:** attivabile a chiusura piano/milestone o on-demand per reverse-engineering del codice reale e allineamento della mappa architetturale.
+- **Mappa architetturale scalabile (`PROJECT_MAP.md` / equivalente multi-project):** adattare l'idea di mappa sintetica (`< 150–200` righe, sezioni su identità/vincoli, grafo moduli/dipendenze, flusso dati/lifecycle, stato binario `[IMPLEMENTATO]` vs `[PIANIFICATO - NON ASSUMERE ESISTENTE]`, *known issues*) affinché scali anche su solution `.NET` multi-project e non solo su piccoli progetti web, mantenendo basso il costo in token.
+- **Regola di co-evoluzione:** aggiornamento contestuale della mappa nei task che modificano confini/dipendenze/contratti/stato implementativo, senza appesantire `SOLUTION_GOVERNANCE.md` (che resta minimale e specifica solo le peculiarità della solution).
+- **Osservabilità watcher `ToLlm` e comando `aux-skills.cmd`:** verifica deterministica nel watcher `ToLlm` dell'esito delle operazioni critiche (es. cambi di stato) e comando `aux-skills.cmd` con menu dinamico sui file `.md` presenti in `.turbo-ai/aux-skills/`, che copia la micro-skill scelta in `Downloads` avvisando l'utente di allegarla in chat (in attesa dell'automazione in `M5`).
+- **Aggiornamento continuo & Allineamento TDM:** documentazione TurboAI, `Documentation/Changelog.md` e **task finale dedicato all'allineamento del TDM (`TurboAI.md`) con incremento di versione** (introduzione dello stato `expert-system`, mappa architetturale e catalogo `aux-skills`).
+
+##### Extra Startup Files
+- .ai-context/spec/tdm-1.4-numerazione-m0.md
+- .ai-context/spec/tdm-1.4-ruoli-documenter.md
+</task>
+
 ---
 
 ## M4 — Stato `bug-hunter-killer` [BOZZA DA RIFINIRE A FINE M3]
@@ -558,6 +688,41 @@ Documentare M2 come realizzata nel codice: macchina a stati, override per canale
 - **Modalità di stato dedicata (non semplice `aux-skills`):** `bug-hunter-killer` è uno stato vero e proprio della macchina a stati in `tai-state.json` con relativa skill `bug-hunter-killer.md` in `skills/default` (più eventuali override per canale).
 - **Flusso "piano alternativo a singolo task" senza alterare il piano principale:** consente di gestire con urgenza un bug o una regressione sospendendo il task corrente del piano principale (salvando stato/contesto di rientro in `tai-state.json`), isolando e risolvendo il bug in modo mirato e riprendendo poi il piano esattamente dal `tid` dove era stato interrotto (oppure invocando `plan-updater` se la diagnosi rivela un impatto strutturale sul piano).
 - **Aggiornamento continuo & Allineamento TDM:** documentazione TurboAI, `Documentation/Changelog.md` e **task finale dedicato all'allineamento del TDM (`TurboAI.md`) con incremento di versione** (gestione interruzioni d'emergenza tramite stato `bug-hunter-killer`).
+
+### Definizione dei task di M4
+<task tid="4.0">
+4.0 - Definizione dei task di M4
+
+Objective: produrre l'handoff `.ai-context/temp/for-plan-updater.md` che definisce i task `4.1...4.k` di M4, pronti per plan-updater (D1-D3 di `.ai-context/spec/tdm-1.4-numerazione-m0.md`). `4.0` non modifica codice né piano.
+Risk: R1. Dependencies: 3.n (ultimo task di M3, allineamento TDM) chiuso.
+Doc impact: none
+
+Actions:
+1. Leggi la bozza di M4 in fondo a questo testo, integrale.
+2. Verifica sul codice reale i fatti che la bozza dà per scontati (context-request mirate; non chiedere il piano intero).
+3. Controlla le decisioni delle milestone precedenti che M4 deve rispettare e riscrivile per esteso nei task.
+4. Scrivi l'handoff nel layout di plan-executor sezione 5: prima riga `tid: 4.0`; Problem = "Definizione dei task di M4"; Suggested plan change = elenco completo dei task `4.1...4.k` in formato plan-common (ultimo task = allineamento TDM e changelog) e cambio dell'intestazione da `[BOZZA ...]` a `[DETTAGLIATA]`; Done = verifiche svolte; Remaining = none; Commit = no.
+5. Consegna: ZIP con l'handoff e uno script che esegue `tai-state.py enter-role plan-updater --recover plan-executor`. Nessun advance, nessun commit. Poi sessione nuova.
+
+Acceptance criteria:
+- Ogni task proposto è closed-book, con tid `4.1...4.k` crescenti (terzo livello riservato agli inserimenti), `Doc impact`, Target Paths esatti o un task di discovery, `##### Extra Startup Files` come ultima sezione.
+- Task di documentazione: un solo plug-in per task (`Role: documenter:<plugin>`), in sequenza dopo la parte che documentano; parti funzionalmente indipendenti in milestone distinte.
+- Ogni task è eseguibile in una sessione free tier; altrimenti va spezzato.
+- L'handoff comincia con la riga `tid: 4.0`.
+Out of scope: scrivere il piano, modificare codice o skill.
+Rollback: nessuno (solo file temporanei).
+
+Bozza di M4 (testo integrale)
+Intestazione: M4 — Stato `bug-hunter-killer` [BOZZA DA RIFINIRE A FINE M3]
+
+**Obiettivi e specifiche raccolte:**
+- **Modalità di stato dedicata (non semplice `aux-skills`):** `bug-hunter-killer` è uno stato vero e proprio della macchina a stati in `tai-state.json` con relativa skill `bug-hunter-killer.md` in `skills/default` (più eventuali override per canale).
+- **Flusso "piano alternativo a singolo task" senza alterare il piano principale:** consente di gestire con urgenza un bug o una regressione sospendendo il task corrente del piano principale (salvando stato/contesto di rientro in `tai-state.json`), isolando e risolvendo il bug in modo mirato e riprendendo poi il piano esattamente dal `tid` dove era stato interrotto (oppure invocando `plan-updater` se la diagnosi rivela un impatto strutturale sul piano).
+- **Aggiornamento continuo & Allineamento TDM:** documentazione TurboAI, `Documentation/Changelog.md` e **task finale dedicato all'allineamento del TDM (`TurboAI.md`) con incremento di versione** (gestione interruzioni d'emergenza tramite stato `bug-hunter-killer`).
+
+##### Extra Startup Files
+- .ai-context/spec/tdm-1.4-numerazione-m0.md
+</task>
 
 ---
 
@@ -573,6 +738,46 @@ Documentare M2 come realizzata nel codice: macchina a stati, override per canale
 - **Profili multi-provider esterni (`providers/*.json`) e graceful degradation:** selettori download, upload deterministico via CDP `DOM.setFileInputFiles` e controlli prompt/streaming esternalizzati in JSON per aggiornamento a caldo senza ricompilazione; fallback immediato e non bloccante al flusso manuale passthrough in caso di timeout/rottura dei selettori DOM.
 - **Aggiornamento continuo & Allineamento TDM:** documentazione TurboAI, `Documentation/Changelog.md` e **task finale dedicato all'allineamento del TDM (`TurboAI.md`) con incremento di versione** (evoluzione operativa semi-agentica tramite host desktop `WebView2`).
 
+### Definizione dei task di M5
+<task tid="5.0">
+5.0 - Definizione dei task di M5
+
+Objective: produrre l'handoff `.ai-context/temp/for-plan-updater.md` che definisce i task `5.1...5.k` di M5, pronti per plan-updater (D1-D3 di `.ai-context/spec/tdm-1.4-numerazione-m0.md`). `5.0` non modifica codice né piano.
+Risk: R1. Dependencies: 4.n (ultimo task di M4, allineamento TDM) chiuso.
+Doc impact: none
+
+Actions:
+1. Leggi la bozza di M5 in fondo a questo testo, integrale.
+2. Verifica sul codice reale i fatti che la bozza dà per scontati (context-request mirate; non chiedere il piano intero).
+3. Controlla le decisioni delle milestone precedenti che M5 deve rispettare e riscrivile per esteso nei task.
+4. Scrivi l'handoff nel layout di plan-executor sezione 5: prima riga `tid: 5.0`; Problem = "Definizione dei task di M5"; Suggested plan change = elenco completo dei task `5.1...5.k` in formato plan-common (ultimo task = allineamento TDM e changelog) e cambio dell'intestazione da `[BOZZA ...]` a `[DETTAGLIATA]`; Done = verifiche svolte; Remaining = none; Commit = no.
+5. Consegna: ZIP con l'handoff e uno script che esegue `tai-state.py enter-role plan-updater --recover plan-executor`. Nessun advance, nessun commit. Poi sessione nuova.
+
+Acceptance criteria:
+- Ogni task proposto è closed-book, con tid `5.1...5.k` crescenti (terzo livello riservato agli inserimenti), `Doc impact`, Target Paths esatti o un task di discovery, `##### Extra Startup Files` come ultima sezione.
+- Task di documentazione: un solo plug-in per task (`Role: documenter:<plugin>`), in sequenza dopo la parte che documentano; parti funzionalmente indipendenti in milestone distinte.
+- Ogni task è eseguibile in una sessione free tier; altrimenti va spezzato.
+- L'handoff comincia con la riga `tid: 5.0`.
+Out of scope: scrivere il piano, modificare codice o skill.
+Rollback: nessuno (solo file temporanei).
+
+Bozza di M5 (testo integrale)
+Intestazione: M5 — App Windows `.NET 11` + `C# 15` + `WebView2` per Automazione Semi-Agentica [BOZZA DA RIFINIRE A FINE M4]
+
+**Obiettivi e specifiche raccolte:**
+- **Stack tecnologico:** applicazione desktop Windows nativa sviluppata in **.NET 11** e **C# 15** con `Microsoft.Web.WebView2` e best practice aggiornate.
+- **Automazione del ciclo di scambio file e `aux-skills`:**
+  - Canale Read-Only (`context-request` $\rightarrow$ `ContextBundler` $\rightarrow$ `context-out` $\rightarrow$ allegato e invio automatico).
+  - Canale Write/Execute (`patch .zip` + script $\rightarrow$ `ToLlm`) con doppio livello configurabile: **1-Click Approval** (default man-in-the-loop) e **Full Autopilot** (con paracadute di commit Git atomici a fine task e rollback/arresto su errore nei check di `ToLlm`).
+  - Automazione dell'iniezione delle `aux-skills` (sostituendo la copia manuale in `Downloads` di `aux-skill.cmd`).
+- **Rilevamento input umano (`AwaitingUserDecision`):** se a fine streaming l'LLM non emette artefatti previsti dal protocollo, emissione di avviso sonoro e cambio cromatico ad alto contrasto dell'UI finché l'utente non risponde.
+- **Profili multi-provider esterni (`providers/*.json`) e graceful degradation:** selettori download, upload deterministico via CDP `DOM.setFileInputFiles` e controlli prompt/streaming esternalizzati in JSON per aggiornamento a caldo senza ricompilazione; fallback immediato e non bloccante al flusso manuale passthrough in caso di timeout/rottura dei selettori DOM.
+- **Aggiornamento continuo & Allineamento TDM:** documentazione TurboAI, `Documentation/Changelog.md` e **task finale dedicato all'allineamento del TDM (`TurboAI.md`) con incremento di versione** (evoluzione operativa semi-agentica tramite host desktop `WebView2`).
+
+##### Extra Startup Files
+- .ai-context/spec/tdm-1.4-numerazione-m0.md
+</task>
+
 ---
 
 ## M6 — Caso di Studio `ContextBundler` (.NET 11 Native AOT / C# 15) [BOZZA A BASSA PRIORITÀ]
@@ -584,3 +789,41 @@ Documentare M2 come realizzata nel codice: macchina a stati, override per canale
   - Valutazione ed eventuale refactoring verso pipeline a stadi con ordine deterministico preservato, buffer pooling (`ArrayPool<byte>` / `Span<T>`) e backpressure controllata per singoli SSD consumer.
   - Verifica byte-for-byte / decodifica Base64, tabelle comparative e aggiornamento documentazione / `Documentation/Changelog.md`.
 - **Allineamento TDM:** prevedere un task finale di verifica/allineamento di `TurboAI.md` (con incremento versione se vengono introdotte nuove opzioni/vincoli metodologici nel bundling o nel benchmark).
+
+### Definizione dei task di M6
+<task tid="6.0">
+6.0 - Definizione dei task di M6
+
+Objective: produrre l'handoff `.ai-context/temp/for-plan-updater.md` che definisce i task `6.1...6.k` di M6, pronti per plan-updater (D1-D3 di `.ai-context/spec/tdm-1.4-numerazione-m0.md`). `6.0` non modifica codice né piano.
+Risk: R1. Dependencies: 5.n (ultimo task di M5, allineamento TDM) chiuso.
+Doc impact: none
+
+Actions:
+1. Leggi la bozza di M6 in fondo a questo testo, integrale.
+2. Verifica sul codice reale i fatti che la bozza dà per scontati (context-request mirate; non chiedere il piano intero).
+3. Controlla le decisioni delle milestone precedenti che M6 deve rispettare e riscrivile per esteso nei task.
+4. Scrivi l'handoff nel layout di plan-executor sezione 5: prima riga `tid: 6.0`; Problem = "Definizione dei task di M6"; Suggested plan change = elenco completo dei task `6.1...6.k` in formato plan-common (ultimo task = allineamento TDM e changelog) e cambio dell'intestazione da `[BOZZA ...]` a `[DETTAGLIATA]`; Done = verifiche svolte; Remaining = none; Commit = no.
+5. Consegna: ZIP con l'handoff e uno script che esegue `tai-state.py enter-role plan-updater --recover plan-executor`. Nessun advance, nessun commit. Poi sessione nuova.
+
+Acceptance criteria:
+- Ogni task proposto è closed-book, con tid `6.1...6.k` crescenti (terzo livello riservato agli inserimenti), `Doc impact`, Target Paths esatti o un task di discovery, `##### Extra Startup Files` come ultima sezione.
+- Task di documentazione: un solo plug-in per task (`Role: documenter:<plugin>`), in sequenza dopo la parte che documentano; parti funzionalmente indipendenti in milestone distinte.
+- Ogni task è eseguibile in una sessione free tier; altrimenti va spezzato.
+- L'handoff comincia con la riga `tid: 6.0`.
+Out of scope: scrivere il piano, modificare codice o skill.
+Rollback: nessuno (solo file temporanei).
+
+Bozza di M6 (testo integrale)
+Intestazione: M6 — Caso di Studio `ContextBundler` (.NET 11 Native AOT / C# 15) [BOZZA A BASSA PRIORITÀ]
+
+**Obiettivi e specifiche raccolte:**
+- **Priorità:** milestone a bassa priorità (può essere posposta ulteriormente se emergono milestone più urgenti; nota: qualora milestone precedenti richiedano modifiche funzionali al `ContextBundler`, l'upgrade a `.NET 11` / `C# 15` verrà anticipato prima di tali modifiche).
+- **Perimetro:**
+  - Upgrade puro da `.NET 10` a **.NET 11 Native AOT single-file** e **C# 15** con benchmark comparativi isolati (script Python riproducibili su dataset piccoli/medi/grandi, modalità testuale e Base64 per target come Copilot).
+  - Valutazione ed eventuale refactoring verso pipeline a stadi con ordine deterministico preservato, buffer pooling (`ArrayPool<byte>` / `Span<T>`) e backpressure controllata per singoli SSD consumer.
+  - Verifica byte-for-byte / decodifica Base64, tabelle comparative e aggiornamento documentazione / `Documentation/Changelog.md`.
+- **Allineamento TDM:** prevedere un task finale di verifica/allineamento di `TurboAI.md` (con incremento versione se vengono introdotte nuove opzioni/vincoli metodologici nel bundling o nel benchmark).
+
+##### Extra Startup Files
+- .ai-context/spec/tdm-1.4-numerazione-m0.md
+</task>

@@ -364,7 +364,6 @@ history/
 .turbo-ai/output/
 .turbo-ai/docs/bozze-idee/
 .turbo-ai/*-ToLlm.txt
-.turbo-ai/docs/skill-uso-tools.md
 .turbo-ai/tail-watch.json
 .turbo-ai/from-llm-watcher.json
 

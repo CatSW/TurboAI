@@ -2,8 +2,8 @@
 title: Governance e Architettura Multi-Canale - TurboAI
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.3
-updated: 2026-12-09
+TDM-version: 1.4
+updated: 2026-12-12
 ---
 
 # TurboAI - Governance Agentica Multi-Canale & Automazione Locale
@@ -19,7 +19,7 @@ Evolve il flusso agentico verso una piattaforma multi-canale agnostica e totalme
 Target principali:
 - Gestione flessibile su 3 Canali (A, B, C) per garantire operatività sia in ambiente ad alta capacità (ufficio/flat) sia in mobilità/casa (fallback rate-limit).
 - Integrazione completa dei daemon locali: `from-llm-watcher`, `process-from-llm`, `switch-skill` e monitoraggio streaming `tailwatch` su `ToLlm.txt`.
-- Totale segregazione AI Act: zero termini agentici in `Documentation/` o nei rilasci ufficiali di prodotto.
+- Segregazione AI Act: zero termini agentici in `Documentation/` o nei rilasci ufficiali di prodotto delle solution cliente (la documentazione di TurboAI stessa è esclusa, vedi §6 e §12.8).
 - TurboAI nasce per colmare il divario tra le chat LLM gratuite/limitate (senza esecuzione agentica autonoma) e i workflow full-agentic. È uno strumento di transizione: se in futuro modelli full-agentic diventeranno liberamente accessibili senza le restrizioni attuali, gran parte della ragion d'essere di TurboAI verrebbe meno.
 
 ### 1.1 Cosa fornisce TurboAI (e cosa no)
@@ -39,12 +39,14 @@ Il TDM è definito operativamente dalle sezioni seguenti di questo documento:
 - **Canali di esecuzione** (§2): chi fa cosa tra Canale A (agentico), B (chat supervisionata full-capability), C (modelli con restrizioni di I/O o free-tier tramite Python Generator Bridge).
 - **Classificazione del rischio R1-R4** (§4): quanto controllo richiede un task prima di essere eseguito.
 - **Gate di governance** (§5): i punti di verifica obbligatori nel ciclo di lavoro.
+- **Stato, ruoli e skill** (§12): lo stato di sessione in `tai-state.json`, i ruoli dell'LLM, le skill modulari per canale e il ciclo del `tid`.
 
 TDM non è un prodotto separato da installare: è la metodologia che i tool di TurboAI (watcher, orchestratore, skill, bundler) sono costruiti per far rispettare.
 
 ### 1.3 Artefatti di Piano e Contesto
 
-- **SOLUTION_GOVERNANCE.md**: file principale di governo della solution (Canali B e C).
+- **SOLUTION_GOVERNANCE.md**: governo della solution, limitato alle sue particolarità (§12.8).
+- **tai-state.json**: stato di sessione (canale, ruolo, task corrente), vedi §12.1.
 - **Plan / Milestone / Task**: il lavoro è strutturato in piani suddivisi in milestone, a loro volta suddivise in task di dimensione contenuta, ciascuno eseguibile in una singola sessione di chat.
 - **Agentic-Context**: file di contesto statico per-progetto (`AGENT_CONTEXT.md`) che riduce il consumo di token del Canale A full-agentic, evitandogli di dover ricostruire da zero la comprensione della solution a ogni sessione.
 - **Changelog**: il suo aggiornamento viene tipicamente delegato al Canale C o al Canale B in fase di closure, per non consumare i token limitati del Canale A su un'attività a basso rischio.
@@ -185,7 +187,7 @@ sequenceDiagram
 
     U->>BC: Allega ToLlm.txt (via tailwatch) o context-out-*.md
     BC->>FS: Review codice dirty & fornisce delta Changelog
-    BC-->>U: Fornisce comando Git Commit (dopo avanzamento <next_task>)
+    BC-->>U: Fornisce comando Git Commit (dopo tai-state.py advance)
 ```
 
 ---
@@ -261,13 +263,13 @@ flowchart TD
 1. **Gate 1 - Preflight:** Verifica della pulizia del working tree Git, allineamento HEAD, assenza di file temporanei e verifica baseline test.
 2. **Gate 2 - Piano Operativo:** Definizione del livello di rischio (R1-R4), delimitazione dello scope positivo e negativo, asserzioni e commit boundary.
 3. **Gate 3 - Execution Gate:** Esecuzione batch della patch, verifica del diff, build e riesecuzione test mirati. Interruzione immediata in caso di errore o deviazione dallo scope.
-4. **Gate 4 - Closure:** Verifiche finali, aggiornamento di `Changelog.md` (delta Keep a Changelog) e dei file di contesto in `.ai-context/`, commit gestito dalla Torre di Controllo (Canali B/C).
+4. **Gate 4 - Closure:** Verifiche finali, aggiornamento di `Changelog.md` (delta Keep a Changelog) e dei file di contesto in `.ai-context/`, commit gestito dalla Torre di Controllo (Canali B/C): lo ZIP di chiusura esegue `tai-state.py advance`, stampa il tag e il comando di commit, poi `check-commit` verifica il tag (§12.5, §12.6).
 
 ---
 
 ## 6. Conformità AI Act & Segregazione Documentale
 
-- **Zero Riferimenti AI:** `Documentation/`, `Changelog.md` e i `README.md` di prodotto devono rimanere completamente privi di riferimenti ad agenti, prompt o modelli LLM.
+- **Zero Riferimenti AI:** `Documentation/`, `Changelog.md` e i `README.md` di prodotto devono rimanere completamente privi di riferimenti ad agenti, prompt o modelli LLM. È la regola di default per ogni solution cliente; la governance di TurboAI la disapplica per la propria documentazione (§12.8).
 - **Ubicazione Metadati:** Tutti i file temporanei e i contesti agentici vivono esclusivamente sotto `.ai-context/` e `.turbo-ai/`.
 - **Esclusione Hash Commit:** Nessun documento tracciato da Git contiene l'hash del commit che lo introduce.
 
@@ -281,7 +283,7 @@ Il vincolo operativo reale è più stretto di un generico "evita di far leggere 
 
 - **Ogni task gira in una chat pulita (reset di sessione).**
 - **L'LLM esecutore riceve, per default, ESCLUSIVAMENTE il testo del task corrente** (racchiuso tra `<next_task>` e `</next_task>` in TDM 1.0, tra `<task tid="...">` e `</task>` in TDM ≥ 1.1, vedi §7.1.5) — non l'Objective, non il Contratto, non i Constraints globali, non gli altri task già completati.
-- L'unico contesto aggiuntivo che l'LLM riceve è ciò che viene esplicitamente allegato alla sessione (`SOLUTION_GOVERNANCE.md`, file sorgente richiesti, eventuali extra file per task).
+- L'unico contesto aggiuntivo che l'LLM riceve è ciò che viene esplicitamente allegato alla sessione (`SOLUTION_GOVERNANCE.md`, le skill materializzate all'avvio, file sorgente richiesti, eventuali extra file per task).
 
 Conseguenza diretta: **il testo del singolo task È il piano**, non un suo riassunto. Qualunque informazione non riscritta dentro i delimitatori è, ai fini pratici, persa per l'LLM che esegue quel task.
 
@@ -323,9 +325,11 @@ Conseguenza diretta: **il testo del singolo task È il piano**, non un suo riass
    - Elenco dei file da allegare automaticamente all'avvio sessione per questo specifico task.
 ```
 
-#### 7.1.3 Checklist di Chiusura Task (obbligatoria prima di avanzare `<next_task>`)
+Nota (TDM ≥ 1.4): la forma normativa dei task è quella di `skills/default/plan-common.md`, inclusa da plan-definer e plan-updater: titolo e obiettivo verificabile, rischio e dipendenze, target paths e azioni, criteri di accettazione con `PROPAGATE TO <tid>`, fuori scope, rollback, consegna solo se diversa dal contratto base, `##### Extra Startup Files`. L'anatomia sopra ne descrive i contenuti.
 
-Prima di spostare il puntatore `<next_task>` sul task successivo, la Torre di Controllo deve verificare:
+#### 7.1.3 Checklist di Chiusura Task (obbligatoria prima di avanzare il `tid`)
+
+Prima di avanzare il `tid` al task successivo (`tai-state.py advance`), la Torre di Controllo deve verificare:
 
 - [ ] Il task successivo ha Target Paths validi e verificati?
 - [ ] Ogni decisione o valore fissato nel task corrente è stato riscritto per esteso nel testo del task successivo?
@@ -355,7 +359,9 @@ extract-next-task.py <Piano.md> --diagnose | --list | --next-after X
 - **stderr:** righe `[TAI-DIAG] <ERROR|WARNING> <codice> (riga N): <messaggio>` seguite da una riga `ACTION`. Gli ERROR (E01-E11) sono anomalie strutturali: tag malformati, `tid` duplicati o non crescenti, tag non chiusi, `tai-state.json` assente o non valido. I WARNING (W01-W04) segnalano la fase legacy o transitoria.
 - **Exit code:** `0` payload prodotto (anche con warning), `2` errori di diagnostica, `1` uso scorretto o piano non trovato.
 
-`startup-llm-session.py` (v2.2) invoca l'estrattore con `--state .ai-context/tai-state.json`, accetta exit `0` e `2`, scrive sempre stderr in `ToLlm.txt` e accoda a `info_next_task.md` un blocco `TAI-DIAGNOSTICS`. Il blocco non fa parte del piano: i parser di Extra Startup Files e `OverrideChangeLogPath` leggono solo il corpo del task. In presenza di ERROR il piano va corretto in modalità plan-updater.
+`startup-llm-session.py` (v2.6) invoca l'estrattore con `--state .ai-context/tai-state.json`, accetta exit `0` e `2`, scrive sempre stderr in `ToLlm.txt` e accoda a `info_next_task.md` un blocco `TAI-DIAGNOSTICS`. Il blocco non fa parte del piano: i parser di Extra Startup Files e `OverrideChangeLogPath` leggono solo il corpo del task. In presenza di ERROR il piano va corretto in modalità plan-updater.
+
+Prima dell'estrazione un gate sullo stato salta il task quando `tid` è `end` (WARNING N01) o, per il plan-executor con piano a tag `<task>`, quando `tid` è vuoto o assente dal piano (ERROR N02): `info_next_task.md` riporta allora `TID: end` o `TID: (nessuno)` con il motivo e l'`ACTION` (§12.4).
 
 ---
 
@@ -550,7 +556,7 @@ I rate-limit sui piani gratuiti e basic (Claude, Grok, Gemini) bloccano l'operat
 - **Contesto Ricorrente (`SOLUTION_GOVERNANCE.md`, Skill operative):** Viene caricato a ogni avvio di sessione e a ogni reset di chat. Ogni riga superflua in questi file rappresenta una "zavorra" tariffata ad ogni singolo messaggio.
 - **Contesto Occasionale (`context-request`, `context-out`, log di test):** Caricato solo on-demand per lo specifico task in corso. Può essere ampio perché il suo costo è sostenuto una-tantum.
 
-*Sintomo critico risolto:* Piani di lavoro monolitici (>1000 righe) riletti o riscritti integralmente dall'LLM provocano un consumo insostenibile di token e il blocco della quota, rendendo impossibile anche la semplice operazione di spostamento del marker `<next_task>`.
+*Sintomo critico risolto:* Piani di lavoro monolitici (>1000 righe) riletti o riscritti integralmente dall'LLM provocano un consumo insostenibile di token e il blocco della quota, rendendo impossibile anche la semplice operazione di avanzamento del task corrente.
 
 ---
 
@@ -558,14 +564,107 @@ I rate-limit sui piani gratuiti e basic (Claude, Grok, Gemini) bloccano l'operat
 
 1. **Le skill istruiscono, non spiegano:** Le skill destinate agli LLM contengono esclusivamente direttive operative e contratti di interfaccia per i tool. Spiegazioni teoriche, motivazioni architetturali ed esempi prolissi appartengono alla documentazione TDM per gli umani, non al contesto dell'LLM.
 2. **Governance sintetica per costruzione:** `SOLUTION_GOVERNANCE.md` contiene unicamente le regole stabili della solution. Non contiene lo stato di avanzamento dei lavori (deducibile economicamente da `git log` o da `info_next_task.md`).
-3. **Il piano è di proprietà dell'utente (Piano fuori dal contesto ricorrente):** L'LLM esecutore non legge né modifica mai l'intero file del piano (`Piano-Multi-Task.md`). Riceve esclusivamente l'estratto del task attivo (`info_next_task.md`), delimitato da `<next_task>` (TDM 1.0) o `<task tid="...">` (TDM ≥ 1.1). Le modifiche al piano restano un'operazione dell'utente o di uno script di editing atomico.
+3. **Il piano è di proprietà dell'utente (Piano fuori dal contesto ricorrente):** L'LLM esecutore non legge né modifica mai l'intero file del piano (`Piano-Multi-Task.md`). Riceve esclusivamente l'estratto del task attivo (`info_next_task.md`), delimitato da `<next_task>` (TDM 1.0) o `<task tid="...">` (TDM ≥ 1.1). Le modifiche al piano restano un'operazione dell'utente o di uno script di editing atomico (`plan-apply.py`); per la lettura fanno eccezione i soli ruoli plan-definer e plan-updater (§12.7).
 4. **Risparmio dell'80%+ dei token:** L'isolamento del task singolo garantisce un abbattimento drastico del consumo di token per sessione, consentendo di operare in modo continuativo anche su free-tier.
 
 ---
 
 ### 11.3 Tecniche di Compressione Linguistica e Strutturale
 
-- **Uso dell'Inglese Denso per le Skill LLM:** Sebbene i messaggi diretti all'utente umano rispettino la lingua locale (italiano), le skill operative destinate al consumo dell'LLM (es. `skill-tools-use-channels-c.md`) sono scritte in un inglese tecnico, conciso e ad alta densità informativa. Conl'inglese, nella pratica si osserva un risparmio di token percepibile rispetto alla controparte italiana per esprimere la medesima grammatica operativa.
+- **Uso dell'Inglese Denso per le Skill LLM:** Sebbene i messaggi diretti all'utente umano rispettino la lingua locale (italiano), le skill operative destinate al consumo dell'LLM (es. `skills/C/turbo-core.md`) sono scritte in un inglese tecnico, conciso e ad alta densità informativa. Conl'inglese, nella pratica si osserva un risparmio di token percepibile rispetto alla controparte italiana per esprimere la medesima grammatica operativa.
 Si raccomanda di non appesantire i file delle skill e della SOLUTION_GOVERNANCE dato che sono caricati in fase di start session.
-Per limitare il consumo viene estratto dal documento di Piano-Multi-Task.md solo la porzione marcata dalle tag  `<next_task>` e dal ChangeLog solo le info su quanto fatto nell'ultima versione (o da Unrelease).
+Per limitare il consumo viene estratto dal documento di Piano-Multi-Task.md solo la porzione del task corrente (`<task tid>`, oppure `<next_task>` nei piani legacy) e dal ChangeLog solo le info su quanto fatto nell'ultima versione (o da Unreleased).
 
+---
+
+## 12. Stato, Ruoli e Skill Modulari
+
+Questa sezione descrive solo ciò che esiste nel codice di `.turbo-ai/` alla versione 1.3.0 di TurboAI.
+
+### 12.1 Stato di sessione: `tai-state.json`
+
+`.ai-context/tai-state.json` è l'unica fonte dello stato corrente. Schema v1, chiavi in ordine fisso, tutte stringhe (le chiavi sconosciute sono preservate dopo quelle note):
+
+| Chiave | Significato |
+|---|---|
+| `channel` | Canale delle skill: una sottocartella di `skills/` diversa da `default` (oggi `AB`, `B`, `C`). Obbligatorio, non vuoto. |
+| `role` | Ruolo attivo (§12.2). |
+| `tid` | Task corrente (`a.b.c`), `end` oppure vuoto. |
+| `role-recover` | Ruolo a cui tornare: vuoto o un ruolo valido. |
+| `solution-id` | Prefisso del tag di commit (§12.6): solo alfanumerico, vuoto ammesso. |
+
+Lo scrive solo `tai-state.py` (v2.0, direttamente o tramite `switch-skill.py`): scrittura atomica, UTF-8 senza BOM, LF; `set` scrive solo se lo stato risultante è valido. L'LLM non lo modifica mai: propone il comando e lo esegue l'utente. Comandi: `show`, `validate`, `set`, `advance`, `enter-role`, `restore`, `tag`, `check-commit`.
+
+Exit code: `0` ok; `1` uso scorretto; `2` comando rifiutato o stato non valido, con righe `[TAI-DIAG] ERROR Sxx` su stderr e, quando la via d'uscita è un cambio di ruolo, una riga `ACTION`. Codici: `S01` stato assente, illeggibile o non valido; `S04` comando non ammesso nello stato corrente; `S05` `solution-id` o alias mancanti; `S06` piano attivo mancante o inutilizzabile; `S07` errore git; `S08` oggetto del commit senza il tag atteso. Un rifiuto lascia sempre lo stato intatto.
+
+### 12.2 Ruoli
+
+| Ruolo | Stato | Scopo |
+|---|---|---|
+| `plan-executor` | operativo | Esegue il task corrente (`tid`). È il ruolo di default. |
+| `plan-definer` | operativo | Definisce un nuovo piano. |
+| `plan-updater` | operativo | Modifica il piano: handoff dall'executor, conversione dei piani legacy, correzione degli errori strutturali. |
+| `expert-system`, `prepare-expert-system`, `bug-hunter-killer` | stub (v0.1.0) | Dichiarano di non essere disponibili e propongono il ritorno al ruolo in `role-recover` (o a `plan-executor` se vuoto). Previsti per M3/M4. |
+
+Il cambio di ruolo lo propone l'LLM e lo esegue l'utente:
+
+- `tai-state.py enter-role <ruolo> [--recover X]`: con `bug-hunter-killer` salva il ruolo corrente in `role-recover` (salvo `--recover`); con `prepare-expert-system` imposta `role-recover` a `expert-system` (salvo `--recover`).
+- `tai-state.py restore`: `role` ← `role-recover`, che viene svuotato.
+- Entrare in `plan-executor` (anche con `restore`) con `tid` vuoto, `end` o assente dal piano è rifiutato (exit 2) e vengono stampate le opzioni di cambio ruolo.
+- `tai-state.py set`: modifica puntuale dei campi (`--channel`, `--role`, `--tid`, `--role-recover`, `--solution-id`).
+
+A fine piano le opzioni sono `plan-updater | plan-definer | expert-system`.
+
+### 12.3 Skill: `skills/default`, `skills/<channel>` e `<include>`
+
+```
+.turbo-ai/skills/
+  default/       plan-executor, plan-definer, plan-updater, plan-common,
+                 expert-system, prepare-expert-system, bug-hunter-killer
+  AB/ B/ C/      turbo-core.md (una per canale)
+```
+
+`resolve-skills.py` (v1.0) risolve `skills/<channel>/<nome>.md` e, se manca, `skills/default/<nome>.md`; non esistono altri fallback. Una cartella di canale può quindi sovrascrivere selettivamente qualunque file di `default`. `--list-channels` elenca le sottocartelle di `skills/` tranne `default`. Errori: `R01` skill non risolta, `R02` canale o nome non valido, `R03` cartella `skills/` mancante.
+
+Una riga `<include path="default/plan-common.md" />` da sola sulla riga viene sostituita dal contenuto del file indicato, senza il suo frontmatter. Il path è relativo a `skills/`, deve indicare un file esatto e la profondità massima è 5. Ciclo, file mancante, path assoluto o fuori da `skills/` sono errore `S03`. Oggi `plan-definer` e `plan-updater` includono così il modulo condiviso `plan-common`.
+
+`switch-skill.py` (v2.1) propone i canali di `--list-channels` e scrive la scelta in `channel` con `tai-state.py set`; se lo stato manca lo crea con `role` `plan-executor`, `tid` e `solution-id` vuoti.
+
+### 12.4 Avvio sessione
+
+`aaa-startup-llm-session.cmd` (v1.6) verifica stato e canale (`startup-llm-session.py --check-state`, exit 3 se mancano o non sono validi: richiama `switch-skill.cmd`), ruota la history, avvia i watcher e lancia `startup-llm-session.py` (v2.6), che:
+
+1. scrive `info_git.txt`;
+2. legge lo stato (schema non valido: diagnostica `S01`);
+3. materializza `turbo-core` del canale e la skill del ruolo in `.ai-context/info_start_session/info_skill_<nome>.md`, con gli include espansi, a ogni avvio. Ruolo non risolvibile: WARNING `S02` e solo il core. Include non espandibile: errore `S03` e avvio interrotto;
+4. applica il gate sul task (§7.1.5) e, se non scatta, estrae il task corrente con `extract-next-task.py --state`, scrivendo `info_next_task.md` con l'eventuale blocco `TAI-DIAGNOSTICS`;
+5. scrive `info_Changelog.md` con l'ultima sezione del changelog;
+6. compone il manifest e invoca ContextBundler. Il manifest contiene la governance, `info_git.txt`, `info_Changelog.md`, `info_next_task.md`, le skill materializzate (core, poi ruolo), il piano attivo per plan-definer e plan-updater, l'handoff `.ai-context/temp/for-plan-updater.md` per plan-updater se esiste, e gli Extra Startup Files del task.
+
+### 12.5 Ciclo del `tid`
+
+- **Estrazione:** il task corrente è il `tid` dello stato; `extract-next-task.py` lo isola dal piano (§7.1.5).
+- **Chiusura (solo plan-executor, dopo verifica positiva):** lo ZIP di chiusura esegue `tai-state.py advance` e si ferma se l'exit code non è 0; poi `git add` dello scope verificato più `.ai-context/tai-state.json`; infine stampa per l'utente `git commit -m "<COMMIT_TAG> - <descrizione>"` e `tai-state.py check-commit --tid <COMPLETED_TID>`.
+- **`advance`:** richiede ruolo `plan-executor` e un `tid` da completare; legge piano attivo e alias da `SOLUTION_GOVERNANCE.md` (sezione `Active Plan`, campi `File` e `Alias`), stampa `COMPLETED_TID`, `NEXT_TID`, `COMMIT_TAG` (e `OPTIONS` quando il successivo è `end`) e scrive il nuovo `tid` nello stato. Il tag usa sempre il tid completato. `--dry-run` non scrive. Rifiuta (exit 2, stato intatto) con piano con errori, piano legacy `<next_task>`, `tid` assente dal piano, `solution-id` o alias mancanti.
+- **`end`:** il piano non ha altri task; l'executor propone il cambio di ruolo tra quelli elencati in §12.2.
+- **Deviazione dal task:** l'executor si ferma, consegna l'handoff `.ai-context/temp/for-plan-updater.md` (layout fisso) e chiede `tai-state.py set --role plan-updater --role-recover plan-executor`. Il plan-updater modifica il piano con `plan-apply.py`, che al termine stampa il comando di ripristino dello stato (ruolo da `role-recover`, di default `plan-executor`).
+
+### 12.6 Tag di commit
+
+Il formato è `[<solution-id>-<alias>-<tid>]`, con il tid completato (esempio: `[TAI-ZebraVerde-2.9]`). `tai-state.py tag [--tid X]` stampa il tag atteso. `tai-state.py check-commit --tid X [--ref REF]` (default `HEAD`) dà PASS solo se l'oggetto del commit inizia con quel tag, altrimenti `S08`. L'hash del commit non entra mai nei documenti tracciati (§6).
+
+### 12.7 Accesso al piano
+
+Il piano è di proprietà dell'utente. Il plan-executor riceve solo il task corrente. Leggono il piano, perché il manifest lo include, i soli ruoli plan-definer e plan-updater, e lo modificano esclusivamente con `plan-apply.py`: il tool valida il candidato o le modifiche con la diagnostica dell'estrattore, si ferma lasciando il piano intatto in caso di errori, e rifiuta di cambiare i task già completati. `SOLUTION_GOVERNANCE.md` non viene mai modificata dai tool.
+
+### 12.8 Governance e principio di sintesi
+
+`SOLUTION_GOVERNANCE.md` contiene solo le particolarità della solution: identità, piano attivo (`File`, `Alias`), configurazione di output di ContextBundler, eventuali override di documentazione, regola `versione-turbo-ai`. Non contiene stato di avanzamento né regole generali: queste stanno nelle skill e nello stato.
+
+La governance di TurboAI disapplica, per la propria documentazione, la regola di plan-executor §4 (documentazione e changelog privi di riferimenti ad AI, prompt e workflow agentico): TurboAI è un framework di orchestrazione AI e la storia del proprio dogfooding è storia di prodotto. La regola resta quella di default per ogni solution cliente.
+
+Regola `versione-turbo-ai`: nel frontmatter di `Readme.md` (in `.turbo-ai`) la versione va allineata a `Documentation/Changelog.md`. Con una sezione Unreleased si prende l'ultima versione, la si incrementa e si aggiunge `alpha` in modo temporaneo.
+
+### 12.9 `aux-skills`
+
+`.turbo-ai/aux-skills/` contiene micro-skill che non fanno parte del manifest di avvio e si caricano su richiesta con un context-request: `plan-legacy-to-task.md` (conversione di un piano da `<next_task>` ai tag `<task tid>`) e `gemini-micro-skill-markdown-encapsulation.md`.

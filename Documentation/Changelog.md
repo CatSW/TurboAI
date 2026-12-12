@@ -5,11 +5,29 @@ author: IK0VCK
 type: changelog
 product: Turbo-AI Tools
 license: MIT
-updated: 2026-12-09
+updated: 2026-12-12
 ---
 # Changelog TurboAI
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
+
+## [1.3.0] - 2026-12-12
+
+- Milestone M2: macchina a stati del lavoro, skill modulari per canale e ruolo, ciclo del tid
+- tai-state.py v2.0: stato in .ai-context/tai-state.json (channel, role, tid, role-recover, solution-id); comandi show, validate, set, advance, enter-role, restore, tag, check-commit; exit 2 con diagnostica `[TAI-DIAG] ERROR Sxx` e riga ACTION
+- Ruoli: plan-executor, plan-definer e plan-updater operativi; expert-system, prepare-expert-system e bug-hunter-killer come stub dichiarati (M3/M4); ritorno al ruolo precedente con role-recover e restore
+- Skill in skills/default con override per canale in skills/<channel> (AB, B, C); turbo-core per canale più skill di ruolo; modulo plan-common incluso con `<include path="..." />`
+- resolve-skills.py v1.0: risoluzione di skills/<channel>/<nome>.md con fallback su skills/default
+- startup-llm-session.py v2.6: skill di canale e ruolo materializzate in info_start_session/info_skill_*.md con include espansi (profondità massima 5, errore S03); manifest con piano attivo per plan-definer e plan-updater e handoff per plan-updater; gate su tid end (N01) e tid non risolvibile (N02)
+- switch-skill.py v2.1 e aaa-startup-llm-session.cmd v1.6: la scelta del canale è scritta nello stato; l'avvio richiama switch-skill.cmd se stato o canale mancano
+- plan-apply.py: validazione e applicazione del piano candidato o delle modifiche per plan-definer e plan-updater; handoff .ai-context/temp/for-plan-updater.md
+- Tag di commit [<solution-id>-<alias>-<tid>] con verifica `tai-state.py check-commit`
+- Skill: turbo-core v3.0.2 (canale B), plan-executor v1.2.0, plan-definer v1.0.0, plan-updater v1.0.0, plan-common v1.0.0
+- Rimosse la copia di skill sotto docs/ e la cartella dei set di skill, sostituite da skills/; micro-skill Gemini spostata in aux-skills/
+- TurboAI.md v1.4: nuova sezione 12 (stato, ruoli, skill, ciclo del tid, tag di commit, accesso al piano, governance); allineati §1, §3, §5, §6, §7 e §11
+- README.md v1.6: versione allineata, link al TDM corretto, titolo duplicato rimosso, riepilogo di tai-state.json aggiornato, skills/ nel layout
+- Regola .gitignore per la copia di skill rimossa
+- Debito noto: la direttiva di sessione generata da ContextBundler (SessionDirectiveBuilder.cs, SessionDirectiveConfig.cs) è ancora al singolare ("the attached skill"); l'allineamento a core e ruolo richiede il rebuild di ContextBundler.exe ed è rimandato
 
 ## [1.2.3] - 2026-12-09
 

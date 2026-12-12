@@ -2,9 +2,9 @@
 title: Readme - Manuale Utente & Architettura TurboAI
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.5
-versione-turbo-ai: 1.2.3
-updated: 2026-12-10
+version: 1.6
+versione-turbo-ai: 1.3.0
+updated: 2026-12-12
 license: MIT
 ---
 
@@ -21,7 +21,7 @@ Guida rapida e operativa per l'utente all'uso degli strumenti di automazione e g
 - **PowerShell 7.x** (obbligatorio - versione non mandatoria).
 - **ripgrep (`rg`) v15.1.0** (o superiore - consigliato): utilizzato dall'LLM per ricerche veloci nel codice.
 
-*Lettura metodologica consigliata:* [TurboAI Documento TDM](./.turbo-ai/docs/TurboAI.md)
+*Lettura metodologica consigliata:* [TurboAI Documento TDM](./docs/TurboAI.md)
 
 ---
 
@@ -42,8 +42,6 @@ Al primo avvio:
 - se `.ai-context/tai-state.json` manca o il `channel` non è valido, viene richiesta la selezione della skill tramite `switch-skill.cmd`;
 - le finestre di `tail-watch` e `from-llm-watcher` chiedono di essere posizionate/ridimensionate manualmente (premere INVIO a operazione conclusa); la posizione viene salvata in `tail-watch.json`/`from-llm-watcher.json` e riutilizzata ai lanci successivi. Se si vuole cambiare posizione, cancellare il corrispettivo file json ed al prossimo avvio verrà richiesta la posizione.
 
-
-## 1. Inventario del repository (`ls.txt`)
 
 ## 1. Inventario del repository e Discovery (`ls.txt` / `rg`)
 
@@ -140,6 +138,7 @@ Layout delle Utility
   ├── genera-zip.cmd         # Converte context-out-*.md in FromLlm-*.zip
   ├── purga-output.cmd       # Svuota la cartella output/ dagli ZIP generati
   ├── aux-skills/            # Micro-skill ausiliarie per LLM (es. conversione piano `<next_task>` -> `<task tid>`)
+  ├── skills/                # Skill per canale e ruolo (default/ + override per canale), materializzate all'avvio in .ai-context/info_start_session/
   ├── artifacts/
   │   ├── unbundler.py       # Motore di decompressione bundle (Format v3 e legacy)
   │   ├── genera_zip.py      # Motore di compressione bundle in ZIP
@@ -174,7 +173,7 @@ Guida rapida all'uso di genera-zip.cmd:
 
 - info_next_task.md: estratto del task corrente, con eventuale blocco TAI-DIAGNOSTICS; generato all'avvio in `.ai-context/info_start_session/`.
 
-- tai-state.json: task corrente (`{"tid": "a.b.c"}`) in `.ai-context/`, usato da TDM ≥ 1.1; non serve finché il piano usa `<next_task>`.
+- tai-state.json: stato di sessione in `.ai-context/` (`channel`, `role`, `tid`, `role-recover`, `solution-id`), gestito con `tai-state.py` (vedi TDM §12).
 
 ## 9. Licenza & Note Legali
 
