@@ -187,7 +187,7 @@ sequenceDiagram
 
     U->>BC: Allega ToLlm.txt (via tailwatch) o context-out-*.md
     BC->>FS: Review codice dirty & fornisce delta Changelog
-    BC-->>U: Fornisce comando Git Commit (dopo tai-state.py advance)
+    BC-->>U: Fornisce comando Git Commit (dopo tais advance)
 ```
 
 ---
@@ -263,7 +263,7 @@ flowchart TD
 1. **Gate 1 - Preflight:** Verifica della pulizia del working tree Git, allineamento HEAD, assenza di file temporanei e verifica baseline test.
 2. **Gate 2 - Piano Operativo:** Definizione del livello di rischio (R1-R4), delimitazione dello scope positivo e negativo, asserzioni e commit boundary.
 3. **Gate 3 - Execution Gate:** Esecuzione batch della patch, verifica del diff, build e riesecuzione test mirati. Interruzione immediata in caso di errore o deviazione dallo scope.
-4. **Gate 4 - Closure:** Verifiche finali, aggiornamento di `Changelog.md` (delta Keep a Changelog) e dei file di contesto in `.ai-context/`, commit gestito dalla Torre di Controllo (Canali B/C): lo ZIP di chiusura esegue `tai-state.py advance`, stampa il tag e il comando di commit, poi `check-commit` verifica il tag (§12.5, §12.6).
+4. **Gate 4 - Closure:** Verifiche finali, aggiornamento di `Changelog.md` (delta Keep a Changelog) e dei file di contesto in `.ai-context/`, commit gestito dalla Torre di Controllo (Canali B/C): lo ZIP di chiusura esegue `tais advance`, stampa il tag e il comando di commit, poi `check-commit` verifica il tag (§12.5, §12.6).
 
 ---
 
@@ -329,7 +329,7 @@ Nota (TDM ≥ 1.4): la forma normativa dei task è quella di `skills/default/pla
 
 #### 7.1.3 Checklist di Chiusura Task (obbligatoria prima di avanzare il `tid`)
 
-Prima di avanzare il `tid` al task successivo (`tai-state.py advance`), la Torre di Controllo deve verificare:
+Prima di avanzare il `tid` al task successivo (`tais advance`), la Torre di Controllo deve verificare:
 
 - [ ] Il task successivo ha Target Paths validi e verificati?
 - [ ] Ogni decisione o valore fissato nel task corrente è stato riscritto per esteso nel testo del task successivo?
@@ -581,7 +581,7 @@ Per limitare il consumo viene estratto dal documento di Piano-Multi-Task.md solo
 
 Questa sezione descrive solo ciò che esiste nel codice di `.turbo-ai/` alla versione 1.3.0 di TurboAI.
 
-### 12.1 Stato di sessione: `tai-state.json`
+### 12.1 Stato di sessione: `tai-state.json` e comando `tais`
 
 `.ai-context/tai-state.json` è l'unica fonte dello stato corrente. Schema v1, chiavi in ordine fisso, tutte stringhe (le chiavi sconosciute sono preservate dopo quelle note):
 
@@ -593,7 +593,12 @@ Questa sezione descrive solo ciò che esiste nel codice di `.turbo-ai/` alla ver
 | `role-recover` | Ruolo a cui tornare: vuoto o un ruolo valido. |
 | `solution-id` | Prefisso del tag di commit (§12.6): solo alfanumerico, vuoto ammesso. |
 
-Lo scrive solo `tai-state.py` (v2.0, direttamente o tramite `switch-skill.py`): scrittura atomica, UTF-8 senza BOM, LF; `set` scrive solo se lo stato risultante è valido. L'LLM non lo modifica mai: propone il comando e lo esegue l'utente. Comandi: `show`, `validate`, `set`, `advance`, `enter-role`, `restore`, `tag`, `check-commit`.
+Lo scrive solo `tai-state.py` (v2.0, direttamente o tramite `switch-skill.py`): scrittura atomica, UTF-8 senza BOM, LF; `set` scrive solo se lo stato risultante è valido. L'LLM non lo modifica mai: propone il comando e lo esegue l'utente.
+
+**Convenzione utente:** i comandi di stato si lanciano da PowerShell nella cartella `.turbo-ai` come `.\tais <comando>`.  
+`.turbo-ai/tais.cmd` è un wrapper che esegue `python "%~dp0artifacts\tai-state.py" %*`, propaga l'exit code e usa UTF-8 come gli altri `.cmd`. Senza argomenti stampa l'uso ed esce con 1. I messaggi rivolti all'utente (plan-apply e skill plan-executor) stampano `.\tais ...`.
+
+Comandi disponibili: `show`, `validate`, `set`, `advance`, `enter-role`, `restore`, `tag`, `check-commit`.
 
 Exit code: `0` ok; `1` uso scorretto; `2` comando rifiutato o stato non valido, con righe `[TAI-DIAG] ERROR Sxx` su stderr e, quando la via d'uscita è un cambio di ruolo, una riga `ACTION`. Codici: `S01` stato assente, illeggibile o non valido; `S04` comando non ammesso nello stato corrente; `S05` `solution-id` o alias mancanti; `S06` piano attivo mancante o inutilizzabile; `S07` errore git; `S08` oggetto del commit senza il tag atteso. Un rifiuto lascia sempre lo stato intatto.
 
@@ -608,10 +613,10 @@ Exit code: `0` ok; `1` uso scorretto; `2` comando rifiutato o stato non valido, 
 
 Il cambio di ruolo lo propone l'LLM e lo esegue l'utente:
 
-- `tai-state.py enter-role <ruolo> [--recover X]`: con `bug-hunter-killer` salva il ruolo corrente in `role-recover` (salvo `--recover`); con `prepare-expert-system` imposta `role-recover` a `expert-system` (salvo `--recover`).
-- `tai-state.py restore`: `role` ← `role-recover`, che viene svuotato.
+- `.\tais enter-role <ruolo> [--recover X]`: con `bug-hunter-killer` salva il ruolo corrente in `role-recover` (salvo `--recover`); con `prepare-expert-system` imposta `role-recover` a `expert-system` (salvo `--recover`).
+- `.\tais restore`: `role` ← `role-recover`, che viene svuotato.
 - Entrare in `plan-executor` (anche con `restore`) con `tid` vuoto, `end` o assente dal piano è rifiutato (exit 2) e vengono stampate le opzioni di cambio ruolo.
-- `tai-state.py set`: modifica puntuale dei campi (`--channel`, `--role`, `--tid`, `--role-recover`, `--solution-id`).
+- `.\tais set`: modifica puntuale dei campi (`--channel`, `--role`, `--tid`, `--role-recover`, `--solution-id`).
 
 A fine piano le opzioni sono `plan-updater | plan-definer | expert-system`.
 
@@ -628,7 +633,9 @@ A fine piano le opzioni sono `plan-updater | plan-definer | expert-system`.
 
 Una riga `<include path="default/plan-common.md" />` da sola sulla riga viene sostituita dal contenuto del file indicato, senza il suo frontmatter. Il path è relativo a `skills/`, deve indicare un file esatto e la profondità massima è 5. Ciclo, file mancante, path assoluto o fuori da `skills/` sono errore `S03`. Oggi `plan-definer` e `plan-updater` includono così il modulo condiviso `plan-common`.
 
-`switch-skill.py` (v2.1) propone i canali di `--list-channels` e scrive la scelta in `channel` con `tai-state.py set`; se lo stato manca lo crea con `role` `plan-executor`, `tid` e `solution-id` vuoti.
+`switch-skill.py` (v2.1) propone i canali di `--list-channels` e scrive la scelta in `channel` con `tais set`; se lo stato manca lo crea con `role` `plan-executor`, `tid` e `solution-id` vuoti.
+
+Le skill di piano (plan-common, plan-definer, plan-updater, plan-executor) applicano la numerazione dei tid definita in TDM 1.4 (D1): i task di una milestone partono da `M.1`; il terzo livello è riservato agli inserimenti (`3.1.1`); `M.0` è il task di definizione della milestone (D2).
 
 ### 12.4 Avvio sessione
 
@@ -641,17 +648,50 @@ Una riga `<include path="default/plan-common.md" />` da sola sulla riga viene so
 5. scrive `info_Changelog.md` con l'ultima sezione del changelog;
 6. compone il manifest e invoca ContextBundler. Il manifest contiene la governance, `info_git.txt`, `info_Changelog.md`, `info_next_task.md`, le skill materializzate (core, poi ruolo), il piano attivo per plan-definer e plan-updater, l'handoff `.ai-context/temp/for-plan-updater.md` per plan-updater se esiste, e gli Extra Startup Files del task.
 
-### 12.5 Ciclo del `tid`
+### 12.5 Ciclo del `tid` e task M.0
 
 - **Estrazione:** il task corrente è il `tid` dello stato; `extract-next-task.py` lo isola dal piano (§7.1.5).
-- **Chiusura (solo plan-executor, dopo verifica positiva):** lo ZIP di chiusura esegue `tai-state.py advance` e si ferma se l'exit code non è 0; poi `git add` dello scope verificato più `.ai-context/tai-state.json`; infine stampa per l'utente `git commit -m "<COMMIT_TAG> - <descrizione>"` e `tai-state.py check-commit --tid <COMPLETED_TID>`.
+- **Chiusura (solo plan-executor, dopo verifica positiva):** lo ZIP di chiusura esegue `tais advance` e si ferma se l'exit code non è 0; poi `git add` dello scope verificato più `.ai-context/tai-state.json` (e `.ai-context/doc-notes/<COMPLETED_TID>.md` quando `Doc impact: note`); infine stampa per l'utente `git commit -m "<COMMIT_TAG> - <descrizione>"` e `.\tais check-commit --tid <COMPLETED_TID>`.
 - **`advance`:** richiede ruolo `plan-executor` e un `tid` da completare; legge piano attivo e alias da `SOLUTION_GOVERNANCE.md` (sezione `Active Plan`, campi `File` e `Alias`), stampa `COMPLETED_TID`, `NEXT_TID`, `COMMIT_TAG` (e `OPTIONS` quando il successivo è `end`) e scrive il nuovo `tid` nello stato. Il tag usa sempre il tid completato. `--dry-run` non scrive. Rifiuta (exit 2, stato intatto) con piano con errori, piano legacy `<next_task>`, `tid` assente dal piano, `solution-id` o alias mancanti.
 - **`end`:** il piano non ha altri task; l'executor propone il cambio di ruolo tra quelli elencati in §12.2.
-- **Deviazione dal task:** l'executor si ferma, consegna l'handoff `.ai-context/temp/for-plan-updater.md` (layout fisso) e chiede `tai-state.py set --role plan-updater --role-recover plan-executor`. Il plan-updater modifica il piano con `plan-apply.py`, che al termine stampa il comando di ripristino dello stato (ruolo da `role-recover`, di default `plan-executor`).
+- **Deviazione dal task:** l'executor si ferma, consegna l'handoff `.ai-context/temp/for-plan-updater.md` (layout fisso) e chiede `.\tais set --role plan-updater --role-recover plan-executor`. Il plan-updater modifica il piano con `plan-apply.py`, che al termine stampa il comando di ripristino dello stato (ruolo da `role-recover`, di default `plan-executor`).
+
+#### Numerazione dei tid (TDM 1.4 D1)
+
+- I task di una milestone partono da `M.1` (secondo livello = sequenza della milestone).
+- Il terzo livello è riservato agli inserimenti: un task mancante fra `3.1` e `3.2` si chiama `3.1.1`.
+- `M.0` è il task di definizione della milestone. I task che definisce si chiamano `M.1`, `M.2`, …, mai `M.0.1`.
+- Handoff da deviazione del task X: i task inseriti sono `X.1`, `X.2`, … . Il discriminante è l'ultimo componente del tid nella prima riga dell'handoff (`0` = definizione di milestone).
+- Il parser accetta `M.0` e lo ordina prima di `M.1`.
+
+#### Task M.0 (TDM 1.4 D2-D3)
+
+- Il plan-definer crea un task `M.0` per ogni milestone consegnata come bozza (non per M1 né per milestone già dettagliate).
+- Il corpo di `M.0` contiene la bozza completa: l'executor vede solo il testo del proprio task.
+- Obiettivo di `M.0`: produrre l'handoff che definisce i task `M.1`…`M.n`. `M.0` non modifica codice né piano.
+- Flusso:
+  1. Executor (tid `M.0`): verifica sul codice reale i fatti che la bozza dà per scontati (context-request mirate), controlla le decisioni delle milestone precedenti e le riscrive per esteso nei task, scrive l'handoff.
+  2. Layout handoff invariato (plan-executor §5). Mappatura: `tid: M.0`; Problem = "Definizione dei task di M<n>"; Suggested plan change = elenco completo dei task `M.1`…`M.n` in formato plan-common + cambio intestazione da `[BOZZA …]` a `[DETTAGLIATA]`.
+  3. Consegna: ZIP con `.ai-context/temp/for-plan-updater.md` e script che esegue `tais enter-role plan-updater --recover plan-executor`. Nessun `advance`, nessun commit.
+  4. plan-updater applica con `plan-apply.py`. Con handoff valido i task fino a `M.0` compreso sono protetti; il tool stampa il comando che porta il tid a `M.1` e il ruolo a `role-recover`.
+  5. Utente: esegue il comando stampato, poi `git commit -m "[<tag>-M.0] - …"` e `.\tais check-commit --tid M.0`.
+
+#### Note di documentazione (TDM 1.4 D4)
+
+- Ogni task dichiara `Doc impact: none` oppure `Doc impact: note`.
+- Con `note`, lo ZIP di chiusura include `.ai-context/doc-notes/<tid>.md` (un file per tid, mai append) e il `git add` lo comprende.
+- Formato, massimo 15 righe:
+  - prima riga `tid: <tid>`
+  - `## Cosa cambia`
+  - `## Per chi` (utente, sviluppatore o entrambi)
+  - `## File e comandi toccati`
+  - `## Decisioni e motivo`
+  - `## Documenti da aggiornare`
+- Le note sono il contesto dei task di documentazione: quel task elenca i file note dei tid che copre sotto `##### Extra Startup Files` (path espliciti).
 
 ### 12.6 Tag di commit
 
-Il formato è `[<solution-id>-<alias>-<tid>]`, con il tid completato (esempio: `[TAI-ZebraVerde-2.9]`). `tai-state.py tag [--tid X]` stampa il tag atteso. `tai-state.py check-commit --tid X [--ref REF]` (default `HEAD`) dà PASS solo se l'oggetto del commit inizia con quel tag, altrimenti `S08`. L'hash del commit non entra mai nei documenti tracciati (§6).
+Il formato è `[<solution-id>-<alias>-<tid>]`, con il tid completato (esempio: `[TAI-ZebraVerde-2.9]`). `.\tais tag [--tid X]` stampa il tag atteso. `.\tais check-commit --tid X [--ref REF]` (default `HEAD`) dà PASS solo se l'oggetto del commit inizia con quel tag, altrimenti `S08`. L'hash del commit non entra mai nei documenti tracciati (§6).
 
 ### 12.7 Accesso al piano
 

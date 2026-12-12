@@ -137,6 +137,7 @@ Layout delle Utility
   ├── unbundler.cmd          # Wrapper Windows per unbundler.py (estrazione debug)
   ├── genera-zip.cmd         # Converte context-out-*.md in FromLlm-*.zip
   ├── purga-output.cmd       # Svuota la cartella output/ dagli ZIP generati
+  ├── tais.cmd               # Wrapper per tai-state.py (comandi di stato: show, advance, enter-role, …)
   ├── aux-skills/            # Micro-skill ausiliarie per LLM (es. conversione piano `<next_task>` -> `<task tid>`)
   ├── skills/                # Skill per canale e ruolo (default/ + override per canale), materializzate all'avvio in .ai-context/info_start_session/
   ├── artifacts/
@@ -173,7 +174,7 @@ Guida rapida all'uso di genera-zip.cmd:
 
 - info_next_task.md: estratto del task corrente, con eventuale blocco TAI-DIAGNOSTICS; generato all'avvio in `.ai-context/info_start_session/`.
 
-- tai-state.json: stato di sessione in `.ai-context/` (`channel`, `role`, `tid`, `role-recover`, `solution-id`), gestito con `tai-state.py` (vedi TDM §12).
+- tai-state.json: stato di sessione in `.ai-context/` (`channel`, `role`, `tid`, `role-recover`, `solution-id`), gestito con `tais` (vedi TDM §12).
 
 ## 9. Licenza & Note Legali
 
@@ -181,4 +182,3 @@ Questo progetto è distribuito sotto Licenza MIT. Per il testo completo, consult
 
 - Copyright: © 2026 Stefano Vesco (IK0VCK) - CatSW.
 - Uso Commerciale e Privato: Gratuito e consentito senza restrizioni.
-
