@@ -75,6 +75,9 @@ def _read_governance_key(solution_root: Path, key_name: str) -> str | None:
 
 CORE_SKILL = "turbo-core"
 DEFAULT_ROLE = "plan-executor"
+DOCUMENTER_ROLE = "documenter"
+DOCUMENTERS_SUBDIR = Path("aux-skills") / "documenters"
+DOCUMENTER_INDEX_FILENAME = "info_documenter_plugins.md"
 PLAN_ROLES = ("plan-definer", "plan-updater")
 UPDATER_ROLE = "plan-updater"
 HANDOFF_REL = ".ai-context/temp/for-plan-updater.md"
@@ -524,6 +527,72 @@ def strip_frontmatter(text: str) -> str:
     return text[m.end():].lstrip("\n") if m else text
 
 
+def parse_role_spec(role_raw: str | None) -> tuple[str, str | None]:
+    """Return `(base_role, plugin_name)` for a role string."""
+    val = role_raw.strip() if isinstance(role_raw, str) and role_raw.strip() else DEFAULT_ROLE
+    if ":" not in val:
+        return val, None
+    base, _sep, plugin = val.partition(":")
+    return base, (plugin or None)
+
+
+def extract_plugin_description(plugin_path: Path) -> str:
+    """Extract optional `description:` from YAML front matter of a plug-in file."""
+    try:
+        raw = Path(plugin_path).read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+    except OSError:
+        return ""
+    m = _FRONTMATTER_RE.match(raw)
+    if not m:
+        return ""
+    block = raw[m.start():m.end()]
+    for line in block.splitlines()[1:]:
+        if line.strip() == "---":
+            break
+        m_desc = re.match(r"^\s*description\s*:\s*(.+?)\s*$", line, re.IGNORECASE)
+        if m_desc:
+            return m_desc.group(1).strip().strip("'\"")
+    return ""
+
+
+def discover_documenter_plugins(utility_root: Path) -> list[dict[str, str]]:
+    """Dynamically discover `*.md` plug-ins directly under `.turbo-ai/aux-skills/documenters/`."""
+    plugins_dir = Path(utility_root) / DOCUMENTERS_SUBDIR
+    if not plugins_dir.is_dir():
+        return []
+    discovered: list[dict[str, str]] = []
+    for entry in sorted(plugins_dir.iterdir(), key=lambda p: p.name.lower()):
+        if entry.is_file() and entry.suffix.lower() == ".md":
+            name = entry.stem
+            desc = extract_plugin_description(entry)
+            rel_path = f".turbo-ai/aux-skills/documenters/{entry.name}"
+            discovered.append({
+                "name": name,
+                "description": desc,
+                "path": rel_path,
+            })
+    return discovered
+
+
+def materialize_documenter_index(plugins: list[dict[str, str]], out_path: Path) -> str:
+    """Write `.ai-context/info_start_session/info_documenter_plugins.md` and return its relpath."""
+    lines = [
+        f"# Documenter Plug-ins Index – generated {datetime.now().isoformat(timespec='seconds')}",
+        "",
+    ]
+    if not plugins:
+        lines.append("Nessun plug-in trovato in `.turbo-ai/aux-skills/documenters/`.")
+    else:
+        for item in plugins:
+            name = item["name"]
+            desc = item.get("description", "").strip()
+            suffix = f" — {desc}" if desc else ""
+            lines.append(f"- `documenter:{name}` (`{item['path']}`){suffix}")
+    lines.append("")
+    Path(out_path).write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    return f".ai-context/info_start_session/{Path(out_path).name}"
+
+
 def expand_includes(
     text: str,
     skills_dir: Path,
@@ -615,6 +684,7 @@ class SessionSkills:
         self.outputs: list[str] = []
         self.log_lines: list[str] = []
         self.diag_text = ""
+        self.extra_manifest_files: list[str] = []
 
 
 def prepare_session_skills(
@@ -627,12 +697,16 @@ def prepare_session_skills(
     out_dir.mkdir(parents=True, exist_ok=True)
     for old in out_dir.glob(f"{SKILL_OUT_PREFIX}*.md"):
         old.unlink()
+    stale_index = out_dir / DOCUMENTER_INDEX_FILENAME
+    if stale_index.exists():
+        stale_index.unlink()
 
     res = SessionSkills(channel, role)
     res.log_lines.append(f"Skill di sessione (channel={channel}, role={role}):")
 
-    def emit(name: str, path: Path) -> None:
-        out_name = f"{SKILL_OUT_PREFIX}{name}.md"
+    def emit(name: str, path: Path, out_stem: str | None = None) -> None:
+        stem = out_stem or name
+        out_name = f"{SKILL_OUT_PREFIX}{stem}.md"
         n = materialize_skill(path, out_dir / out_name, skills_dir)
         res.outputs.append(out_name)
         res.log_lines.append(
@@ -640,16 +714,48 @@ def prepare_session_skills(
         )
 
     emit(CORE_SKILL, core_path)
+    base_role, plugin_name = parse_role_spec(role)
     try:
-        role_path = rs.resolve(channel, role, skills_dir)
+        role_path = rs.resolve(channel, base_role, skills_dir)
     except rs.ResolveError as exc:
         res.diag_text += (
             f"[TAI-DIAG] WARNING S02: ruolo {role!r} non risolto per il canale {channel!r} "
             f"({exc.code}): caricato solo {CORE_SKILL}\n"
         )
         res.log_lines.append(f"  {role}: NON risolto (S02), caricato solo {CORE_SKILL}")
-    else:
-        emit(role, role_path)
+        return res
+
+    emit(base_role, role_path)
+
+    if base_role == DOCUMENTER_ROLE:
+        plugins = discover_documenter_plugins(skills_root.parent)
+        if plugin_name:
+            matched = next((p for p in plugins if p["name"] == plugin_name), None)
+            if matched is not None:
+                plugin_file = skills_root.parent / "aux-skills" / "documenters" / f"{plugin_name}.md"
+                plugin_text = plugin_file.read_text(encoding="utf-8-sig")
+                expanded_plugin = expand_includes(plugin_text, skills_dir, source=plugin_file)
+                out_name = f"{SKILL_OUT_PREFIX}{base_role}_{plugin_name}.md"
+                (out_dir / out_name).write_text(expanded_plugin, encoding="utf-8", newline="\n")
+                res.outputs.append(out_name)
+                res.log_lines.append(
+                    f"  plug-in {plugin_name} <- {matched['path']} -> {out_name}"
+                )
+            else:
+                res.diag_text += (
+                    f"[TAI-DIAG] WARNING S02: plug-in {plugin_name!r} non trovato in "
+                    f".turbo-ai/aux-skills/documenters/ per il ruolo {role!r}\n"
+                )
+                res.log_lines.append(
+                    f"  plug-in {plugin_name}: NON trovato in .turbo-ai/aux-skills/documenters/"
+                )
+        else:
+            index_rel = materialize_documenter_index(plugins, out_dir / DOCUMENTER_INDEX_FILENAME)
+            res.extra_manifest_files.append(index_rel)
+            res.log_lines.append(
+                f"  indice plug-in documenter ({len(plugins)} trovati) -> {index_rel}"
+            )
+
     return res
 
 
@@ -665,6 +771,7 @@ def build_manifest_lines(
     plan_rel: str | None,
     extra_files: list[str],
     handoff_rel: str | None = None,
+    session_extra_files: list[str] | None = None,
 ) -> list[str]:
     lines = [
         "# Files to bundle",
@@ -675,6 +782,9 @@ def build_manifest_lines(
         ".ai-context/info_start_session/info_next_task.md",
     ]
     lines += [f".ai-context/info_start_session/{n}" for n in skill_names]
+    for sf in (session_extra_files or []):
+        if sf not in lines:
+            lines.append(sf)
     if role in PLAN_ROLES and plan_rel and plan_rel not in lines:
         lines.append(plan_rel)
     if handoff_rel and handoff_rel not in lines:
@@ -948,6 +1058,7 @@ def main() -> int:
         plan_for_manifest,
         extra_files,
         handoff_for_manifest,
+        session_extra_files=session_skills.extra_manifest_files,
     )
 
     manifest_content = "\n".join(manifest_lines) + "\n"

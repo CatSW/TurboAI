@@ -19,7 +19,7 @@ Usage:
     tai-state.py tag      [--tid X] [--state PATH] [--root PATH]
     tai-state.py check-commit --tid X [--ref REF] [--state PATH] [--root PATH]
 
-`advance` (role plan-executor, plan without ERROR and without <next_task>):
+`advance` (role plan-executor or documenter[:<plug-in>], plan without ERROR and without <next_task>):
 tid <- next tid of the active plan, or `end`; prints COMPLETED_TID, NEXT_TID,
 COMMIT_TAG (`[<solution-id>-<alias>-<completed tid>]`) and, with `end`, OPTIONS.
 Active plan and alias are read (read-only) from SOLUTION_GOVERNANCE.md,
@@ -75,22 +75,68 @@ tid_key = _ent.tid_key
 EXTRACTOR = _HERE / "extract-next-task.py"
 
 KEYS = ("channel", "role", "tid", "role-recover", "solution-id")
-ROLES = (
+BASE_ROLES = (
     "plan-executor",
     "plan-definer",
     "plan-updater",
     "prepare-expert-system",
     "expert-system",
     "bug-hunter-killer",
+    "documenter",
 )
+ROLES = BASE_ROLES
+PARAMETRIC_ROLES = ("documenter",)
 END_TID = "end"
 EXECUTOR_ROLE = "plan-executor"
+DOCUMENTER_ROLE = "documenter"
+ADVANCE_ROLES = (EXECUTOR_ROLE, DOCUMENTER_ROLE)
 NO_TASK_ROLES = ("plan-updater", "plan-definer", "expert-system")
 NO_TASK_OPTIONS = " | ".join(NO_TASK_ROLES)
 _SOLUTION_ID_RE = re.compile(r"^[A-Za-z0-9]*$")
 _ALIAS_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+_PLUGIN_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _DIAG_CODE_RE = re.compile(r"^\[TAI-DIAG\] (ERROR|WARNING) (\w+)", re.MULTILINE)
 LEGACY_CODES = ("W01", "W02", "W03")
+
+
+def split_role_plugin(role_value: str) -> Tuple[str, Optional[str], Optional[str]]:
+    """Parse `<role>` or `<role>:<plugin>` into `(base_role, plugin_name, error_msg)`."""
+    if not isinstance(role_value, str) or not role_value.strip():
+        return "", None, "ruolo vuoto"
+    if ":" not in role_value:
+        return role_value, None, None
+    base, sep, plugin = role_value.partition(":")
+    if not sep or not plugin:
+        return base, None, f"sintassi ruolo parametrico non valida: {role_value!r} (atteso <ruolo>:<plug-in>)"
+    if ":" in plugin:
+        return base, None, f"sintassi ruolo parametrico non valida: {role_value!r} (atteso un solo ':')"
+    if base not in PARAMETRIC_ROLES:
+        return base, None, f"il ruolo {base!r} non supporta il parametro :<plug-in>"
+    if not _PLUGIN_NAME_RE.match(plugin):
+        return base, None, f"nome plug-in non valido in {role_value!r}"
+    return base, plugin, None
+
+
+def role_validation_error(field_name: str, value: str, allow_empty: bool = False) -> Optional[str]:
+    if not value:
+        if allow_empty:
+            return None
+        return f"'{field_name}' non puo' essere vuoto"
+    base, _plugin, err = split_role_plugin(value)
+    if err:
+        return f"'{field_name}' non valido: {err}"
+    if base not in BASE_ROLES:
+        return f"'{field_name}' non valido: {value!r} (ammessi: {', '.join(BASE_ROLES)})"
+    return None
+
+
+def base_role_of(role_value: str) -> str:
+    base, _plugin, err = split_role_plugin(role_value or "")
+    return "" if err else base
+
+
+def is_advance_role(role_value: str) -> bool:
+    return base_role_of(role_value) in ADVANCE_ROLES
 
 
 def format_outcome(
@@ -151,14 +197,16 @@ def validate(data: object) -> List[str]:
             if not v.strip():
                 problems.append("'channel' non può essere vuoto")
         elif key == "role":
-            if v not in ROLES:
-                problems.append(f"'role' non valido: {v!r} (ammessi: {', '.join(ROLES)})")
+            err = role_validation_error("role", v, allow_empty=False)
+            if err:
+                problems.append(err)
         elif key == "tid":
             if v and v != END_TID and not TID_RE.match(v):
                 problems.append(f"'tid' non valido: {v!r} (atteso tid, 'end' o vuoto)")
         elif key == "role-recover":
-            if v and v not in ROLES:
-                problems.append(f"'role-recover' non valido: {v!r} (vuoto o un role valido)")
+            err = role_validation_error("role-recover", v, allow_empty=True)
+            if err:
+                problems.append(err)
         elif key == "solution-id":
             if not _SOLUTION_ID_RE.match(v):
                 problems.append(f"'solution-id' non valido: {v!r} (solo alfanumerico, vuoto ammesso)")
@@ -327,8 +375,12 @@ def next_tid_after(plan: Path, tid: str) -> str:
 
 def advance(state_path: Path, root: Path, plan_arg: Optional[str], dry_run: bool) -> List[str]:
     data = load_valid_state(state_path)
-    if data["role"] != EXECUTOR_ROLE:
-        raise Refused("S04", f"advance richiede role {EXECUTOR_ROLE} (stato: {data['role']})")
+    role_val = data["role"]
+    if not is_advance_role(role_val):
+        raise Refused(
+            "S04",
+            f"advance richiede role {EXECUTOR_ROLE} oppure {DOCUMENTER_ROLE}[:<plug-in>] (stato: {role_val})",
+        )
     tid = data["tid"]
     if not tid or tid == END_TID:
         raise Refused("S04", f"advance richiede un tid da completare (stato: {tid or 'vuoto'})",
@@ -374,7 +426,7 @@ def enter_role(state_path: Path, root: Path, plan_arg: Optional[str], role: str,
     problems = validate(new)
     if problems:
         raise Refused("S01", "; ".join(problems))
-    if role == EXECUTOR_ROLE:
+    if base_role_of(role) == EXECUTOR_ROLE:
         guard_executor(new, root, plan_arg)
     write_state(state_path, new)
     return new
@@ -386,7 +438,7 @@ def restore(state_path: Path, root: Path, plan_arg: Optional[str]) -> dict:
     if not target:
         raise Refused("S04", "role-recover vuoto: niente da recuperare, stato intatto")
     new = apply_set(data, {"role": target, "role-recover": ""})
-    if target == EXECUTOR_ROLE:
+    if base_role_of(target) == EXECUTOR_ROLE:
         guard_executor(new, root, plan_arg)
     write_state(state_path, new)
     return new

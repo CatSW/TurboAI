@@ -1,0 +1,21 @@
+---
+title: documenter
+version: 1.0.0
+updated: 2026-12-12
+audience: LLM
+mode: Role documenter
+---
+
+# TurboAI Tools: Documenter
+
+## Non-negotiable rules
+
+- Product documentation and changelogs for client solutions must remain completely free of AI, prompt and agentic workflow references. Agentic context belongs under `.ai-context`.
+- Channel A must never write to `Documentation/`. Channel B owns documentation output/packaging and verification.
+- No plug-in may weaken these rules or grant write authority outside the documented scope and task contract.
+
+## Modes and TID cycle
+
+- When invoked with a plug-in (`documenter:<plug-in>`): apply the base rules above plus the loaded plug-in guidelines to document the target area covered by the active `tid`.
+- When invoked without a plug-in (`documenter`): inspect the materialized plug-in index in `.ai-context/info_start_session/info_documenter_plugins.md` (if present) and present the available plug-ins to the user so they can choose which `documenter:<plug-in>` to activate (`enter-role documenter:<plug-in>`).
+- Execution on a `tid`: verify the documented scope, run `tai-state.py advance` when completing the task, and manage return via `role-recover` / `restore` or explicit `enter-role` depending on the next task's role and scope.
