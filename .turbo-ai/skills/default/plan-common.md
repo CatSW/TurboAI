@@ -2,7 +2,7 @@
 title: plan-common
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.1.0
+version: 1.2.0
 updated: 2026-12-12
 audience: LLM
 mode: Shared module (included by plan-definer and plan-updater)
@@ -31,6 +31,11 @@ Body fields, in order:
 - Acceptance criteria: objective closing conditions, plus `PROPAGATE TO <tid>: <value>` where a later task depends on the outcome.
 - Out of scope; Rollback (when relevant); Delivery only if it deviates from core §6.
 - `##### Extra Startup Files`: core §3.2.
+
+## Architectural map co-evolution
+
+- When a task changes boundaries, dependencies, contracts or implementation state, include contextual co-evolution of the architectural map and its context dependencies (`Extra Startup Files` / context-requests) in its actions/acceptance criteria where applicable.
+- Keep `SOLUTION_GOVERNANCE.md` minimal and do not alter it for task transitions.
 
 ## Task M.0
 
