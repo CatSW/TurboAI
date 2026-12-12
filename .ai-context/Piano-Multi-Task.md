@@ -632,7 +632,7 @@ Delivery: ZIP con i file modificati e script di verifica; chiusura standard.
 
 ---
 
-## M3 — Stato Sistema Esperto (`PROJECT_MAP.md`), Osservabilità Watcher e `.turbo-ai/aux-skills/` [BOZZA DA RIFINIRE A FINE M2]
+## M3 — Stato Sistema Esperto (`PROJECT_MAP.md`), Osservabilità Watcher e `.turbo-ai/aux-skills/` [DETTAGLIATA]
 
 **Obiettivi e specifiche raccolte:**
 - **Stato e skill `expert-system.md`:** attivabile a chiusura piano/milestone o on-demand per reverse-engineering del codice reale e allineamento della mappa architetturale.
@@ -678,6 +678,242 @@ Intestazione: M3 — Stato Sistema Esperto (`PROJECT_MAP.md`), Osservabilità Wa
 ##### Extra Startup Files
 - .ai-context/spec/tdm-1.4-numerazione-m0.md
 - .ai-context/spec/tdm-1.4-ruoli-documenter.md
+</task>
+
+### Definizione e attivazione del ruolo prepare-expert-system
+<task tid="3.1">
+Title: Definizione e attivazione del ruolo prepare-expert-system e base di conoscenza/mappa per LLM
+Objective: definire la skill di ruolo prepare-expert-system per preparare una base di conoscenza/mappa densa e ottimizzata per LLM (con lettura eventuale di documentazione e sorgenti se richiesta dalla domanda utente) e abilitarne la risoluzione/uso nel ciclo di sessione.
+Risk: R2
+Dependencies: 3.0
+Doc impact: note
+
+Actions:
+1. Definire la skill di ruolo per `prepare-expert-system` (in `.turbo-ai/skills/default/prepare-expert-system.md`) focalizzata sulla preparazione di una base di conoscenza/mappa densa ottimizzata per LLM e sulla lettura mirata di documentazione e sorgenti solo quando richiesta dalla domanda dell'utente.
+2. Verificare e allineare `tai-state.py` e `startup-llm-session.py` affinché `prepare-expert-system` sia supportato nello stato e nella materializzazione della skill di sessione (rispettando `role-recover` di default su `expert-system` e senza alterare le regole di `plan-executor` e `plan-updater`).
+3. Eseguire verifiche su stato, risoluzione skill e generazione/inclusione della skill materializzata senza modificare `SOLUTION_GOVERNANCE.md`.
+
+Acceptance criteria:
+- `prepare-expert-system` è risolvibile e materializzabile in sessione con regole chiare per la base di conoscenza/mappa densa per LLM e la lettura on-demand di documentazione/sorgenti richiesta dall'utente.
+- Le decisioni delle milestone precedenti restano invariate: `SOLUTION_GOVERNANCE.md` non viene modificato nelle transizioni di task; `advance` resta riservato a `plan-executor`; le doc-notes (`Doc impact: note`) vanno in `.ai-context/doc-notes/3.1.md` (max 15 righe, prima riga `tid: 3.1`).
+Out of scope: implementazione completa di `expert-system` (task 3.2), mappa architetturale multi-project (task 3.3), osservabilità watcher `ToLlm` e `aux-skills.cmd` (task 3.5-3.6).
+Rollback: ripristino dei file modificati tramite Git (`git checkout -- <path>`) prima del commit del task.
+
+Target Paths:
+- .turbo-ai/skills/default/prepare-expert-system.md
+- .turbo-ai/artifacts/tai-state.py
+- .turbo-ai/artifacts/startup-llm-session.py
+
+##### Extra Startup Files
+- .ai-context/spec/tdm-1.4-ruoli-documenter.md
+</task>
+
+### Stato e skill expert-system
+<task tid="3.2">
+Title: Stato e skill expert-system per reverse-engineering e allineamento mappa architetturale
+Objective: implementare il ruolo e la skill `expert-system` attivabile a chiusura piano/milestone o on-demand per il reverse-engineering del codice reale e l'allineamento della mappa architetturale.
+Risk: R2
+Dependencies: 3.1
+Doc impact: note
+
+Actions:
+1. Creare/aggiornare la skill `expert-system.md` in `.turbo-ai/skills/default/expert-system.md` per eseguire reverse-engineering mirato sul codice reale e allineare la mappa architetturale a chiusura piano/milestone o su richiesta.
+2. Verificare il supporto del ruolo `expert-system` in `tai-state.py` e `startup-llm-session.py` (inclusa la gestione dei ruoli senza task e il rientro/transizione di ruolo).
+3. Verificare la risoluzione e materializzazione della skill `expert-system` in sessione.
+
+Acceptance criteria:
+- `expert-system` è operativo come skill di ruolo in `.turbo-ai/skills/default/expert-system.md` e risolvibile da `startup-llm-session.py` / `resolve-skills.py`.
+- Le regole di governance e chiusura restano invariate: `SOLUTION_GOVERNANCE.md` non viene modificato nelle transizioni di task; con `Doc impact: note` la nota va in `.ai-context/doc-notes/3.2.md` (max 15 righe, prima riga `tid: 3.2`).
+Out of scope: formato dettagliato della mappa multi-project (task 3.3), regola di co-evoluzione nei ruoli di piano (task 3.4).
+Rollback: ripristino dei file modificati tramite Git (`git checkout -- <path>`) prima del commit del task.
+
+Target Paths:
+- .turbo-ai/skills/default/expert-system.md
+- .turbo-ai/artifacts/tai-state.py
+- .turbo-ai/artifacts/startup-llm-session.py
+
+##### Extra Startup Files
+- .ai-context/spec/tdm-1.4-ruoli-documenter.md
+- .ai-context/doc-notes/3.1.md
+</task>
+
+### Mappa architetturale scalabile multi-project
+<task tid="3.3">
+Title: Mappa architetturale scalabile multi-project e per solution .NET
+Objective: definire e documentare il formato di mappa architetturale sintetica e scalabile (obiettivo < 150-200 righe, sezioni su identità/vincoli, grafo moduli/dipendenze, flusso dati/lifecycle, stato binario [IMPLEMENTATO] vs [PIANIFICATO - NON ASSUMERE ESISTENTE], known issues) adatto anche a solution .NET multi-project a basso costo di token.
+Risk: R2
+Dependencies: 3.2
+Doc impact: note
+
+Actions:
+1. Definire la struttura e le convenzioni della mappa architetturale sintetica (< 150-200 righe) con le sezioni richieste (identità/vincoli, grafo moduli/dipendenze, flusso dati/lifecycle, stato binario `[IMPLEMENTATO]` vs `[PIANIFICATO - NON ASSUMERE ESISTENTE]`, known issues) e l'adattamento a solution `.NET` multi-project.
+2. Integrare le linee guida della mappa nelle skill `prepare-expert-system.md` ed `expert-system.md` mantenendo basso il consumo di token.
+
+Acceptance criteria:
+- Il formato della mappa architetturale è sintetico (< 150-200 righe), copre tutte le sezioni richieste e scala su solution `.NET` multi-project.
+- Con `Doc impact: note` la nota va in `.ai-context/doc-notes/3.3.md` (max 15 righe, prima riga `tid: 3.3`).
+Out of scope: modifica automatica dei task di piano per la co-evoluzione (task 3.4).
+Rollback: ripristino dei file modificati tramite Git (`git checkout -- <path>`) prima del commit del task.
+
+Target Paths:
+- .turbo-ai/skills/default/prepare-expert-system.md
+- .turbo-ai/skills/default/expert-system.md
+
+##### Extra Startup Files
+- .ai-context/doc-notes/3.1.md
+- .ai-context/doc-notes/3.2.md
+</task>
+
+### Co-evoluzione della mappa architetturale nei ruoli di piano
+<task tid="3.4">
+Title: Regola di co-evoluzione della mappa architetturale nei ruoli di piano
+Objective: introdurre la regola di aggiornamento contestuale della mappa architetturale nei task che modificano confini, dipendenze, contratti o stato implementativo, senza appesantire SOLUTION_GOVERNANCE.md.
+Risk: R2
+Dependencies: 3.3
+Doc impact: note
+
+Actions:
+1. Aggiornare `.turbo-ai/skills/default/plan-definer.md` e `.turbo-ai/skills/default/plan-updater.md` (e `.turbo-ai/skills/default/plan-common.md` se necessario) affinché i task che modificano confini, dipendenze, contratti o stato implementativo includano l'aggiornamento contestuale della mappa architetturale e le relative dipendenze di contesto.
+2. Mantenere `SOLUTION_GOVERNANCE.md` minimale e invariato per quanto riguarda le peculiarità della solution.
+
+Acceptance criteria:
+- I ruoli di definizione/aggiornamento piano applicano la co-evoluzione della mappa architetturale quando cambiano confini, dipendenze, contratti o stato implementativo.
+- `SOLUTION_GOVERNANCE.md` non viene appesantito né modificato per transizioni di task.
+- Con `Doc impact: note` la nota va in `.ai-context/doc-notes/3.4.md` (max 15 righe, prima riga `tid: 3.4`).
+Out of scope: osservabilità `ToLlm` e `aux-skills.cmd` (task 3.5-3.6), ruolo `documenter` (task 3.7).
+Rollback: ripristino dei file modificati tramite Git (`git checkout -- <path>`) prima del commit del task.
+
+Target Paths:
+- .turbo-ai/skills/default/plan-definer.md
+- .turbo-ai/skills/default/plan-updater.md
+- .turbo-ai/skills/default/plan-common.md
+
+##### Extra Startup Files
+- .ai-context/doc-notes/3.2.md
+- .ai-context/doc-notes/3.3.md
+</task>
+
+### Osservabilità watcher ToLlm
+<task tid="3.5">
+Title: Osservabilità watcher ToLlm sull'esito delle operazioni critiche
+Objective: rafforzare la verifica deterministica nel flusso/watcher ToLlm dell'esito delle operazioni critiche (inclusi i cambi di stato e le relative diagnostiche/codici di uscita).
+Risk: R2
+Dependencies: 3.1
+Doc impact: note
+
+Actions:
+1. Analizzare i punti di log/osservabilità in `startup-llm-session.py` e negli script/wrapper collegati che alimentano `ToLlm.txt` / watcher `ToLlm` sull'esito delle operazioni critiche (es. cambi di stato, `enter-role`, `restore`, `advance`, `check-commit`, errori/diagnostiche).
+2. Implementare la verifica deterministica dell'esito delle operazioni critiche e la relativa registrazione/segnalazione chiara.
+3. Verificare il comportamento con test mirati e controlli sullo stato.
+
+Acceptance criteria:
+- L'esito delle operazioni critiche (inclusi i cambi di stato) è verificato in modo deterministico e tracciato in modo chiaro.
+- Con `Doc impact: note` la nota va in `.ai-context/doc-notes/3.5.md` (max 15 righe, prima riga `tid: 3.5`).
+Out of scope: comando `aux-skills.cmd` (task 3.6), ruolo `documenter` e plug-in (task 3.7).
+Rollback: ripristino dei file modificati tramite Git (`git checkout -- <path>`) prima del commit del task.
+
+Target Paths:
+- .turbo-ai/artifacts/startup-llm-session.py
+- .turbo-ai/artifacts/tai-state.py
+
+##### Extra Startup Files
+- .ai-context/doc-notes/3.1.md
+</task>
+
+### Comando aux-skills.cmd
+<task tid="3.6">
+Title: Comando aux-skills.cmd con menu dinamico e copia in Downloads
+Objective: implementare il comando aux-skills.cmd con menu dinamico sui file .md diretti in .turbo-ai/aux-skills/ (ignorando le sottocartelle) che copia la micro-skill scelta in Downloads avvisando l'utente di allegarla in chat.
+Risk: R2
+Dependencies: 3.5
+Doc impact: note
+
+Actions:
+1. Creare `.turbo-ai/aux-skills.cmd` (UTF-8 / CRLF coerente con gli altri `.cmd` del repository) con menu dinamico sui soli file `.md` presenti direttamente in `.turbo-ai/aux-skills/` (escludendo le sottocartelle come `documenters/`).
+2. Far copiare dalla scelta dell'utente il file `.md` selezionato nella cartella `Downloads` dell'utente e stampare un messaggio chiaro che avvisa di allegarlo in chat.
+3. Verificare casi limite (cartella vuota, nessun `.md` diretto, annullamento/scelta non valida, codifica UTF-8).
+
+Acceptance criteria:
+- `aux-skills.cmd` elenca solo i file `.md` diretti in `.turbo-ai/aux-skills/` (ignorando le sottocartelle), copia la scelta in `Downloads` e avvisa l'utente di allegarla in chat.
+- Con `Doc impact: note` la nota va in `.ai-context/doc-notes/3.6.md` (max 15 righe, prima riga `tid: 3.6`).
+Out of scope: gestione plug-in `documenters` in `aux-skills.cmd` (esclusi intenzionalmente per decisione).
+Rollback: rimozione o ripristino di `.turbo-ai/aux-skills.cmd` prima del commit del task.
+
+Target Paths:
+- .turbo-ai/aux-skills.cmd
+
+##### Extra Startup Files
+- .ai-context/spec/tdm-1.4-ruoli-documenter.md
+- .ai-context/doc-notes/3.5.md
+</task>
+
+### Ruolo documenter e plug-in database
+<task tid="3.7">
+Title: Ruolo documenter, discovery dei plug-in in aux-skills/documenters e plug-in database
+Objective: implementare il ruolo base documenter in .turbo-ai/skills/default/documenter.md, il supporto a documenter:<plug-in> e alla discovery dinamica dei plug-in in .turbo-ai/aux-skills/documenters/ mantenendo esplicita la lista dei ruoli, e creare il plug-in iniziale database.md.
+Risk: R3
+Dependencies: 3.4, 3.6
+Doc impact: note
+
+Actions:
+1. Creare `.turbo-ai/skills/default/documenter.md` con le regole non derogabili del ruolo base (nessun riferimento AI nella documentazione delle solution cliente; Canale A non scrive in `Documentation/`; supporto a esecuzione su `tid` con rientro tramite `role-recover` / `restore` e generazione dell'indice dei plug-in quando invocato senza plug-in).
+2. Aggiornare `tai-state.py` e `startup-llm-session.py` per supportare `<ruolo>:<plug-in>` per `documenter` (in `role` e `role-recover`), mantenere esplicita la lista dei ruoli (`ROLES`), scoprire dinamicamente i plug-in `.md` in `.turbo-ai/aux-skills/documenters/` (leggendo `description:` dal front matter opzionale per l'indice) e consentire `advance` sul ruolo `documenter`.
+3. Creare il plug-in iniziale `.turbo-ai/aux-skills/documenters/database.md` con front matter (`description:`) e linee guida per la documentazione database.
+4. Aggiornare `plan-definer.md` e `plan-updater.md` affinché i task di documentazione dichiarino un solo plug-in (`Role: documenter:<plug-in>`) dopo la parte documentata ed elenchino le relative doc-notes in `##### Extra Startup Files`.
+
+Acceptance criteria:
+- `documenter.md` è in `.turbo-ai/skills/default/documenter.md` e i plug-in sono in `.turbo-ai/aux-skills/documenters/` (incluso `database.md`).
+- La lista dei ruoli resta esplicita e i plug-in vengono scoperti dinamicamente; `documenter` supporta `tid`, `advance` e `role-recover` / `restore`.
+- Con `Doc impact: note` la nota va in `.ai-context/doc-notes/3.7.md` (max 15 righe, prima riga `tid: 3.7`).
+Out of scope: allineamento finale TDM `TurboAI.md` e `Documentation/Changelog.md` (task 3.8).
+Rollback: ripristino dei file modificati/creati tramite Git prima del commit del task.
+
+Target Paths:
+- .turbo-ai/skills/default/documenter.md
+- .turbo-ai/aux-skills/documenters/database.md
+- .turbo-ai/artifacts/tai-state.py
+- .turbo-ai/artifacts/startup-llm-session.py
+- .turbo-ai/skills/default/plan-definer.md
+- .turbo-ai/skills/default/plan-updater.md
+
+##### Extra Startup Files
+- .ai-context/spec/tdm-1.4-ruoli-documenter.md
+- .ai-context/doc-notes/3.4.md
+- .ai-context/doc-notes/3.6.md
+</task>
+
+### Allineamento TDM e changelog (M3)
+<task tid="3.8">
+Title: Allineamento TDM (TurboAI.md), documentazione e Changelog per M3
+Objective: allineare TurboAI.md (con incremento di versione), la documentazione e Documentation/Changelog.md alle funzionalità introdotte in M3 (prepare-expert-system, expert-system, mappa architetturale multi-project, co-evoluzione, osservabilità ToLlm, aux-skills.cmd, documenter e plug-in).
+Risk: R2
+Dependencies: 3.7
+Doc impact: none
+
+Actions:
+1. Aggiornare `TurboAI.md` (incrementando la versione del documento) e la relativa documentazione per documentare `prepare-expert-system`, `expert-system`, la mappa architetturale scalabile, la regola di co-evoluzione, l'osservabilità `ToLlm`, `aux-skills.cmd` e il ruolo `documenter` con plug-in in `.turbo-ai/aux-skills/documenters/`.
+2. Aggiornare `Documentation/Changelog.md` preservando tutte le release storiche e aggiungendo il delta per M3, allineando l'eventuale versione in `.ai-context/Readme.md` (o `.turbo-ai/Readme.md`) secondo `SOLUTION_GOVERNANCE.md`.
+
+Acceptance criteria:
+- `TurboAI.md` ha versione incrementata e riflette tutte le novità di M3.
+- `Documentation/Changelog.md` conserva tutte le versioni precedenti e include il delta M3.
+- `Doc impact: none`.
+Out of scope: ulteriori milestone oltre M3.
+Rollback: ripristino dei file documentali tramite Git (`git checkout -- <path>`) prima del commit del task.
+
+Target Paths:
+- TurboAI.md
+- Documentation/Changelog.md
+
+##### Extra Startup Files
+- .ai-context/spec/tdm-1.4-ruoli-documenter.md
+- .ai-context/doc-notes/3.1.md
+- .ai-context/doc-notes/3.2.md
+- .ai-context/doc-notes/3.3.md
+- .ai-context/doc-notes/3.4.md
+- .ai-context/doc-notes/3.5.md
+- .ai-context/doc-notes/3.6.md
+- .ai-context/doc-notes/3.7.md
 </task>
 
 ---
