@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
-"""Test per tai-state.py v1.0 (schema v1 di .ai-context/tai-state.json, T2.1)."""
+"""Test per tai-state.py (schema v1 di .ai-context/tai-state.json, T2.1; avanzamento, ruoli e tag di commit, T2.9)."""
 
 import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -253,6 +254,345 @@ class StatoDelRepo(unittest.TestCase):
         data, problems = ts.load_state(ts.default_state_path())
         self.assertIsNotNone(data)
         self.assertEqual(problems, [])
+
+
+GOV = "# G\n\n## Active Plan\n- File: `.ai-context/Piano.md`\n- Alias: Zebra\n"
+PLAN = ('# Piano\n<task tid="2.3">\na\n</task>\n<task tid="2.3.1">\nb\n</task>\n'
+        '<task tid="2.4">\nc\n</task>\n')
+PLAN_E03 = '<task tid="2.4">\na\n</task>\n<task tid="2.3">\nb\n</task>\n'
+PLAN_LEGACY = '<next_task>\n<task tid="2.3">\na\n</task>\n</next_task>\n<task tid="2.4">\nc\n</task>\n'
+
+
+class FlowCase(unittest.TestCase):
+    """Fixture: root temporanea con governance, piano e stato (T2.9)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        (self.root / ".ai-context").mkdir()
+        self.gov = self.root / ".ai-context" / "SOLUTION_GOVERNANCE.md"
+        self.plan = self.root / ".ai-context" / "Piano.md"
+        self.state = self.root / ".ai-context" / "tai-state.json"
+        self.gov.write_text(GOV, encoding="utf-8")
+        self.plan.write_text(PLAN, encoding="utf-8")
+        self.put_state()
+
+    def put_state(self, **over):
+        self.state.write_bytes(ts.serialize(valid(**{"tid": "2.3", **over})).encode("utf-8"))
+
+    def cli(self, cmd, *args):
+        r = subprocess.run([sys.executable, str(SCRIPT), cmd, *map(str, args),
+                            "--root", str(self.root), "--state", str(self.state)],
+                           capture_output=True, text=True, encoding="utf-8", env=ENV)
+        return r.returncode, r.stdout, r.stderr
+
+    def data(self):
+        return json.loads(self.state.read_text(encoding="utf-8"))
+
+    def assert_refused(self, rc_out_err, code, state_before=None):
+        rc, out, err = rc_out_err
+        self.assertEqual(rc, 2, err)
+        self.assertIn(f"[TAI-DIAG] ERROR {code}:", err)
+        self.assertEqual(out, "")
+        if state_before is not None:
+            self.assertEqual(self.state.read_bytes(), state_before)
+
+
+class Avanzamento(FlowCase):
+    def test_sotto_livelli_e_fine_piano(self):
+        rc, out, err = self.cli("advance")
+        self.assertEqual((rc, err), (0, ""))
+        self.assertEqual(out, "COMPLETED_TID: 2.3\nNEXT_TID: 2.3.1\nCOMMIT_TAG: [TAI-Zebra-2.3]\n")
+        self.assertEqual(self.data()["tid"], "2.3.1")
+        rc, out, _ = self.cli("advance")
+        self.assertEqual(out, "COMPLETED_TID: 2.3.1\nNEXT_TID: 2.4\nCOMMIT_TAG: [TAI-Zebra-2.3.1]\n")
+        self.assertEqual(self.data()["tid"], "2.4")
+        rc, out, _ = self.cli("advance")
+        self.assertEqual(rc, 0)
+        self.assertEqual(out, "COMPLETED_TID: 2.4\nNEXT_TID: end\nCOMMIT_TAG: [TAI-Zebra-2.4]\n"
+                              "OPTIONS: plan-updater | plan-definer | expert-system\n")
+        self.assertEqual(self.data()["tid"], "end")
+
+    def test_cambia_solo_tid_formato_invariato(self):
+        self.state.write_bytes(ts.serialize(valid(tid="2.3", extra=[1, "è"])).encode("utf-8"))
+        before = self.data()
+        self.assertEqual(self.cli("advance")[0], 0)
+        expected = dict(before, tid="2.3.1")
+        self.assertEqual(self.data(), expected)
+        raw = self.state.read_bytes()
+        self.assertNotIn(b"\r", raw)
+        self.assertEqual(raw.decode("utf-8"), ts.serialize(expected))
+
+    def test_dry_run_non_scrive(self):
+        before = self.state.read_bytes()
+        rc, out, _ = self.cli("advance", "--dry-run")
+        self.assertEqual(rc, 0)
+        self.assertIn("NEXT_TID: 2.3.1", out)
+        self.assertIn("DRY-RUN", out)
+        self.assertEqual(self.state.read_bytes(), before)
+
+    def test_piano_con_E03_stato_intatto(self):
+        self.plan.write_text(PLAN_E03, encoding="utf-8")
+        before = self.state.read_bytes()
+        rc, out, err = self.cli("advance")
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("ERROR E03", err)
+        self.assertIn("[TAI-DIAG] ERROR S06:", err)
+        self.assertIn("ACTION: enter-role plan-updater", err)
+        self.assertEqual(self.state.read_bytes(), before)
+
+    def test_piano_legacy_rifiutato(self):
+        self.plan.write_text(PLAN_LEGACY, encoding="utf-8")
+        before = self.state.read_bytes()
+        rc, out, err = self.cli("advance")
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("WARNING W01", err)
+        self.assertIn("piano legacy", err)
+        self.assertIn("ACTION: enter-role plan-updater", err)
+        self.assertEqual(self.state.read_bytes(), before)
+
+    def test_tid_non_presente_nel_piano(self):
+        self.put_state(tid="9.9")
+        before = self.state.read_bytes()
+        rc, out, err = self.cli("advance")
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("ERROR E08", err)
+        self.assertEqual(self.state.read_bytes(), before)
+
+    def test_solo_con_ruolo_plan_executor(self):
+        self.put_state(role="plan-updater")
+        before = self.state.read_bytes()
+        self.assert_refused(self.cli("advance"), "S04", before)
+
+    def test_tid_end_o_vuoto_rifiutato(self):
+        for t in ("end", ""):
+            self.put_state(tid=t)
+            before = self.state.read_bytes()
+            rc, out, err = self.cli("advance")
+            self.assertEqual((rc, out), (2, ""), t)
+            self.assertIn("S04", err)
+            self.assertIn("plan-updater | plan-definer | expert-system", err)
+            self.assertEqual(self.state.read_bytes(), before)
+
+    def test_solution_id_mancante_indica_il_comando(self):
+        self.put_state(**{"solution-id": ""})
+        before = self.state.read_bytes()
+        rc, _, err = self.cli("advance")
+        self.assertEqual(rc, 2)
+        self.assertIn("[TAI-DIAG] ERROR S05:", err)
+        self.assertIn("tai-state.py set --solution-id TAI", err)
+        self.assertEqual(self.state.read_bytes(), before)
+
+    def test_alias_mancante_governance_intatta(self):
+        gov = "# G\n\n## Active Plan\n- File: `.ai-context/Piano.md`\n"
+        self.gov.write_text(gov, encoding="utf-8")
+        before = self.state.read_bytes()
+        rc, _, err = self.cli("advance")
+        self.assertEqual(rc, 2)
+        self.assertIn("S05", err)
+        self.assertIn("Alias", err)
+        self.assertEqual(self.state.read_bytes(), before)
+        self.assertEqual(self.gov.read_text(encoding="utf-8"), gov)
+
+    def test_alias_fuori_dal_blocco_ignorato(self):
+        self.gov.write_text("## Identity\n- Alias: Altro\n## Active Plan\n- File: `.ai-context/Piano.md`\n",
+                            encoding="utf-8")
+        self.assertIn("S05", self.cli("advance")[2])
+
+    def test_piano_attivo_da_governance_e_assente(self):
+        self.plan.unlink()
+        before = self.state.read_bytes()
+        self.assert_refused(self.cli("advance"), "S06", before)
+
+    def test_piano_attivo_altro_file_da_governance(self):
+        other = self.root / ".ai-context" / "Altro.md"
+        other.write_text('<task tid="2.3">\na\n</task>\n<task tid="7">\nz\n</task>\n', encoding="utf-8")
+        self.gov.write_text("## Active Plan\n- File: `.ai-context/Altro.md`\n- Alias: Zebra\n", encoding="utf-8")
+        self.assertIn("NEXT_TID: 7", self.cli("advance")[1])
+
+    def test_opzione_plan_esplicita(self):
+        other = self.root / "x.md"
+        other.write_text('<task tid="2.3">\na\n</task>\n<task tid="8">\nz\n</task>\n', encoding="utf-8")
+        self.assertIn("NEXT_TID: 8", self.cli("advance", "--plan", other)[1])
+
+    def test_stato_invalido_rifiutato(self):
+        self.state.write_bytes(b"{non json")
+        self.assert_refused(self.cli("advance"), "S01", b"{non json")
+
+
+class Tag(FlowCase):
+    def test_tag_dal_tid_dello_stato(self):
+        self.assertEqual(self.cli("tag"), (0, "[TAI-Zebra-2.3]\n", ""))
+
+    def test_tag_con_tid_esplicito(self):
+        self.assertEqual(self.cli("tag", "--tid", "2.9")[1], "[TAI-Zebra-2.9]\n")
+
+    def test_tag_senza_tid_utilizzabile(self):
+        self.put_state(tid="end")
+        self.assert_refused(self.cli("tag"), "S04")
+        self.assertEqual(self.cli("tag", "--tid", "2.9")[1], "[TAI-Zebra-2.9]\n")
+        self.assert_refused(self.cli("tag", "--tid", "x"), "S04")
+
+    def test_tag_senza_solution_id_o_alias(self):
+        self.put_state(**{"solution-id": ""})
+        self.assertIn("tai-state.py set --solution-id TAI", self.cli("tag")[2])
+
+
+@unittest.skipUnless(shutil.which("git"), "git non disponibile")
+class CheckCommit(FlowCase):
+    def git(self, *args):
+        r = subprocess.run(["git", "-C", str(self.root), "-c", "user.email=t@t", "-c", "user.name=t",
+                            "-c", "commit.gpgsign=false", *args],
+                           capture_output=True, text=True, encoding="utf-8", env=ENV)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def setUp(self):
+        super().setUp()
+        self.git("init", "-q")
+        (self.root / "f.txt").write_text("x\n", encoding="utf-8")
+        self.git("add", "f.txt")
+
+    def commit(self, msg):
+        self.git("commit", "-q", "--allow-empty", "-m", msg)
+
+    def test_tag_corretto_pass(self):
+        self.commit("[TAI-Zebra-2.3] - fatto")
+        rc, out, err = self.cli("check-commit", "--tid", "2.3")
+        self.assertEqual((rc, err), (0, ""))
+        self.assertTrue(out.startswith("CHECK-COMMIT: PASS tag=[TAI-Zebra-2.3]"))
+
+    def test_tag_errato_fail(self):
+        self.commit("[TAI-Zebra-2.2] - fatto")
+        rc, out, err = self.cli("check-commit", "--tid", "2.3")
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("CHECK-COMMIT: FAIL", err)
+        self.assertIn("S08", err)
+
+    def test_sotto_livello_non_e_prefisso_valido(self):
+        self.commit("[TAI-Zebra-2.3.1] - altro")
+        self.assertEqual(self.cli("check-commit", "--tid", "2.3")[0], 2)
+
+    def test_senza_tag_fail(self):
+        self.commit("fix vari")
+        self.assertEqual(self.cli("check-commit", "--tid", "2.3")[0], 2)
+
+    def test_ref_esplicito(self):
+        self.commit("[TAI-Zebra-2.3] - a")
+        self.commit("[TAI-Zebra-2.4] - b")
+        self.assertEqual(self.cli("check-commit", "--tid", "2.3", "--ref", "HEAD~1")[0], 0)
+        self.assertEqual(self.cli("check-commit", "--tid", "2.3")[0], 2)
+
+    def test_ref_inesistente_o_con_trattino(self):
+        self.commit("[TAI-Zebra-2.3] - a")
+        self.assert_refused(self.cli("check-commit", "--tid", "2.3", "--ref", "nonesiste"), "S07")
+        self.assert_refused(self.cli("check-commit", "--tid", "2.3", "--ref=--all"), "S07")
+
+    def test_tid_obbligatorio(self):
+        self.assertEqual(self.cli("check-commit")[0], 1)
+
+    def test_flusso_di_chiusura_completo(self):
+        rc, out, _ = self.cli("advance")
+        self.assertEqual(rc, 0)
+        tag = re.search(r"^COMMIT_TAG: (.+)$", out, re.M).group(1)
+        self.git("add", ".ai-context/tai-state.json")
+        self.commit(f"{tag} - chiusura")
+        self.assertEqual(self.data()["tid"], "2.3.1")
+        self.assertEqual(self.cli("check-commit", "--tid", "2.3")[0], 0)
+
+
+class Ruoli(FlowCase):
+    def test_bug_hunter_killer_salva_il_ruolo_corrente(self):
+        rc, out, err = self.cli("enter-role", "bug-hunter-killer")
+        self.assertEqual((rc, err), (0, ""))
+        self.assertEqual(out, "OK: channel=B role=bug-hunter-killer tid=2.3 role-recover=plan-executor\n")
+        d = self.data()
+        self.assertEqual((d["role"], d["role-recover"], d["tid"]), ("bug-hunter-killer", "plan-executor", "2.3"))
+
+    def test_bug_hunter_killer_due_volte_non_perde_il_recupero(self):
+        self.cli("enter-role", "bug-hunter-killer")
+        self.assertEqual(self.cli("enter-role", "bug-hunter-killer")[0], 0)
+        self.assertEqual(self.data()["role-recover"], "plan-executor")
+
+    def test_prepare_expert_system_recupera_expert_system(self):
+        self.cli("enter-role", "prepare-expert-system")
+        self.assertEqual(self.data()["role-recover"], "expert-system")
+        self.cli("enter-role", "prepare-expert-system", "--recover", "plan-definer")
+        self.assertEqual(self.data()["role-recover"], "plan-definer")
+
+    def test_recover_esplicito(self):
+        self.assertEqual(self.cli("enter-role", "plan-updater", "--recover", "plan-executor")[0], 0)
+        d = self.data()
+        self.assertEqual((d["role"], d["role-recover"]), ("plan-updater", "plan-executor"))
+
+    def test_restore(self):
+        self.cli("enter-role", "bug-hunter-killer")
+        rc, out, _ = self.cli("restore")
+        self.assertEqual(rc, 0)
+        self.assertEqual(out, "OK: channel=B role=plan-executor tid=2.3 role-recover=\n")
+        d = self.data()
+        self.assertEqual((d["role"], d["role-recover"]), ("plan-executor", ""))
+
+    def test_restore_senza_recupero(self):
+        before = self.state.read_bytes()
+        self.assert_refused(self.cli("restore"), "S04", before)
+
+    def test_ruolo_invalido_stato_intatto(self):
+        before = self.state.read_bytes()
+        self.assert_refused(self.cli("enter-role", "boh"), "S01", before)
+        self.assert_refused(self.cli("enter-role", "plan-updater", "--recover", "boh"), "S01", before)
+
+    def test_ruolo_sconosciuto_senza_argomento_exit1(self):
+        self.assertEqual(self.cli("enter-role")[0], 1)
+
+    def test_chiavi_sconosciute_preservate(self):
+        self.state.write_bytes(ts.serialize(valid(tid="2.3", extra=[1])).encode("utf-8"))
+        self.cli("enter-role", "plan-definer")
+        self.assertEqual(self.data()["extra"], [1])
+
+
+class GuardiaPlanExecutor(FlowCase):
+    def test_entrare_con_tid_end(self):
+        self.put_state(role="plan-updater", tid="end")
+        before = self.state.read_bytes()
+        rc, out, err = self.cli("enter-role", "plan-executor")
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("tid end", err)
+        self.assertIn("plan-updater | plan-definer | expert-system", err)
+        self.assertEqual(self.state.read_bytes(), before)
+
+    def test_entrare_con_tid_vuoto(self):
+        self.put_state(role="plan-updater", tid="")
+        before = self.state.read_bytes()
+        self.assert_refused(self.cli("enter-role", "plan-executor"), "S04", before)
+
+    def test_entrare_con_tid_assente_dal_piano(self):
+        self.put_state(role="plan-updater", tid="9.9")
+        before = self.state.read_bytes()
+        rc, _, err = self.cli("enter-role", "plan-executor")
+        self.assertEqual(rc, 2)
+        self.assertIn("non presente nel piano", err)
+        self.assertEqual(self.state.read_bytes(), before)
+
+    def test_entrare_con_tid_valido(self):
+        self.put_state(role="plan-updater", tid="2.4")
+        self.assertEqual(self.cli("enter-role", "plan-executor")[0], 0)
+        self.assertEqual(self.data()["role"], "plan-executor")
+
+    def test_restore_verso_plan_executor_con_tid_end_rifiutato(self):
+        self.put_state(role="bug-hunter-killer", tid="end", **{"role-recover": "plan-executor"})
+        before = self.state.read_bytes()
+        self.assert_refused(self.cli("restore"), "S04", before)
+
+    def test_guardia_non_si_applica_agli_altri_ruoli(self):
+        self.put_state(tid="end")
+        self.assertEqual(self.cli("enter-role", "plan-updater")[0], 0)
+
+    def test_piano_assente_rifiuta_l_ingresso(self):
+        self.plan.unlink()
+        self.put_state(role="plan-updater", tid="2.3")
+        before = self.state.read_bytes()
+        self.assert_refused(self.cli("enter-role", "plan-executor"), "S06", before)
 
 
 if __name__ == "__main__":

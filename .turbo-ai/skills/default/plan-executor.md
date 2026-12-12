@@ -1,7 +1,7 @@
 ---
 title: plan-executor
-version: 1.1.0
-updated: 2026-12-10
+version: 1.2.0
+updated: 2026-12-11
 audience: LLM
 mode: Role plan-executor
 ---
@@ -23,8 +23,11 @@ Do not commit until verification is positive. Commit boundaries and messages fol
 
 Task transitions do not touch `SOLUTION_GOVERNANCE.md`.
 
-On task completion:
-- ask the user to set the next task: `tai-state.py set --tid <next>`;
+On task completion, only after positive verification (§2):
+- deliver a closing ZIP whose script runs `tai-state.py advance` (stop on non-zero exit), then `git add` of the verified scope plus `.ai-context/tai-state.json`, then prints for the user `git commit -m "<COMMIT_TAG> - <short description>"` followed by `tai-state.py check-commit --tid <COMPLETED_TID>`;
+- `COMPLETED_TID`, `NEXT_TID`, `COMMIT_TAG` are the lines printed by `advance`; the tag always uses the completed tid, the state already holds the next one;
+- `advance` exit 2 (plan errors, legacy plan, tid not in plan, missing `solution-id` or alias): state untouched, no `git add`, no commit; follow the printed ACTION;
+- `NEXT_TID: end`: propose a role change among the printed options; the user runs `tai-state.py enter-role <role>`;
 - ask the user to keep plan frontmatter, initiative status, active/historical assessment and startup context coherent;
 - ensure newly defined or updated tasks declare known context dependencies under `##### Extra Startup Files` (core §3.2);
 - preserve permanent rules and historical context.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 2.5
+# Version 2.6
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "2.5"
+VERSION = "2.6"
 
 
 def configure_utf8_stdio() -> None:
@@ -85,18 +85,17 @@ STATE_EXIT_CODE = 3
 
 _ACTIVE_PLAN_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+Active\s+Plan\s*$", re.IGNORECASE)
 _ANY_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+\S")
-_ACTIVE_PLAN_FILE_RE = re.compile(
-    r"""^\s*(?:[-*+]\s+)?File\s*[:=]\s*[`'"]?([^\s`'"]+)[`'"]?""", re.IGNORECASE
-)
-
-
-def _read_governance_active_plan(solution_root: Path) -> str | None:
-    """Valore di `File` nel solo blocco `## Active Plan` (nessun match fuori dal blocco)."""
+def read_active_plan_field(solution_root: Path, field: str) -> str | None:
+    """Valore di `field` (File, Alias, ...) nel solo blocco `## Active Plan`, sola lettura
+    (nessun match fuori dal blocco)."""
     gov_path = solution_root / ".ai-context" / "SOLUTION_GOVERNANCE.md"
     try:
         text = gov_path.read_text(encoding="utf-8-sig")
     except OSError:
         return None
+    field_re = re.compile(
+        rf"""^\s*(?:[-*+]\s+)?{re.escape(field)}\s*[:=]\s*[`'"]?([^\s`'"]+)[`'"]?""", re.IGNORECASE
+    )
     in_block = False
     for line in text.splitlines():
         if _ACTIVE_PLAN_HEADING_RE.match(line):
@@ -105,10 +104,14 @@ def _read_governance_active_plan(solution_root: Path) -> str | None:
         if in_block and _ANY_HEADING_RE.match(line):
             break
         if in_block:
-            m = _ACTIVE_PLAN_FILE_RE.match(line)
+            m = field_re.match(line)
             if m:
                 return m.group(1)
     return None
+
+
+def _read_governance_active_plan(solution_root: Path) -> str | None:
+    return read_active_plan_field(solution_root, "File")
 
 
 def resolve_active_plan(solution_root: Path) -> tuple[str, str]:
@@ -364,6 +367,57 @@ def inspect_tai_state(state_path: Path, artefacts_root: Path) -> tuple[str, str]
         text += "[TAI-DIAG] ACTION: correggere tai-state.json (tai-state.py validate)\n"
         return f"tai-state: schema invalido ({len(problems)} errori S01, vedi TAI-DIAGNOSTICS)", text
     return f"tai-state: {mod.summary(data)}", ""
+
+
+NO_TASK_OPTIONS = "plan-updater | plan-definer | expert-system"
+
+
+def task_gate(state: dict, plan_text: str | None, ent) -> tuple[str, str, str] | None:
+    """Casi in cui NON si estrae: (etichetta TID, motivo, righe [TAI-DIAG]) oppure None.
+
+    - tid = end (qualunque ruolo): il piano non ha altri task.
+    - ruolo plan-executor, piano senza <next_task> con almeno un <task>, tid vuoto o assente
+      dal piano: tid non risolvibile.
+    Un piano legacy (<next_task>) o senza tag non passa di qui: resta all'estrattore."""
+    raw = state.get("tid")
+    tid = raw.strip() if isinstance(raw, str) else ""
+    if tid == "end":
+        reason = "tid = end: il piano non ha altri task da eseguire"
+        return "end", reason, (
+            f"[TAI-DIAG] WARNING N01: {reason}\n"
+            f"[TAI-DIAG] ACTION: proporre il cambio ruolo ({NO_TASK_OPTIONS}), "
+            "da eseguire con tai-state.py enter-role <ruolo>\n"
+        )
+    if state.get("role") != "plan-executor" or plan_text is None:
+        return None
+    model = ent.analyze(plan_text)
+    if any(b.kind == "next_task" for b in model.blocks):
+        return None
+    tids = [b.tid for b in model.blocks if b.kind == "task" and b.tid is not None]
+    if not tids:
+        return None
+    if tid and tid in tids:
+        return None
+    reason = "tid vuoto in tai-state.json" if not tid else f"tid {tid!r} non presente nel piano ({len(tids)} task)"
+    return "(nessuno)", reason, (
+        f"[TAI-DIAG] ERROR N02: tid non risolvibile: {reason}\n"
+        f"[TAI-DIAG] ACTION: proporre il cambio ruolo ({NO_TASK_OPTIONS}) con tai-state.py enter-role <ruolo>, "
+        "oppure correggere il tid con tai-state.py set --tid <tid>\n"
+    )
+
+
+def _startup_task_gate(state_path: Path, plan_path: Path, artefacts_root: Path):
+    try:
+        ts = _load_sibling("tai_state", "tai-state.py", artefacts_root)
+        data, _problems = ts.load_state(Path(state_path))
+        if data is None:
+            return None
+        ent = _load_sibling("extract_next_task", "extract-next-task.py", artefacts_root)
+        plan_text = Path(plan_path).read_text(encoding="utf-8-sig") if Path(plan_path).is_file() else None
+        return task_gate(data, plan_text, ent)
+    except Exception as exc:  # il gate e' un'aggiunta: se fallisce resta il flusso di estrazione
+        log(f"ATTENZIONE: controllo tid non eseguito: {exc}")
+        return None
 
 
 class StateError(Exception):
@@ -666,7 +720,16 @@ def main() -> int:
         log(session_skills.diag_text.rstrip("\n"))
 
     next_task_text = ""
-    if not plan_src.exists():
+    gate = _startup_task_gate(state_src, plan_src, artefacts_root)
+    if gate is not None:
+        gate_label, gate_reason, gate_diag = gate
+        log(f"Nessuna estrazione: TID: {gate_label} ({gate_reason})")
+        header = f"# Next task – generated {datetime.now().isoformat(timespec='seconds')}\n\n"
+        body = f"TID: {gate_label}\n\n# Nessun task estratto: {gate_reason}\n"
+        diag_block = build_diagnostics_block(gate_diag + state_diag_text + session_skills.diag_text)
+        info_next_task_path.write_text(header + body + "\n" + diag_block, encoding="utf-8")
+        next_task_text = body
+    elif not plan_src.exists():
         log(f"ATTENZIONE: Piano non trovato: {plan_src}")
         info_next_task_path.write_text("# Plan not found\n", encoding="utf-8")
     elif not extract_next_task_script or not extract_next_task_script.exists():

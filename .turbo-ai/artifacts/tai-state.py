@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.0
+# Version 2.0
 """
 Read, validate and update .ai-context/tai-state.json (schema v1).
 
@@ -13,10 +13,32 @@ Usage:
     tai-state.py validate [--state PATH]
     tai-state.py set      [--state PATH] [--channel X] [--role X] [--tid X]
                           [--role-recover X] [--solution-id X]
+    tai-state.py advance  [--state PATH] [--root PATH] [--plan PATH] [--dry-run]
+    tai-state.py enter-role ROLE [--recover X] [--state PATH] [--root PATH] [--plan PATH]
+    tai-state.py restore  [--state PATH] [--root PATH] [--plan PATH]
+    tai-state.py tag      [--tid X] [--state PATH] [--root PATH]
+    tai-state.py check-commit --tid X [--ref REF] [--state PATH] [--root PATH]
 
-Exit codes: 0 ok; 1 wrong usage; 2 state absent, unreadable or invalid
-(`[TAI-DIAG] ERROR S01: ...` on stderr). `set` writes only if the resulting
-state is valid, atomically (temp file + replace), UTF-8 without BOM, LF.
+`advance` (role plan-executor, plan without ERROR and without <next_task>):
+tid <- next tid of the active plan, or `end`; prints COMPLETED_TID, NEXT_TID,
+COMMIT_TAG (`[<solution-id>-<alias>-<completed tid>]`) and, with `end`, OPTIONS.
+Active plan and alias are read (read-only) from SOLUTION_GOVERNANCE.md,
+`## Active Plan`; solution-id comes from the state. On any refusal the state
+is left untouched (exit 2).
+`enter-role`: bug-hunter-killer saves the current role in `role-recover`
+(unless --recover is given); prepare-expert-system defaults --recover to
+expert-system. `restore`: role <- role-recover, role-recover emptied.
+Entering plan-executor (also via restore) with tid end, empty or absent from
+the plan is refused (exit 2, options printed). `check-commit` PASS only if the
+commit subject starts with the expected tag.
+
+Exit codes: 0 ok; 1 wrong usage; 2 refused or invalid (`[TAI-DIAG] ERROR Sxx: ...`
+on stderr, always followed by an ACTION line when a role change is the way out):
+S01 state absent/unreadable/invalid, S04 command not allowed in the current state,
+S05 solution-id or alias missing, S06 active plan missing/unusable,
+S07 git failure, S08 commit subject without the expected tag.
+`set` writes only if the resulting state is valid, atomically (temp file +
+replace), UTF-8 without BOM, LF.
 """
 
 from __future__ import annotations
@@ -26,6 +48,7 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -49,6 +72,8 @@ _ent = _load_extractor()
 TID_RE = _ent.TID_RE
 tid_key = _ent.tid_key
 
+EXTRACTOR = _HERE / "extract-next-task.py"
+
 KEYS = ("channel", "role", "tid", "role-recover", "solution-id")
 ROLES = (
     "plan-executor",
@@ -59,7 +84,13 @@ ROLES = (
     "bug-hunter-killer",
 )
 END_TID = "end"
+EXECUTOR_ROLE = "plan-executor"
+NO_TASK_ROLES = ("plan-updater", "plan-definer", "expert-system")
+NO_TASK_OPTIONS = " | ".join(NO_TASK_ROLES)
 _SOLUTION_ID_RE = re.compile(r"^[A-Za-z0-9]*$")
+_ALIAS_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+_DIAG_CODE_RE = re.compile(r"^\[TAI-DIAG\] (ERROR|WARNING) (\w+)", re.MULTILINE)
+LEGACY_CODES = ("W01", "W02", "W03")
 
 
 def discover_working_root(start: Path) -> Path:
@@ -166,6 +197,194 @@ def summary(data: dict) -> str:
     return f"channel={data.get('channel')} role={data.get('role')} tid={data.get('tid')}"
 
 
+class Refused(Exception):
+    """Command refused: state untouched. Carries the [TAI-DIAG] lines for stderr."""
+
+    def __init__(self, code: str, message: str, action: Optional[str] = None, extra: Optional[List[str]] = None):
+        super().__init__(message)
+        self.lines: List[str] = list(extra or [])
+        self.lines.append(f"[TAI-DIAG] ERROR {code}: {message}")
+        if action:
+            self.lines.append(f"[TAI-DIAG] ACTION: {action}")
+
+
+def _load_startup():
+    """startup-llm-session.py, loaded lazily: single source for active plan resolution (T2.4)."""
+    mod = sys.modules.get("startup_llm_session")
+    if mod is None or not hasattr(mod, "read_active_plan_field"):
+        spec = importlib.util.spec_from_file_location("startup_llm_session", _HERE / "startup-llm-session.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["startup_llm_session"] = mod
+        spec.loader.exec_module(mod)
+    return mod
+
+
+def _utf8_env() -> Dict[str, str]:
+    return dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+
+
+def resolve_paths(root_arg: Optional[str], state_arg: Optional[str]) -> Tuple[Path, Path]:
+    try:
+        root = Path(root_arg).resolve() if root_arg else discover_working_root(_HERE)
+    except RuntimeError as e:
+        raise Refused("S06", str(e))
+    state = Path(state_arg) if state_arg else root / ".ai-context" / "tai-state.json"
+    return root, state
+
+
+def load_valid_state(path: Path) -> dict:
+    data, problems = load_state(path)
+    if data is None or problems:
+        raise Refused("S01", "; ".join(problems))
+    return data
+
+
+def active_plan(root: Path, plan_arg: Optional[str]) -> Path:
+    if plan_arg:
+        plan = Path(plan_arg)
+    else:
+        rel, _source = _load_startup().resolve_active_plan(root)
+        plan = root / rel
+    if not plan.is_file():
+        raise Refused("S06", f"piano attivo non trovato: {plan}", "enter-role plan-definer oppure correggere Active Plan in governance")
+    return plan
+
+
+def tag_sources(data: dict, root: Path) -> Tuple[str, str]:
+    solution_id = data.get("solution-id", "")
+    if not solution_id:
+        raise Refused("S05", "solution-id assente nello stato", "tai-state.py set --solution-id TAI")
+    alias = _load_startup().read_active_plan_field(root, "Alias")
+    if not alias or not _ALIAS_RE.match(alias):
+        raise Refused("S05", "alias del piano assente (o non valido) in SOLUTION_GOVERNANCE.md, sezione Active Plan",
+                      "aggiungere la riga `- Alias: <nome>` sotto `## Active Plan` (a mano: la governance non si modifica con questo tool)")
+    return solution_id, alias
+
+
+def commit_tag(solution_id: str, alias: str, tid: str) -> str:
+    return f"[{solution_id}-{alias}-{tid}]"
+
+
+def run_extractor(plan: Path, *args: str) -> Tuple[int, str, str]:
+    r = subprocess.run([sys.executable, str(EXTRACTOR), str(plan), *args],
+                       capture_output=True, text=True, encoding="utf-8", env=_utf8_env())
+    return r.returncode, r.stdout, r.stderr
+
+
+def plan_tids(plan: Path) -> List[str]:
+    rc, out, _err = run_extractor(plan, "--list")
+    if rc not in (0, 2):
+        raise Refused("S06", f"estrazione dei tid dal piano fallita (exit {rc}): {plan}")
+    return [ln.strip() for ln in out.splitlines() if ln.strip()]
+
+
+def next_tid_after(plan: Path, tid: str) -> str:
+    """Next tid in document order, or END_TID. Refuses on plan ERROR, legacy <next_task>, unknown tid."""
+    rc, out, err = run_extractor(plan, "--next-after", tid)
+    if rc not in (0, 2):
+        raise Refused("S06", f"extract-next-task.py --next-after fallito (exit {rc}): {err.strip()}")
+    diags = _DIAG_CODE_RE.findall(err)
+    forwarded = [ln for ln in err.splitlines() if ln.startswith("[TAI-DIAG]")]
+    if any(sev == "ERROR" for sev, _ in diags):
+        raise Refused("S06", "piano con errori: avanzamento rifiutato, stato intatto",
+                      "enter-role plan-updater e correggere il piano", forwarded)
+    if any(code in LEGACY_CODES for _, code in diags):
+        raise Refused("S06", "piano legacy (<next_task>): avanzamento rifiutato, stato intatto",
+                      "enter-role plan-updater per convertire il piano ai tag <task>", forwarded)
+    lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+    if not lines:
+        raise Refused("S06", "extract-next-task.py --next-after senza output")
+    return END_TID if lines[0] == "(none)" else lines[0]
+
+
+def advance(state_path: Path, root: Path, plan_arg: Optional[str], dry_run: bool) -> List[str]:
+    data = load_valid_state(state_path)
+    if data["role"] != EXECUTOR_ROLE:
+        raise Refused("S04", f"advance richiede role {EXECUTOR_ROLE} (stato: {data['role']})")
+    tid = data["tid"]
+    if not tid or tid == END_TID:
+        raise Refused("S04", f"advance richiede un tid da completare (stato: {tid or 'vuoto'})",
+                      f"cambiare ruolo: tai-state.py enter-role <{NO_TASK_OPTIONS}>")
+    solution_id, alias = tag_sources(data, root)
+    plan = active_plan(root, plan_arg)
+    nxt = next_tid_after(plan, tid)
+    out = [f"COMPLETED_TID: {tid}", f"NEXT_TID: {nxt}", f"COMMIT_TAG: {commit_tag(solution_id, alias, tid)}"]
+    if nxt == END_TID:
+        out.append(f"OPTIONS: {NO_TASK_OPTIONS}")
+    if dry_run:
+        out.append("DRY-RUN: stato non modificato")
+    else:
+        write_state(state_path, apply_set(data, {"tid": nxt}))
+    return out
+
+
+def guard_executor(data: dict, root: Path, plan_arg: Optional[str]) -> None:
+    """Entering plan-executor needs a tid that exists in the active plan."""
+    tid = data.get("tid", "")
+    options = f"cambiare ruolo: tai-state.py enter-role <{NO_TASK_OPTIONS}>"
+    if not tid:
+        raise Refused("S04", "plan-executor senza tid (vuoto): stato intatto", options)
+    if tid == END_TID:
+        raise Refused("S04", "plan-executor con tid end: il piano non ha altri task, stato intatto", options)
+    if tid not in plan_tids(active_plan(root, plan_arg)):
+        raise Refused("S04", f"tid {tid!r} non presente nel piano: stato intatto", options)
+
+
+def enter_role(state_path: Path, root: Path, plan_arg: Optional[str], role: str, recover: Optional[str]) -> dict:
+    data = load_valid_state(state_path)
+    changes: Dict[str, str] = {"role": role}
+    if recover is not None:
+        changes["role-recover"] = recover
+    elif role == "bug-hunter-killer" and data["role"] != role:
+        changes["role-recover"] = data["role"]
+    elif role == "prepare-expert-system":
+        changes["role-recover"] = "expert-system"
+    new = apply_set(data, changes)
+    problems = validate(new)
+    if problems:
+        raise Refused("S01", "; ".join(problems))
+    if role == EXECUTOR_ROLE:
+        guard_executor(new, root, plan_arg)
+    write_state(state_path, new)
+    return new
+
+
+def restore(state_path: Path, root: Path, plan_arg: Optional[str]) -> dict:
+    data = load_valid_state(state_path)
+    target = data["role-recover"]
+    if not target:
+        raise Refused("S04", "role-recover vuoto: niente da recuperare, stato intatto")
+    new = apply_set(data, {"role": target, "role-recover": ""})
+    if target == EXECUTOR_ROLE:
+        guard_executor(new, root, plan_arg)
+    write_state(state_path, new)
+    return new
+
+
+def resolve_tag_tid(data: dict, tid_arg: Optional[str]) -> str:
+    tid = tid_arg if tid_arg is not None else data.get("tid", "")
+    if not tid or tid == END_TID or not TID_RE.match(tid):
+        raise Refused("S04", f"tid non utilizzabile per il tag: {tid or 'vuoto'!r} (usare --tid X)")
+    return tid
+
+
+def check_commit(state_path: Path, root: Path, tid: str, ref: str) -> str:
+    data = load_valid_state(state_path)
+    tid = resolve_tag_tid(data, tid)
+    solution_id, alias = tag_sources(data, root)
+    expected = commit_tag(solution_id, alias, tid)
+    if ref.startswith("-"):
+        raise Refused("S07", f"ref non valido: {ref!r}")
+    r = subprocess.run(["git", "-C", str(root), "log", "-1", "--format=%s", ref],
+                       capture_output=True, text=True, encoding="utf-8", env=_utf8_env())
+    if r.returncode != 0:
+        raise Refused("S07", f"git log fallito per {ref!r}: {r.stderr.strip()}")
+    subject = r.stdout.strip()
+    if not subject.startswith(expected):
+        raise Refused("S08", f"CHECK-COMMIT: FAIL: oggetto {subject!r} non inizia con {expected}")
+    return f"CHECK-COMMIT: PASS tag={expected} ref={ref}"
+
+
 class _Parser(argparse.ArgumentParser):
     def error(self, message):  # exit 1 (2 means validation failed)
         self.print_usage(sys.stderr)
@@ -186,6 +405,29 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--tid")
     s.add_argument("--role-recover", dest="role_recover")
     s.add_argument("--solution-id", dest="solution_id")
+
+    def common(sp, plan=False):
+        sp.add_argument("--state", help="path to tai-state.json (default: <root>/.ai-context/tai-state.json)")
+        sp.add_argument("--root", help="TurboAiWorkingRoot (default: discovered from this script)")
+        if plan:
+            sp.add_argument("--plan", help="plan file (default: Active Plan of SOLUTION_GOVERNANCE.md)")
+
+    s = sub.add_parser("advance", help="move tid to the next task of the plan (or end)")
+    common(s, plan=True)
+    s.add_argument("--dry-run", action="store_true", help="print the result, do not write the state")
+    s = sub.add_parser("enter-role", help="switch role, saving role-recover where needed")
+    s.add_argument("role")
+    s.add_argument("--recover", help="role to restore later (written to role-recover)")
+    common(s, plan=True)
+    s = sub.add_parser("restore", help="role <- role-recover, role-recover emptied")
+    common(s, plan=True)
+    s = sub.add_parser("tag", help="print the commit tag [<solution-id>-<alias>-<tid>]")
+    s.add_argument("--tid", help="tid of the task (default: tid in the state)")
+    common(s)
+    s = sub.add_parser("check-commit", help="PASS if the commit subject starts with the expected tag")
+    s.add_argument("--tid", required=True)
+    s.add_argument("--ref", default="HEAD")
+    common(s)
     return p
 
 
@@ -195,8 +437,42 @@ def _fail(problems: List[str]) -> int:
     return 2
 
 
+def _run_refusable(fn) -> int:
+    try:
+        lines = fn()
+    except Refused as e:
+        for line in e.lines:
+            print(line, file=sys.stderr)
+        return 2
+    for line in lines:
+        print(line)
+    return 0
+
+
+def _flow_main(args) -> int:
+    def go() -> List[str]:
+        root, state = resolve_paths(args.root, args.state)
+        if args.cmd == "advance":
+            return advance(state, root, args.plan, args.dry_run)
+        if args.cmd == "enter-role":
+            new = enter_role(state, root, args.plan, args.role, args.recover)
+            return [f"OK: {summary(new)} role-recover={new.get('role-recover')}"]
+        if args.cmd == "restore":
+            new = restore(state, root, args.plan)
+            return [f"OK: {summary(new)} role-recover={new.get('role-recover')}"]
+        if args.cmd == "tag":
+            data = load_valid_state(state)
+            solution_id, alias = tag_sources(data, root)
+            return [commit_tag(solution_id, alias, resolve_tag_tid(data, args.tid))]
+        return [check_commit(state, root, args.tid, args.ref)]
+
+    return _run_refusable(go)
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    if args.cmd in ("advance", "enter-role", "restore", "tag", "check-commit"):
+        return _flow_main(args)
     path = Path(args.state) if args.state else default_state_path()
 
     if args.cmd == "show":

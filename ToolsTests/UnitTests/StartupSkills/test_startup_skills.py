@@ -2,7 +2,8 @@
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
 # Version 1.0
-"""Test T2.4: include, skill di sessione per canale/ruolo, manifest, parser invariati."""
+"""Test T2.4: include, skill di sessione per canale/ruolo, manifest, parser invariati.
+Test T2.9: lettura alias dal blocco Active Plan, gate sul tid (end / non risolvibile)."""
 
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ def _load(name: str, file_name: str):
 
 
 S = _load("startup_llm_session", "startup-llm-session.py")
+E = _load("extract_next_task", "extract-next-task.py")
 
 TASK_BODY = """TID: 2.4
 
@@ -174,6 +176,16 @@ class ActivePlanTests(TmpCase):
     def test_missing_governance(self):
         self.assertEqual(S.resolve_active_plan(self.tmp), (S.DEFAULT_PLAN_REL, "default"))
 
+    def test_alias_read_from_block(self):
+        root = self.gov("## Active Plan\n- File: `.ai-context/P.md`\n- Alias: `ZebraVerde`\n")
+        self.assertEqual(S.read_active_plan_field(root, "Alias"), "ZebraVerde")
+        self.assertEqual(S.read_active_plan_field(root, "File"), ".ai-context/P.md")
+
+    def test_alias_missing_or_outside_block(self):
+        root = self.gov("## Identity\n- Alias: X\n## Active Plan\n- File: a/b.md\n## Altro\n- Alias: Y\n")
+        self.assertIsNone(S.read_active_plan_field(root, "Alias"))
+        self.assertIsNone(S.read_active_plan_field(self.tmp / "nope", "Alias"))
+
 
 class SessionSkillsTests(TmpCase):
     def state(self, **kw):
@@ -281,6 +293,77 @@ class ParserTests(unittest.TestCase):
         self.assertIsNone(S._extract_override_changelog_path(TASK_BODY))
         self.assertEqual(S._extract_override_changelog_path(TASK_BODY + "\nOverrideChangeLogPath: Documentation/\n"),
                          "Documentation/")
+
+
+PLAN_TASKS = '<task tid="2.3">\na\n</task>\n<task tid="2.4">\nb\n</task>\n'
+PLAN_LEGACY = '<next_task>\n<task tid="2.3">\na\n</task>\n</next_task>\n'
+
+
+def st(**kw):
+    d = {"channel": "B", "role": "plan-executor", "tid": "2.3", "role-recover": "", "solution-id": "TAI"}
+    d.update(kw)
+    return d
+
+
+class TaskGateTests(unittest.TestCase):
+    def test_resolvable_tid_goes_to_extraction(self):
+        self.assertIsNone(S.task_gate(st(), PLAN_TASKS, E))
+
+    def test_end_blocks_extraction_for_any_role(self):
+        for role in ("plan-executor", "plan-updater", "plan-definer"):
+            label, reason, diag = S.task_gate(st(tid="end", role=role), PLAN_TASKS, E)
+            self.assertEqual(label, "end", role)
+            self.assertIn("WARNING N01", diag)
+            self.assertIn("plan-updater | plan-definer | expert-system", diag)
+            self.assertIn("enter-role", diag)
+
+    def test_end_does_not_need_the_plan(self):
+        self.assertEqual(S.task_gate(st(tid="end"), None, E)[0], "end")
+
+    def test_executor_tid_not_in_plan(self):
+        label, reason, diag = S.task_gate(st(tid="9.9"), PLAN_TASKS, E)
+        self.assertEqual(label, "(nessuno)")
+        self.assertIn("'9.9'", reason)
+        self.assertIn("ERROR N02", diag)
+        self.assertIn("plan-updater | plan-definer | expert-system", diag)
+        self.assertNotIn("E08", diag)
+
+    def test_executor_empty_or_missing_tid(self):
+        for state in (st(tid=""), {k: v for k, v in st().items() if k != "tid"}):
+            label, reason, diag = S.task_gate(state, PLAN_TASKS, E)
+            self.assertEqual((label, reason), ("(nessuno)", "tid vuoto in tai-state.json"))
+            self.assertIn("ERROR N02", diag)
+
+    def test_other_roles_unresolvable_tid_not_gated(self):
+        self.assertIsNone(S.task_gate(st(tid="9.9", role="plan-updater"), PLAN_TASKS, E))
+
+    def test_legacy_plan_not_gated(self):
+        self.assertIsNone(S.task_gate(st(tid="9.9"), PLAN_LEGACY, E))
+        self.assertIsNone(S.task_gate(st(tid=""), PLAN_LEGACY, E))
+
+    def test_plan_missing_or_without_tags_left_to_extractor(self):
+        self.assertIsNone(S.task_gate(st(tid="9.9"), None, E))
+        self.assertIsNone(S.task_gate(st(tid="9.9"), "# solo prosa\n", E))
+
+    def test_diagnostics_block_for_gate(self):
+        _, _, diag = S.task_gate(st(tid="end"), PLAN_TASKS, E)
+        block = S.build_diagnostics_block(diag)
+        self.assertIn("## TAI-DIAGNOSTICS", block)
+        self.assertIn("[WARNING N01]", block)
+        self.assertIn("- ACTION: proporre il cambio ruolo", block)
+        self.assertEqual(S.extract_extra_startup_files("TID: end\n\n# Nessun task estratto\n\n" + block), [])
+
+    def test_gate_wrapper_reads_state_and_plan_from_disk(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            state = tmp / "tai-state.json"
+            plan = tmp / "Piano.md"
+            plan.write_text(PLAN_TASKS, encoding="utf-8")
+            state.write_text(json.dumps(st(tid="end")), encoding="utf-8")
+            self.assertEqual(S._startup_task_gate(state, plan, ARTIFACTS)[0], "end")
+            state.write_text(json.dumps(st(tid="2.4")), encoding="utf-8")
+            self.assertIsNone(S._startup_task_gate(state, plan, ARTIFACTS))
+            self.assertIsNone(S._startup_task_gate(tmp / "assente.json", plan, ARTIFACTS))
 
 
 if __name__ == "__main__":
