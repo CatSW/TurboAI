@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.0
+# Version 1.1
 """
 Validate and apply a plan change, then print the tai-state command to run next.
 
@@ -16,7 +16,7 @@ complete new plan. --init: the plan does not exist yet (plan-definer).
 
 Order: build candidate -> extract-next-task diagnostics (0 errors) -> completed-task
 guard -> backup + atomic write -> remove candidate/edits file and the handoff ->
-print the `tai-state.py set` command. Any failure before the write leaves everything
+print the `.\tais set` command. Any failure before the write leaves everything
 untouched. Output goes to stdout and to Downloads/ToLlm.txt (override: env
 TURBOAI_TOLLM_PATH).
 
@@ -215,7 +215,7 @@ def run(args) -> int:
     if not src_path.is_file():
         raise ApplyError(f"file non trovato: {src_rel}", 1)
 
-    log(f"plan-apply v1.0 | piano: {plan_rel} | modalità: {mode}{' (init)' if args.init else ''}")
+    log(f"plan-apply v1.1 | piano: {plan_rel} | modalità: {mode}{' (init)' if args.init else ''}")
 
     if args.init:
         if plan_path.exists():
@@ -301,7 +301,7 @@ def run(args) -> int:
     if tid is not None:
         if tid == END_TID:
             role = FINAL_ROLE
-        command = f"python artifacts/tai-state.py set --role {role} --role-recover= --tid {tid}"
+        command = f".\\tais set --role {role} --role-recover= --tid {tid}"
 
     if args.dry_run:
         log("dry-run: nessuna modifica scritta")
