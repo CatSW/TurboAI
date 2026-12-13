@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.1
+# Version 1.2
 """
 Validate and apply a plan change, then print the tai-state command to run next.
 
@@ -19,6 +19,12 @@ guard -> backup + atomic write -> remove candidate/edits file and the handoff ->
 print the `.\tais set` command. Any failure before the write leaves everything
 untouched. Output goes to stdout and to Downloads/ToLlm.txt (override: env
 TURBOAI_TOLLM_PATH).
+
+State command: a suspended task (`tid-recover`, set when bug-hunter-killer was entered)
+is never carried over: the printed command clears it, because the plan change ends the
+suspension. With role-recover bug-hunter-killer the diagnosis resumes instead: the command
+keeps bug-hunter-killer, sets role-recover plan-executor and moves both `tid` and
+`tid-recover` to the next task (`end`: tid-recover stays empty).
 
 Exit codes: 0 ok; 1 usage or environment error; 2 validation failed (nothing written).
 """
@@ -44,6 +50,7 @@ DEFAULT_PLAN_REL = ".ai-context/Piano-Multi-Task.md"
 DEFAULT_ROLE = "plan-executor"
 FINAL_ROLE = "prepare-expert-system"
 END_TID = "end"
+SUSPENDER_ROLE = "bug-hunter-killer"
 
 TO_LLM_PATH = Path(os.environ.get("TURBOAI_TOLLM_PATH") or (Path.home() / "Downloads" / "ToLlm.txt"))
 
@@ -192,6 +199,24 @@ def under_temp(root: Path, path: Path) -> bool:
         return False
 
 
+def state_command(ts, role: str, tid: str, tid_recover: str) -> str:
+    """The `tais set` command that leaves plan-updater.
+
+    A suspended task (`tid-recover`) is never carried over to the new state. Returning to
+    bug-hunter-killer keeps the suspension, moved to the new tid (empty for `end`).
+    """
+    if ts.base_role_of(role) == SUSPENDER_ROLE:
+        suspended = "" if tid == END_TID else tid
+        return (f".\\tais set --role {SUSPENDER_ROLE} --role-recover {DEFAULT_ROLE}"
+                f" --tid {tid} --tid-recover={suspended}")
+    if tid == END_TID:
+        role = FINAL_ROLE
+    command = f".\\tais set --role {role} --role-recover= --tid {tid}"
+    if tid_recover:
+        command += " --tid-recover="
+    return command
+
+
 def run(args) -> int:
     ent = _load_sibling("extract_next_task", "extract-next-task.py")
     ts = _load_sibling("tai_state", "tai-state.py")
@@ -215,7 +240,7 @@ def run(args) -> int:
     if not src_path.is_file():
         raise ApplyError(f"file non trovato: {src_rel}", 1)
 
-    log(f"plan-apply v1.1 | piano: {plan_rel} | modalità: {mode}{' (init)' if args.init else ''}")
+    log(f"plan-apply v1.2 | piano: {plan_rel} | modalità: {mode}{' (init)' if args.init else ''}")
 
     if args.init:
         if plan_path.exists():
@@ -262,6 +287,9 @@ def run(args) -> int:
             raise ApplyError("tai-state.json non valido: " + "; ".join(state_problems), 1)
         state = state if state is not None else {}
     current = str(state.get("tid", "")) if not args.init else ""
+    tid_recover = str(state.get(ts.TID_RECOVER_KEY) or "") if not args.init else ""
+    if tid_recover:
+        log(f"tid-recover: {tid_recover} (task sospeso da {SUSPENDER_ROLE})")
 
     handoff_path, handoff_tid = read_handoff(root)
     handoff_valid = False
@@ -299,9 +327,7 @@ def run(args) -> int:
             raise ApplyError(f"--tid non valido: {args.tid!r}", 1)
         tid = args.tid
     if tid is not None:
-        if tid == END_TID:
-            role = FINAL_ROLE
-        command = f".\\tais set --role {role} --role-recover= --tid {tid}"
+        command = state_command(ts, role, tid, tid_recover)
 
     if args.dry_run:
         log("dry-run: nessuna modifica scritta")
