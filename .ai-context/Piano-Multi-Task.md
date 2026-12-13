@@ -1204,7 +1204,7 @@ Rollback: ripristino di `.turbo-ai/docs/TurboAI.md`, `Documentation/Changelog.md
 
 ---
 
-## M5 — App Windows `.NET 11` + `C# 15` + `WebView2` per Automazione Semi-Agentica [BOZZA DA RIFINIRE A FINE M4]
+## M5 — App Windows `.NET 11` + `C# 15` + `WebView2` per Automazione Semi-Agentica [DETTAGLIATA]
 
 **Obiettivi e specifiche raccolte:**
 - **Stack tecnologico:** applicazione desktop Windows nativa sviluppata in **.NET 11** e **C# 15** con `Microsoft.Web.WebView2` e best practice aggiornate.
@@ -1254,6 +1254,380 @@ Intestazione: M5 — App Windows `.NET 11` + `C# 15` + `WebView2` per Automazion
 
 ##### Extra Startup Files
 - .ai-context/spec/tdm-1.4-numerazione-m0.md
+</task>
+
+### Scaffold TAIGUI (.NET 11, C# 15) e launcher di sviluppo
+<task tid="5.1">
+Scaffold TAIGUI (.NET 11, C# 15) e launcher di sviluppo
+Objective: esistono tre progetti (Core senza UI, shell WPF con WebView2, test) che compilano e passano il test, e `.turbo-ai/taigui.cmd` avvia la shell passandole la root.
+Risk: R1. Dependencies: 5.0 chiuso. Doc impact: note
+Conv. M5: `.cs` e `.csproj` CRLF con riga di copyright `© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.`; `.json`, `.md`, `.py` LF; `.cmd` CRLF con `chcp 65001`, `PYTHONUTF8=1` e header copyright/licenza MIT/Version come gli altri `.cmd`; stack C# 15 su .NET 11 (C# 15 è il linguaggio predefinito di `net11.0`: non impostare `LangVersion`); nuovo codice solo sotto `Tools/TAIGUI/` (cartella della solution `TAIGUI`, in assoluto `C:\Repo\CatSW\TurboAI\Tools\TAIGUI`; nome fissato dal proprietario); Core `net11.0`, shell `net11.0-windows`, test `net11.0`; niente Native AOT (WPF non lo supporta); test xunit.v3; ContextBundler resta `net10.0` e non si tocca.
+Actions:
+1. Ambiente (riporta in ToLlm): `dotnet --list-sdks` deve contenere una 11.x, altrimenti fermati e chiedi all'utente di installarla (non scaricare nulla). Se esiste un `global.json` che fissa un SDK 10, segnalalo e non modificarlo senza chiedere. Se `Tools/TAIGUI` esiste già, fermati e chiedi.
+2. `.gitignore` in root: con `rg -n "artifacts" .gitignore` verifica se `Tools/TAIGUI/artifacts/` è ignorato; se no, aggiungi quella riga (se `.gitignore` non esiste in root, chiedi).
+3. Crea `Tools/TAIGUI/Directory.Build.props` con lo schema di quello di ContextBundler (file in Extra): `ArtifactsRoot=$(MSBuildThisFileDirectory)artifacts\`, `BaseOutputPath=$(ArtifactsRoot)bin\$(MSBuildProjectName)\`, `BaseIntermediateOutputPath=$(ArtifactsRoot)obj\$(MSBuildProjectName)\`, `PublishDir=$(ArtifactsRoot)publish\`, `AppendTargetFrameworkToOutputPath=false`, `AppendRuntimeIdentifierToOutputPath=false`.
+4. Crea `Tools/TAIGUI/TAIGUI.Core/TAIGUI.Core.csproj` (`net11.0`, ImplicitUsings, Nullable enable, Copyright) e `AppInfo.cs` con `public const string Name = "TAIGUI";`.
+5. Crea `Tools/TAIGUI/TAIGUI/TAIGUI.csproj`: `OutputType WinExe`, `net11.0-windows`, `UseWPF true`, ImplicitUsings, Nullable enable, ProjectReference a Core, PackageReference `Microsoft.Web.WebView2` all'ultima versione stabile (no preview; riporta la versione). Niente `PublishAot`, niente `Microsoft.Web.WebView2.DevToolsProtocolExtension` (deprecato). `App.xaml`, `App.xaml.cs`, `MainWindow.xaml(.cs)`: WebView2 a sinistra, colonna destra vuota di 320 px con testo "TAIGUI"; user data folder di WebView2 in `%LOCALAPPDATA%\TAIGUI\WebView2` (mai dentro il repo); naviga a `about:blank`. Argomento `--root <path>` obbligatorio, mostrato nel titolo; se assente, messaggio ed exit 2. Argomento `--selftest-start`: attende `CoreWebView2InitializationCompleted` e termina con exit 0 entro 20 s (exit 1 altrimenti).
+6. Crea `Tools/TAIGUI/TAIGUI.Tests/TAIGUI.Tests.csproj` modellato su ContextBundler.Tests (file in Extra) con `net11.0`, ProjectReference a Core e un test che verifica `AppInfo.Name`. Se il restore fallisce per le versioni dei pacchetti di test, usa le ultime stabili e riportale.
+7. Nella cartella `Tools/TAIGUI` esegui `dotnet new sln -n TAIGUI` e aggiungi i tre progetti (formato predefinito dell'SDK, `.sln` o `.slnx`: riporta il nome effettivo).
+8. Crea `.turbo-ai/taigui.cmd` (v1.0): calcola la root come cartella padre di `%~dp0`; se esiste `Tools\TAIGUI\artifacts\publish\TAIGUI.exe` lo avvia con `--root "<root>"`, altrimenti esegue `dotnet run --project Tools\TAIGUI\TAIGUI\TAIGUI.csproj -c Release -- --root "<root>"`.
+9. Doc-note `.ai-context/doc-notes/5.1.md`: layout, comando di publish per l'utente `dotnet publish Tools\TAIGUI\TAIGUI\TAIGUI.csproj -c Release -r win-x64 --self-contained false`, WebView2 user data fuori dal repo, ContextBundler invariato.
+Acceptance criteria:
+- `dotnet build` dei tre `.csproj` in Release: 0 errori, 0 warning nuovi.
+- L'eseguibile di test `Tools/TAIGUI/artifacts/bin/TAIGUI.Tests/Release/TAIGUI.Tests.exe` passa (non dipendere da `dotnet test`; riporta se funziona).
+- `TAIGUI.exe --root <root> --selftest-start` termina con exit 0.
+- `git status --short` non mostra modifiche sotto `Tools/ContextBundler`; i file nuovi sono solo quelli elencati più `.gitignore` se serviva.
+- PROPAGATE TO 5.2: nome effettivo della solution, versione di `Microsoft.Web.WebView2`, SDK .NET 11 in uso.
+Out of scope: logica di shell, profili, Native AOT, modifiche a ContextBundler.
+Rollback: elimina `Tools/TAIGUI`, `.turbo-ai/taigui.cmd` e la riga aggiunta a `.gitignore`.
+##### Extra Startup Files
+- Tools/ContextBundler/Directory.Build.props
+- Tools/ContextBundler/ContextBundler.Tests/ContextBundler.Tests.csproj
+- .turbo-ai/process-from-llm.cmd
+</task>
+
+### Core: opzioni, cartella Downloads e classificatore degli artefatti
+<task tid="5.2">
+Core: opzioni, cartella Downloads e classificatore degli artefatti
+Objective: Core espone `ShellOptions` e `ArtifactClassifier`, coerenti con ciò che il watcher Python già fa, coperti da test.
+Risk: R1. Dependencies: 5.1. Doc impact: none
+Conv. M5: `.cs` CRLF con riga di copyright `© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.`; `.json`, `.md`, `.py` LF; codice sotto `Tools/TAIGUI/`; Core `net11.0`; test xunit.v3 eseguiti da `Tools/TAIGUI/artifacts/bin/TAIGUI.Tests/Release/TAIGUI.Tests.exe`; build per `.csproj`.
+Actions:
+1. Leggi i file in Extra e riporta in ESITO: (a) come il watcher risolve la cartella Downloads; (b) i pattern esatti dei nomi che lancia; (c) la regola di stabilità del file; (d) la normalizzazione dei nomi "adornati" (es. `FromLlm-x (1).zip`).
+2. `Tools/TAIGUI/TAIGUI.Core/ShellOptions.cs`: parsing di `--root <path>` (obbligatorio; esistono `<root>/.turbo-ai` e `<root>/.ai-context`), `--downloads <path>` (solo test e selftest; default = risoluzione (a) replicata in C#), `--selftest <nome>`. Derivati: `TurboAiDir`, `AuxSkillsDir`, `HistoryDir`, `StatePath` (`<root>/.ai-context/tai-state.json`), `PendingDir` (`%LOCALAPPDATA%\TAIGUI\pending`), `UserDataDir` (`%LOCALAPPDATA%\TAIGUI\WebView2`), `MaxArtifactBytes` (25 MB). Nessun path di repo o utente hardcoded.
+3. `Tools/TAIGUI/TAIGUI.Core/ArtifactClassifier.cs`: `Classify(fileName)` restituisce `ContextRequest`, `FromLlmZip`, `FromLlmScript`, `FromCScript` o `Unknown`, con pattern (b) e normalizzazione (d), case-insensitive.
+4. Test in `Tools/TAIGUI/TAIGUI.Tests/`: opzioni valide e non valide, nomi adornati, falsi positivi (`context-request.txt`, `notes-FromLlm.zip`).
+Acceptance criteria:
+- I pattern in C# coincidono con quelli del watcher; l'eventuale differenza è motivata in ESITO.
+- Build e test PASS.
+- PROPAGATE TO 5.5: (a), (b), (d) come riportati in ESITO. PROPAGATE TO 5.6: regola di stabilità (c).
+Out of scope: watcher di file, WebView2, UI.
+Rollback: elimina i file creati.
+##### Extra Startup Files
+- .turbo-ai/artifacts/from-llm-watcher.py
+- .turbo-ai/from-llm-watcher.json
+- .turbo-ai/artifacts/process-from-llm.py
+</task>
+
+### Profili provider JSON con ricarica a caldo
+<task tid="5.3">
+Profili provider JSON con ricarica a caldo
+Objective: Core carica, valida e ricarica a caldo i profili `providers/*.json`, senza ricompilare né ripubblicare.
+Risk: R1. Dependencies: 5.1. Doc impact: note
+Conv. M5: `.cs` CRLF con riga di copyright `© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.`; `.json`, `.md` LF; codice sotto `Tools/TAIGUI/`; Core `net11.0`; test xunit.v3.
+Actions:
+1. Schema v1 (tutte le chiavi tranne `schemaVersion`, `providerName`, `chatUrl` hanno default):
+   - `schemaVersion` (1), `providerName`, `chatUrl` (https), `allowedHosts` (default: host di `chatUrl`).
+   - `downloadDetection`: `selectors` (CSS), `attributePatterns` (regex).
+   - `uploadMechanism`: `fileInputSelector` (CSS), `openUploadSelector` (CSS o null).
+   - `promptControls`: `inputSelector`, `sendSelector`, `streamingIndicatorSelector`, `completedIndicatorSelector` (null ammesso).
+   - `autoSendText` (default `Allegato.`), `timeouts`: `stepMs` 8000, `streamEndDebounceMs` 1200, `artifactGraceMs` 4000.
+2. `ProviderProfileLoader` in Core: legge `*.json` da due cartelle, quella accanto all'eseguibile (`providers/`, copiata in output con `CopyToOutputDirectory`) e `%LOCALAPPDATA%\TAIGUI\providers`; a parità di nome file vince la seconda. Un profilo non valido produce un errore di validazione con file e chiave, non un'eccezione, e non blocca gli altri. `FileSystemWatcher` con debounce 500 ms ricarica e notifica `ProfilesChanged`. Le regex vengono compilate in validazione.
+3. Aggiungi in `Tools/TAIGUI/TAIGUI/providers/` solo `_template.json`: profilo di esempio con selettori segnaposto, `providerName` "TEMPLATE" e `chatUrl` `https://example.invalid/`, ignorato dal selettore di profilo (nome che inizia con `_`).
+4. Test: profilo valido, chiavi mancanti con default, regex invalida, override utente, ricarica dopo modifica del file.
+5. Doc-note `.ai-context/doc-notes/5.3.md`: schema, cartelle, regola di override.
+Acceptance criteria:
+- Build e test PASS.
+- Un profilo rotto non impedisce il caricamento degli altri.
+- PROPAGATE TO 5.4, 5.5, 5.7, 5.9: schema v1 come sopra, `allowedHosts`, `timeouts`, `autoSendText`.
+Out of scope: uso dei profili nel browser, selettori reali dei provider (5.9).
+Rollback: elimina i file creati.
+##### Extra Startup Files
+- Documentation/bozze-idee/ZebraVerde/architettura_shell_net_10_webview2_evoluzione_tecnica_turboai.md
+</task>
+
+### Spike upload via CDP (go/no-go)
+<task tid="5.4">
+Spike upload via CDP (go/no-go)
+Objective: stabilire con una prova eseguibile se `DOM.setFileInputFiles`, chiamato con `CoreWebView2.CallDevToolsProtocolMethodAsync`, popola un `<input type="file">` con un file locale; produrre la classe `Uploader` se funziona.
+Risk: R2. Dependencies: 5.2. Doc impact: none
+Conv. M5: `.cs` CRLF con riga di copyright `© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.`; `.json`, `.md`, `.html` LF; codice sotto `Tools/TAIGUI/`; shell `net11.0-windows`; niente `Microsoft.Web.WebView2.DevToolsProtocolExtension` (deprecato); gli argomenti da riga di comando sono quelli di `ShellOptions` (5.2: `--root`, `--downloads`, `--selftest <nome>`).
+Actions:
+1. Crea `Tools/TAIGUI/TAIGUI/selftest/upload-test.html` (copiato in output): `<input type="file" id="f">` con listener `change` che scrive in `document.title` il numero di file e il nome del primo.
+2. Crea `Uploader` nella shell, con `UploadAsync(string cssSelector, string absolutePath)`: sequenza CDP da provare in quest'ordine, fermandosi alla prima che funziona: `DOM.getDocument` e `DOM.querySelector` per ottenere `nodeId`, poi `DOM.setFileInputFiles` con `files` e `nodeId`; se serve, `DOM.enable` prima; in alternativa `objectId` ottenuto da `Runtime.evaluate` (`returnByValue` false). Il path è assoluto e verificato esistente prima della chiamata.
+3. Modalità `--selftest upload`: carica `upload-test.html`, genera un file temporaneo, chiama `Uploader`, poi con `ExecuteScriptAsync` controlla `files.length == 1`, il nome del file e il titolo aggiornato dal `change`. Exit 0 se tutto coincide, 1 altrimenti, con il dettaglio su stdout.
+4. Esito NO-GO ammesso: se nessuna variante popola l'input, documenta le evidenze in ESITO, non implementare alternative e consegna un handoff al plan-updater con le opzioni (A: iniezione di un `File` via `DataTransfer` con contenuto base64 a blocchi tramite `ExecuteScriptAsync`, con limite di dimensione; B: altra via da valutare con l'utente).
+Acceptance criteria:
+- `--selftest upload` exit 0 con evidenza in ToLlm (variante CDP funzionante) oppure NO-GO documentato come sopra.
+- Build PASS.
+- PROPAGATE TO 5.9, 5.10, 5.11, 5.12: variante CDP funzionante (`nodeId` o `objectId`), se serve `DOM.enable`, limiti osservati di dimensione.
+Out of scope: provider reali, profili, UI, invio del prompt.
+Rollback: elimina `Uploader`, `selftest/upload-test.html` e la modalità di selftest.
+##### Extra Startup Files
+- Documentation/bozze-idee/ZebraVerde/architettura_shell_net_10_webview2_evoluzione_tecnica_turboai.md
+</task>
+
+### Intercettazione dei download e gate di approvazione
+<task tid="5.5">
+Intercettazione dei download e gate di approvazione
+Objective: la shell cattura i download della chat, li classifica e li instrada secondo `ApprovalPolicy`, senza mai estrarre né eseguire: i file approvati finiscono nella cartella Downloads, dove il watcher Python esistente li elabora.
+Risk: R2. Dependencies: 5.2, 5.3. Doc impact: note
+Conv. M5: `.cs` CRLF con riga di copyright `© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.`; codice sotto `Tools/TAIGUI/`; Core `net11.0`, shell `net11.0-windows`; test xunit.v3. `ArtifactClassifier` e `ShellOptions` (5.2) e il profilo con `allowedHosts` (5.3) esistono già.
+Actions:
+1. Core: `ApprovalMode { OneClick (default), Autopilot }`, `ApprovalDecision { AutoApprove, AskUser, Reject, PassThrough }`, `ApprovalPolicy.Decide(kind, mode, hostAllowed, sizeBytes)`: `Unknown` dà PassThrough; host non consentito o dimensione oltre `MaxArtifactBytes` dà Reject; `ContextRequest` dà AutoApprove in ogni modalità; `FromLlmZip`, `FromLlmScript`, `FromCScript` danno AskUser in OneClick e AutoApprove in Autopilot (la selezione di Autopilot arriva in 5.13, la policy e i test la prevedono già).
+2. Shell: `DownloadInterceptor` su `CoreWebView2.DownloadStarting`. Host consentito se l'host di `CoreWebView2.Source` è in `allowedHosts` del profilo attivo. AutoApprove: `e.ResultFilePath` nella cartella Downloads con il nome originale e `e.Handled = true`. AskUser: scarica in `PendingDir` (`Handled = true`); a download completato (`StateChanged`) emette `PendingArtifact(path, kind, size, entries)` dove `entries` sono i soli nomi delle voci ZIP letti con `ZipFile.OpenRead` (mai estrarre). `Approve()` sposta il file in Downloads (se il nome esiste, suffisso `-N` prima dell'estensione), `Reject()` lo elimina. PassThrough non tocca `e` (comportamento predefinito del browser); Reject imposta `e.Cancel = true`.
+3. Test Core su policy e nome unico. Modalità `--selftest download`: `HttpListener` su `127.0.0.1` porta libera che serve come attachment `FromLlm-selftest.zip` (ZIP minimo in memoria) e `context-request-selftest.md`; pagina locale con i due link cliccati via `ExecuteScriptAsync`; profilo di test che consente `127.0.0.1`; sempre con `--downloads <cartella temporanea>`. Attesi: la context-request arriva nella cartella temporanea senza interazione; lo ZIP passa da `PendingDir` e dopo `Approve()` programmatico arriva nella cartella temporanea. Exit 0 o 1.
+4. Doc-note `.ai-context/doc-notes/5.5.md`: regole del gate, tetto 25 MB, host consentiti, anteprima delle voci.
+Acceptance criteria:
+- Build e test PASS; `--selftest download` exit 0.
+- Durante i test non compare alcun file nella vera cartella Downloads (verifica prima e dopo).
+- PROPAGATE TO 5.8, 5.10, 5.12, 5.13: firma di `ApprovalPolicy.Decide`, eventi `PendingArtifact`, metodi `Approve` e `Reject`.
+Out of scope: ToLlm, upload, pannello UI, Autopilot.
+Rollback: elimina i file creati.
+##### Extra Startup Files
+- .turbo-ai/from-llm-watcher.json
+- .turbo-ai/artifacts/from-llm-watcher.py
+</task>
+
+### Watcher di context-out e ToLlm, sonda del watcher
+<task tid="5.6">
+Watcher di context-out e ToLlm, sonda del watcher
+Objective: Core notifica quando un `context-out` è pronto e quando ToLlm viene aggiornato (con esito parsato), e sa dire se `from-llm-watcher.py` è in esecuzione.
+Risk: R2. Dependencies: 5.2. Doc impact: none
+Conv. M5: `.cs` CRLF con riga di copyright `© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.`; codice sotto `Tools/TAIGUI/`; Core `net11.0`; la sonda concreta sta nella shell (Windows); test xunit.v3 con implementazioni finte.
+Actions:
+1. Leggi i file in Extra e riporta in ESITO: schema di alternanza del nome ToLlm in Downloads dopo `tick-tack.cmd`; cosa configura `tail-watch.json`.
+2. Dalla root esegui `rg -n "RISULTATO" .turbo-ai/skills .turbo-ai/artifacts .turbo-ai/docs ToolsTests` e riporta in ESITO se esiste una riga `RISULTATO:` standard nei ToLlm e con quali valori. Se non esiste, `ToLlmResult` resta `Unknown` e 5.13 richiede esplicitamente `Ok` (quindi l'Autopilot non si attiva): annotalo come PROPAGATE.
+3. `ContextOutWatcher`: `FileSystemWatcher` su `<root>/.turbo-ai` con filtro `context-out-*.md`; dopo la stabilità del file (regola (c) di 5.2) emette `ContextOutReady(path, requestName)` con `requestName = context-request-<X>.md` se il file è `context-out-<X>.md`.
+4. `ToLlmWatcher`: osserva Downloads per i nomi ToLlm del punto 1; dopo la stabilità emette `ToLlmUpdated(path, text, ToLlmResult)` con `ToLlmResult { Ok, Failed, Unknown }` dal punto 2.
+5. `IWatcherProbe.IsWatcherRunningAsync()` in Core; implementazione nella shell via WMI (`Win32_Process`, `python.exe`, riga di comando contenente `from-llm-watcher.py`, pacchetto `System.Management`; riporta la versione). Se `System.Management` non è utilizzabile, ripiega su `powershell -NoProfile -Command` con la stessa interrogazione di `aaa-startup-llm-session.cmd`.
+6. Test: eventi su file creato, file ancora in scrittura, nomi non corrispondenti, parsing di esiti, sonda finta.
+Acceptance criteria:
+- Build e test PASS.
+- ESITO riporta schema ToLlm e presenza o assenza di `RISULTATO:`.
+- PROPAGATE TO 5.10, 5.12, 5.13: eventi `ContextOutReady`, `ToLlmUpdated`, valori di `ToLlmResult` e firma della sonda.
+Out of scope: upload in chat, UI.
+Rollback: elimina i file creati.
+##### Extra Startup Files
+- .turbo-ai/tick-tack.cmd
+- .turbo-ai/tail-watch.json
+- .turbo-ai/process-from-llm.cmd
+- .turbo-ai/artifacts/move-to-history.py
+</task>
+
+### Controlli del prompt, rilevamento dello streaming e macchina a stati
+<task tid="5.7">
+Controlli del prompt, rilevamento dello streaming e macchina a stati
+Objective: la shell scrive e invia un prompt tramite i selettori del profilo, rileva fine dello streaming e, se il turno non produce artefatti del protocollo, entra in `AwaitingUserDecision`.
+Risk: R2. Dependencies: 5.3. Doc impact: none
+Conv. M5: `.cs` CRLF con riga di copyright `© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.`; codice sotto `Tools/TAIGUI/`; Core `net11.0`, shell `net11.0-windows`; test xunit.v3. I selettori vengono sempre incorporati negli script con serializzazione JSON, mai concatenati come testo.
+Actions:
+1. Core `TurnStateMachine` con orologio iniettabile. Stati: `Idle`, `Streaming`, `AwaitingUserDecision`, `AutomationDegraded`. Eventi: `StreamingStarted`, `StreamingEnded`, `ArtifactDetected`, `UserSubmitted`, `Degraded`, `Recovered`. Regola: `StreamingEnded` avvia un'attesa `artifactGraceMs` (profilo, default 4000); se in quel tempo arriva `ArtifactDetected` (download classificato come artefatto del protocollo o corrispondenza di `downloadDetection`) torna `Idle`, altrimenti `AwaitingUserDecision`, che termina solo con `UserSubmitted`. `StreamingEnded` si considera dopo `streamEndDebounceMs` (default 1200) senza indicatore di streaming.
+2. Shell `DomBridge`: inietta con `AddScriptToExecuteOnDocumentCreatedAsync` uno script generato dal profilo con un `MutationObserver` (throttle 250 ms) che invia con `window.chrome.webview.postMessage` `{type:"state", streaming:true|false}` in base a `streamingIndicatorSelector`, e ascolta in fase di capture il click su `sendSelector` e `Enter` nell'input per inviare `{type:"user-submit"}`. Il bridge accetta solo messaggi la cui origine è in `allowedHosts`.
+3. Shell `PromptDriver.SendAsync(text)`: per `textarea` o `input` usa il setter nativo del valore e invia l'evento `input`; per `contenteditable` mette il focus e usa `document.execCommand('insertText', false, text)`; attende che `sendSelector` sia abilitato (non `disabled`, non `aria-disabled="true"`) e lo clicca. Ogni passo ha il timeout `stepMs` e, se scade, solleva `Degraded`.
+4. Test Core sulla macchina a stati con orologio finto: turno con artefatto, turno senza artefatto, ritorno a `Idle` dopo `UserSubmitted`, doppio `StreamingEnded`, grace che scade durante nuovo streaming.
+Acceptance criteria:
+- Build e test PASS.
+- `PromptDriver` e `DomBridge` compilano; la verifica sul DOM reale avviene in 5.9.
+- PROPAGATE TO 5.8, 5.9, 5.10: stati, eventi e firma di `PromptDriver.SendAsync`.
+Out of scope: UI, calibrazione di selettori reali.
+Rollback: elimina i file creati.
+##### Extra Startup Files
+- Documentation/bozze-idee/ZebraVerde/architettura_shell_net_10_webview2_evoluzione_tecnica_turboai.md
+</task>
+
+### Pannello laterale, stato e allerta AwaitingUserDecision
+<task tid="5.8">
+Pannello laterale, stato e allerta AwaitingUserDecision
+Objective: la shell mostra un pannello con selettore di profilo, stato di TurboAI, interruttore di modalità, approvazione degli artefatti in attesa e log, e segnala `AwaitingUserDecision` con suono e cornice ad alto contrasto.
+Risk: R1. Dependencies: 5.5, 5.6, 5.7. Doc impact: none
+Conv. M5: `.cs` e `.xaml` CRLF con riga di copyright `© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.`; codice sotto `Tools/TAIGUI/`; shell `net11.0-windows`, WPF; il layout è WebView2 a sinistra e pannello di 320 px a destra (nessun controllo sovrapposto al WebView2). La shell non scrive mai `tai-state.json`: lo legge soltanto.
+Actions:
+1. Pannello (binding su un view-model testabile): `ComboBox` dei profili da `ProviderProfileLoader` (5.3; ricarica su `ProfilesChanged`, errori di validazione elencati nel log); navigazione a `chatUrl` alla selezione.
+2. Riga di stato di TurboAI letta da `<root>/.ai-context/tai-state.json` con `FileSystemWatcher` (campi `channel`, `role`, `tid`): sola lettura, tollerante a file assente o in riscrittura. Indicatore del watcher (`IWatcherProbe`, 5.6) ogni 15 s.
+3. Interruttore di modalità `1-Click` (default) / `Full Autopilot`: in questo task l'opzione Autopilot è visibile ma disabilitata con tooltip "disponibile dal task 5.13". Lo stato non è persistito: a ogni avvio si parte da `1-Click`.
+4. Sezione "In attesa di approvazione" legata a `PendingArtifact` (5.5): nome, tipo, dimensione, elenco delle voci dello ZIP, pulsanti "Approva ed Esegui" e "Rifiuta" (chiamano `Approve()` e `Reject()`).
+5. Log scorrevole (ultimi 500 eventi) con orario e fonte.
+6. Allerta: all'ingresso in `AwaitingUserDecision` (5.7) suona `System.Media.SystemSounds.Exclamation` una volta, la cornice della finestra (bordo di 6 px) diventa ambra `#FFB000` con banda testuale "In attesa di risposta utente" (non solo colore), la finestra lampeggia nella barra delle applicazioni se non è in primo piano (`FlashWindowEx`). Alla `UserSubmitted` la cornice torna normale.
+Acceptance criteria:
+- Build PASS; test del view-model PASS (selezione profilo, parsing dello stato con file assente o troncato, approvazione e rifiuto, transizione di allerta).
+- `TAIGUI.exe --root <root> --selftest-start` exit 0.
+- Verifica manuale dell'utente: si apre con profilo `_template` escluso dal selettore, lo stato mostra `tid` e ruolo correnti.
+- PROPAGATE TO 5.9, 5.10, 5.11, 5.12, 5.13: nomi dei controlli del pannello e punto di registrazione dei comandi.
+Out of scope: automazioni DOM, Autopilot, selettori reali.
+Rollback: ripristina i file XAML e del view-model alla versione di 5.7.
+##### Extra Startup Files
+- Documentation/bozze-idee/ZebraVerde/architettura_shell_net_10_webview2_evoluzione_tecnica_turboai.md
+</task>
+
+### Calibrazione del primo profilo reale con sonda DOM
+<task tid="5.9">
+Calibrazione del primo profilo reale con sonda DOM
+Objective: esiste un profilo funzionante per un provider scelto dall'utente, ottenuto con una sonda che estrae dal DOM reale gli elementi candidati.
+Risk: R2. Dependencies: 5.4, 5.7, 5.8. Doc impact: note
+Conv. M5: `.cs` CRLF con riga di copyright `© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.`; `.json`, `.md` LF; codice sotto `Tools/TAIGUI/`; shell `net11.0-windows`. Compito svolto con l'utente: i selettori si ricavano dal DOM reale, non si inventano.
+Actions:
+1. Chiedi all'utente quale provider calibrare per primo e se ha verificato che i termini d'uso consentano l'automazione dell'interfaccia; senza questa conferma fermati.
+2. Aggiungi nel pannello il comando "Sonda DOM": esegue uno script che raccoglie gli elementi candidati (input file anche nascosti; `textarea` e `contenteditable`; pulsanti con `aria-label`, `data-testid`, `type`; ancore con `download` o `href` che inizia con `blob:`; pulsanti di stop o interruzione dello streaming) e produce un JSON con tag, attributi utili, selettore CSS stabile proposto (preferisci `data-testid`, `aria-label`, id; evita classi generate) e testo troncato a 80 caratteri. Salva il JSON in `%LOCALAPPDATA%\TAIGUI\probe\<profilo>-<yyyyMMdd-HHmmss>.json` e copia il percorso negli appunti. Aggiungi anche il comando "DevTools" (`OpenDevToolsWindow`).
+3. L'utente, loggato nel provider dentro la shell, lancia la sonda in tre momenti (chat vuota, risposta in streaming, risposta con file scaricabile) e consegna i JSON tramite context-request.
+4. Scrivi il profilo in `%LOCALAPPDATA%\TAIGUI\providers\<nome>.json` (cartella utente, 5.3) e, se l'utente lo vuole, una copia in `Tools/TAIGUI/TAIGUI/providers/`. Prova a mano con l'utente: caricare un file con `Uploader` (5.4), inviare un prompt con `PromptDriver` (5.7), rilevamento dello streaming, rilevamento del link di download.
+5. Doc-note `.ai-context/doc-notes/5.9.md`: come si calibra un profilo, dove stanno i file, cosa fare quando un provider cambia la UI.
+Acceptance criteria:
+- Upload, invio, streaming e download funzionano sul profilo con evidenza (output della sonda, esito osservato dall'utente).
+- I selettori non contengono classi generate né testi localizzati fragili, oppure il limite è annotato in ESITO.
+- PROPAGATE TO 5.10, 5.11, 5.12: nome del profilo e provider calibrato, selettori che si sono rivelati instabili.
+Out of scope: più di un provider, canali automatici end-to-end.
+Rollback: elimina il profilo creato e il comando di sonda.
+Delivery: nessuna verifica automatica del DOM reale; lo script di verifica compila e lancia i test, l'esito dell'interazione viene riportato dall'utente.
+##### Extra Startup Files
+- Documentation/bozze-idee/ZebraVerde/architettura_shell_net_10_webview2_evoluzione_tecnica_turboai.md
+</task>
+
+### Canale read-only automatico con degrado controllato
+<task tid="5.10">
+Canale read-only automatico con degrado controllato
+Objective: un `context-request` emesso dal chat viene scaricato, elaborato dal watcher esistente e il `context-out` risultante è caricato in chat e inviato, senza intervento; se un passo DOM fallisce la shell degrada senza bloccarsi.
+Risk: R2. Dependencies: 5.4, 5.5, 5.6, 5.7, 5.8, 5.9. Doc impact: note
+Conv. M5: `.cs` CRLF con riga di copyright `© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.`; codice sotto `Tools/TAIGUI/`; Core `net11.0`, shell `net11.0-windows`; test xunit.v3. Il `context-out` vive in `<root>/.turbo-ai` e viene archiviato all'arrivo del file successivo: va caricato subito. Il formato dei bundle ha righe `<<<FILE path="..." bytes=... sha256=...>>>`.
+Actions:
+1. Core `ContextOutGuard.Check(path, root)`: legge solo le righe `<<<FILE path=` e restituisce `Ok` o `NeedsConfirmation(motivo)` se un path è assoluto, contiene `..`, oppure il nome o l'estensione rientra in `.env`, `.env.*`, `*.pfx`, `*.p12`, `*.key`, `*.pem`, `id_rsa*`, `*.kdbx`, `*secret*`. Test.
+2. `AutomationStep`: esegue un passo DOM con timeout `stepMs`; al fallimento porta la macchina (5.7) in `AutomationDegraded`, mostra un banner non bloccante con il testo esatto "Automazione DOM non riuscita — Fallback manuale attivo" e disattiva i passi DOM fino a "Riprova automazione" o ricarica del profilo. Download e watcher continuano a funzionare e l'utente può scaricare e trascinare a mano.
+3. `ReadOnlyChannel`: a context-request approvata (5.5) attende `ContextOutReady` con `requestName` corrispondente (5.6); timeout 120 s con messaggio "context-out non prodotto: controlla il watcher". Se la sonda indica watcher spento, avviso immediato. Ricevuto il `context-out`: `ContextOutGuard` (se `NeedsConfirmation`, chiede un click all'utente nel pannello), poi `Uploader.UploadAsync` con la variante CDP stabilita in 5.4, poi `PromptDriver.SendAsync(profilo.autoSendText)`.
+4. Modalità `--selftest readonly` con pagina finta, context-out finto depositato in una cartella temporanea e profilo di test: percorso felice e percorso degradato (selettore assente: banner, nessuna eccezione).
+5. Doc-note `.ai-context/doc-notes/5.10.md`: flusso, guardia sui path, comportamento di degrado, differenza rispetto al flusso manuale.
+Acceptance criteria:
+- Build e test PASS; `--selftest readonly` exit 0 nei due scenari.
+- Verifica manuale dell'utente con il profilo di 5.9: context-request, context-out in chat, invio.
+- PROPAGATE TO 5.12, 5.13: API di `AutomationStep` e di `ReadOnlyChannel`, stato `AutomationDegraded`.
+Out of scope: canale write, ToLlm, Autopilot.
+Rollback: elimina i file creati.
+##### Extra Startup Files
+- Documentation/bozze-idee/ZebraVerde/architettura_shell_net_10_webview2_evoluzione_tecnica_turboai.md
+</task>
+
+### Iniezione delle aux-skills dal pannello
+<task tid="5.11">
+Iniezione delle aux-skills dal pannello
+Objective: il pannello elenca le micro-skill di `.turbo-ai/aux-skills` e ne carica una scelta nella chat con un click, al posto della copia manuale in Downloads di `aux-skills.cmd`.
+Risk: R1. Dependencies: 5.4, 5.8, 5.9. Doc impact: note
+Conv. M5: `.cs` e `.xaml` CRLF con riga di copyright `© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.`; codice sotto `Tools/TAIGUI/`; shell `net11.0-windows`; test xunit.v3. `.turbo-ai/aux-skills.cmd` resta invariato (serve anche senza shell).
+Actions:
+1. Core `AuxSkillCatalog.List(auxSkillsDir)`: stessa regola di `aux-skills.cmd`, solo i `*.md` diretti della cartella (nessuna sottocartella, quindi esclusa `documenters/`), ordinati per nome; elenco vuoto o cartella mancante gestiti senza eccezioni. Test.
+2. Pannello: menu "Aux-skills" con l'elenco; la scelta carica il file con `Uploader.UploadAsync` direttamente dal percorso sorgente (nessuna copia in Downloads). Non invia il turno: l'utente aggiunge il suo testo e invia. Se il passo DOM fallisce, degrada come in 5.10 e mostra nel log il percorso del file da trascinare a mano.
+3. Doc-note `.ai-context/doc-notes/5.11.md`.
+Acceptance criteria:
+- Build e test PASS.
+- Verifica manuale dell'utente: la micro-skill compare come allegato nella chat del profilo di 5.9.
+Out of scope: aux-skills in sottocartelle, ruoli `documenter`, modifica di `aux-skills.cmd`.
+Rollback: elimina i file creati e il menu.
+##### Extra Startup Files
+- .turbo-ai/aux-skills.cmd
+</task>
+
+### Canale write con approvazione 1-Click e ritorno di ToLlm
+<task tid="5.12">
+Canale write con approvazione 1-Click e ritorno di ToLlm
+Objective: dopo "Approva ed Esegui" lo ZIP entra in Downloads, il watcher Python lo applica, e il ToLlm risultante viene caricato in chat e inviato.
+Risk: R3. Dependencies: 5.10. Doc impact: note
+Conv. M5: `.cs` CRLF con riga di copyright `© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.`; codice sotto `Tools/TAIGUI/`; Core `net11.0`, shell `net11.0-windows`; test xunit.v3. La shell NON estrae ZIP, NON esegue script e NON invoca ContextBundler: il contratto FromLlm (ZIP `FromLlm-*.zip` senza cartella contenitore, un solo script in `.turbo-ai/temp`, validazione e archiviazione in `.turbo-ai/history`) resta di `process-from-llm.py` e `process-zip-and-scripts-from-llm.py`.
+Actions:
+1. `WriteChannel`: su `Approve()` di un `PendingArtifact` (5.5) memorizza l'istante di approvazione e attende un `ToLlmUpdated` (5.6) più recente di quell'istante, con timeout configurabile (default 15 minuti). Allo scadere: banner "ToLlm non aggiornato: controlla il watcher" e nessun invio.
+2. A `ToLlmUpdated`: mostra l'esito nel log; poi `Uploader.UploadAsync` del file ToLlm indicato dal watcher (5.6, non un nome fisso) e `PromptDriver.SendAsync(profilo.autoSendText)` tramite `AutomationStep` (5.10). Se l'esito è `Failed` lo invia comunque (il modello deve vederlo) ed evidenzia l'errore nel pannello.
+3. Una sola approvazione in volo alla volta: un secondo `PendingArtifact` resta in coda finché il ciclo precedente non termina o scade.
+4. Test Core con orologio e watcher finti: ciclo completo, timeout, doppio artefatto, esito `Failed`. Modalità `--selftest write`: pagina finta, ZIP finto in `PendingDir`, `ToLlm` finto depositato in cartella temporanea (mai la vera Downloads).
+5. Doc-note `.ai-context/doc-notes/5.12.md`: flusso a 1 click, cosa vede l'utente prima di approvare (voci dello ZIP), cosa fa il watcher dopo.
+Acceptance criteria:
+- Build e test PASS; `--selftest write` exit 0.
+- Verifica manuale dell'utente con un ZIP innocuo (uno script che scrive solo ToLlm): approvazione, esecuzione da parte del watcher, ToLlm in chat.
+- PROPAGATE TO 5.13: API di `WriteChannel` e punto in cui si decide l'approvazione.
+Out of scope: Autopilot, commit.
+Rollback: elimina i file creati.
+##### Extra Startup Files
+- .turbo-ai/artifacts/process-zip-and-scripts-from-llm.py
+- Documentation/bozze-idee/ZebraVerde/architettura_shell_net_10_webview2_evoluzione_tecnica_turboai.md
+</task>
+
+### Full Autopilot con guardie e commit a fine task
+<task tid="5.13">
+Full Autopilot con guardie e commit a fine task
+Objective: in modalità Full Autopilot la shell approva e invia in automatico i cicli write di un task, si ferma al primo errore o a fine task, e a fine task esegue il commit atomico con il messaggio stampato dallo ZIP di chiusura, verificandolo.
+Risk: R3. Dependencies: 5.12, 5.6. Doc impact: note
+Conv. M5: `.cs` CRLF con riga di copyright `© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.`; codice sotto `Tools/TAIGUI/`; Core `net11.0`, shell `net11.0-windows`; test xunit.v3. Un task si chiude con uno ZIP il cui script esegue `advance` (che sposta `tid` in `.ai-context/tai-state.json`), `git add`, e stampa `git commit -m "<TAG> - <descrizione>"` e `.\tais check-commit --tid <X>`; ogni task parte in una sessione pulita, quindi l'Autopilot si ferma a fine task. Non esegue mai `git push`, `git add` né `git reset`.
+Actions:
+1. Sondaggio del formato reale: chiedi con context-request un campione, ad esempio `rg -l "git commit -m" .turbo-ai/history` dalla root, e leggi uno o due ToLlm di chiusura per fissare il parsing della riga `git commit -m "..."`.
+2. Attivazione: l'interruttore Autopilot (5.8) si abilita solo se `IWatcherProbe` dice watcher attivo, `ToLlmResult` è parsabile (se in 5.6 risultava `Unknown` per assenza di `RISULTATO:`, l'Autopilot resta disabilitato e va rinviato a un task di allineamento), e `git status --short` è vuoto o contiene solo file non tracciati. Stato non persistito, parte sempre da `1-Click`.
+3. `ApprovalPolicy` (5.5) in Autopilot: AutoApprove per ZIP e script solo se l'host è consentito, la dimensione entro il tetto, le voci dello ZIP non hanno path assoluti né `..`, e c'è al più uno script in `.turbo-ai/temp/FromLlm-*.py|ps1`; altrimenti ricade su AskUser.
+4. Ciclo: dopo ogni ToLlm con `Ok` invia in automatico (5.12). Si ferma, disattiva l'Autopilot e lancia un'allerta (suono, cornice come in 5.8) se: `ToLlmResult` non è `Ok`; passano 10 cicli automatici consecutivi senza chiusura; il watcher si ferma; un passo DOM degrada.
+5. Rilevamento di fine task: `tid` in `tai-state.json` cambia rispetto all'istante di approvazione. Il tid completato `X` è il valore precedente. Commit: estrai dal ToLlm la riga `git commit -m "<messaggio>"`; verifica con `.\tais tag --tid X` (cmd `.turbo-ai/tais.cmd`) che il messaggio inizi con il tag atteso; verifica che l'indice contenga qualcosa (`git diff --cached --quiet` con exit 1); poi `git commit` con `ProcessStartInfo.ArgumentList` (nessuna interpolazione di shell) nella root; poi `tais check-commit --tid X` che deve dare exit 0. Qualunque verifica fallita: nessun commit, allerta e messaggio con la causa. Fine task: l'Autopilot si disattiva.
+6. Errore: nessun ripristino automatico. Il pannello mostra l'ultimo commit sicuro (`git log -1 --oneline`) e un pulsante che copia negli appunti `git reset --hard <hash>` senza eseguirlo.
+7. Test Core con orologio, watcher e git finti: ciclo felice, errore a metà, limite dei 10 cicli, rilevamento di fine task, messaggio con tag sbagliato, indice vuoto, ZIP con path non ammessi (ricade su AskUser). Modalità `--selftest autopilot` su repository git temporaneo creato dal test.
+8. Doc-note `.ai-context/doc-notes/5.13.md`: guardie, cosa non fa (push, add, reset), rischio residuo (script generati da un modello eseguiti senza lettura umana), consiglio d'uso solo su task a rischio basso.
+Acceptance criteria:
+- Build e test PASS; `--selftest autopilot` exit 0 su repository temporaneo.
+- Nessun test tocca il repository vero né la vera Downloads.
+- Verifica manuale dell'utente su un task R1 innocuo: ciclo automatico, commit con tag corretto, `check-commit` PASS.
+Out of scope: aprire la chat del task successivo, `git push`, `git reset` automatico.
+Rollback: disabilita l'interruttore (nessuno stato persistito); elimina i file creati.
+Delivery: la verifica manuale a fine task è dell'utente; lo script di verifica esegue build e test.
+##### Extra Startup Files
+- Documentation/bozze-idee/ZebraVerde/architettura_shell_net_10_webview2_evoluzione_tecnica_turboai.md
+</task>
+
+### Plug-in documenter shell-desktop
+<task tid="5.14">
+Plug-in documenter shell-desktop
+Objective: esiste il plug-in `.turbo-ai/aux-skills/documenters/shell-desktop.md`, usabile come `documenter:shell-desktop`.
+Risk: R1. Dependencies: 5.13. Doc impact: none
+Conv. M5: `.md` LF; file di skill senza prosa esplicativa superflua (sintetici, in inglese come gli altri); un plug-in = una competenza; i plug-in non sono micro-skill da allegare a mano (stanno in `aux-skills/documenters/`, scoperti dinamicamente, front matter facoltativo, `description:` alimenta l'indice).
+Actions:
+1. Leggi `documenter.md` e `bug-hunter-killer.md` (Extra) per forma, front matter e regole non indebolibili del ruolo base.
+2. Crea `.turbo-ai/aux-skills/documenters/shell-desktop.md`: `description:` di una riga; linee guida per documentare la shell: installazione e avvio (`.turbo-ai/taigui.cmd`, publish), profili provider e calibrazione, canali read-only e write, modalità 1-Click e Full Autopilot con i rischi, avvisi sui termini d'uso dei provider, risoluzione dei problemi (watcher spento, selettori rotti, degrado), cosa la shell non fa. Massimo 40 righe.
+Acceptance criteria:
+- Il file esiste in `.turbo-ai/aux-skills/documenters/`, ha la forma degli altri plug-in e non supera 40 righe.
+Out of scope: scrivere la documentazione (5.15).
+Rollback: elimina il file.
+##### Extra Startup Files
+- .turbo-ai/skills/default/documenter.md
+- .turbo-ai/aux-skills/documenters/bug-hunter-killer.md
+</task>
+
+### Documentazione della shell desktop
+<task tid="5.15">
+Documentazione della shell desktop
+Role: documenter:shell-desktop
+Objective: esiste `Documentation/TAIGUI.md`, guida in italiano per utente e sviluppatore costruita dalle doc-note di M5.
+Risk: R1. Dependencies: 5.14. Doc impact: none
+Conv. M5: `.md` LF; la documentazione di TurboAI può citare il proprio workflow agentico (override di governance). Ingresso nel ruolo: `.\tais enter-role documenter:shell-desktop --recover plan-executor`.
+Actions:
+1. Leggi le doc-note elencate in Extra e scrivi `Documentation/TAIGUI.md`: scopo, requisiti (SDK .NET 11 per sviluppare, runtime e WebView2 per usare), avvio (`.turbo-ai/taigui.cmd`, publish), struttura dei progetti, profili provider (schema v1, cartelle, override, calibrazione con la sonda), canale read-only, canale write a 1 click, Full Autopilot e relative guardie, aux-skills, stato `AwaitingUserDecision`, degrado controllato, risoluzione dei problemi, limiti e avvertenza sui termini d'uso dei provider.
+2. Non duplicare ciò che sta già nelle doc-note oltre il necessario; il documento resta navigabile (indice in cima).
+Acceptance criteria:
+- Il documento copre tutte le sezioni elencate e cita i comandi esatti delle doc-note.
+- Nessun percorso o comando non presente nelle doc-note o nel codice.
+Out of scope: aggiornare `TurboAI.md`, `Changelog.md` (5.16).
+Rollback: elimina il file.
+Delivery: dopo `advance`, se il ruolo non è tornato a `plan-executor`, lo ZIP stampa `.\tais restore` per l'utente.
+##### Extra Startup Files
+- .ai-context/doc-notes/5.1.md
+- .ai-context/doc-notes/5.3.md
+- .ai-context/doc-notes/5.5.md
+- .ai-context/doc-notes/5.9.md
+- .ai-context/doc-notes/5.10.md
+- .ai-context/doc-notes/5.11.md
+- .ai-context/doc-notes/5.12.md
+- .ai-context/doc-notes/5.13.md
+</task>
+
+### Allineamento TDM, versione e Changelog per la chiusura di M5
+<task tid="5.16">
+Allineamento TDM, versione e Changelog per la chiusura di M5
+Objective: `TurboAI.md`, `README.md` di `.turbo-ai` e `Documentation/Changelog.md` descrivono TurboAI 1.6.0 con la shell desktop.
+Risk: R1. Dependencies: 5.15. Doc impact: none
+Conv. M5: `.md` LF; modifiche con script che applica sostituzioni ancorate al testo (mai frasi da copiare dalla chat); Changelog in formato Keep a Changelog, si aggiunge solo il nuovo delta senza toccare le versioni storiche; versione di TurboAI attuale 1.5.0, TDM 1.4; regola di governance `versione-turbo-ai`: la versione nel front matter di `README.md` si allinea a `Documentation/Changelog.md`.
+Actions:
+1. In `.turbo-ai/docs/TurboAI.md`: aggiorna l'introduzione della sezione 12 da "versione 1.5.0 (Milestone M2, M3 e M4)" a "versione 1.6.0 (Milestone M2, M3, M4 e M5)"; aggiungi la sottosezione `### 12.10 Shell desktop (TAIGUI)` con architettura (progetti Core, shell, test; nessuna esecuzione propria: delega al watcher), canali read-only e write, modalità 1-Click e Full Autopilot e guardie, profili provider, `AwaitingUserDecision`, degrado, aux-skills, e rinvio a `Documentation/TAIGUI.md`; allinea i riferimenti alla versione corrente con `rg -n "1\.5\.0" .turbo-ai/docs/TurboAI.md`. Il TDM resta 1.4 salvo che il documento indichi altro; non toccare il front matter del piano (è del proprietario).
+2. `.turbo-ai/README.md`: porta `versione-turbo-ai` a 1.6.0 e aggiorna eventuali menzioni dei componenti (`taigui.cmd`).
+3. `Documentation/Changelog.md`: inserisci prima della prima sezione `## [` una nuova `## [1.6.0] - <data odierna>` con `### Added` (shell desktop, canale read-only automatico, canale write a 1 click, Full Autopilot, profili provider, aux-skills dal pannello, `taigui.cmd`) e `### Notes` (ContextBundler invariato su .NET 10; shell su .NET 11; avvertenza termini d'uso).
+Acceptance criteria:
+- `rg -n "1\.6\.0"` mostra la stessa versione in TurboAI.md, README e Changelog; nessun riferimento residuo a 1.5.0 come versione corrente.
+- Le sezioni storiche del Changelog sono invariate (diff solo di aggiunta).
+- `git diff --stat` coerente con i tre file più lo ZIP di chiusura standard.
+Out of scope: modificare il piano, le skill o il codice.
+Rollback: `git restore` dei tre file.
+##### Extra Startup Files
+- Documentation/TAIGUI.md
+- .turbo-ai/docs/TurboAI.md
+- .turbo-ai/README.md
 </task>
 
 ---
