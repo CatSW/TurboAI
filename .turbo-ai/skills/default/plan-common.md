@@ -2,8 +2,8 @@
 title: plan-common
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.2.0
-updated: 2026-12-12
+version: 1.3.0
+updated: 2026-12-13
 audience: LLM
 mode: Shared module (included by plan-definer and plan-updater)
 ---
@@ -25,12 +25,12 @@ mode: Shared module (included by plan-definer and plan-updater)
 
 Body fields, in order:
 - Title; Objective (verifiable).
-- Risk `R1`-`R4` · Dependencies (explicit, acyclic) · `Doc impact: none|note` (mandatory). `note`: the closing ZIP carries `.ai-context/doc-notes/<tid>.md` (executor §3).
+- Risk `R1`-`R4` · Dependencies (explicit, acyclic) · `Doc impact: none|note` (mandatory). `note`: the closing ZIP carries `.ai-context/doc-notes/<tid>.md` (executor §3; layout in Doc notes).
 - `Role: documenter:<plugin>` only in documentation tasks: one plug-in per task. Such a task lists under Extra Startup Files the explicit doc-note paths of the tids it covers (no wildcards).
 - Target Paths / Actions: exact paths relative to TurboAiWorkingRoot, concrete create/modify/test actions. Never invent paths: if the layout is unknown, plan a discovery step (`list-files.cmd` -> `ls.txt` -> context-request).
 - Acceptance criteria: objective closing conditions, plus `PROPAGATE TO <tid>: <value>` where a later task depends on the outcome.
 - Out of scope; Rollback (when relevant); Delivery only if it deviates from core §6.
-- `##### Extra Startup Files`: core §3.2.
+- `##### Extra Startup Files`: core §3.2: exact paths relative to `TurboAiWorkingRoot`, no wildcards, nothing under `old.catsw-utility/`, never automatic startup files (`SOLUTION_GOVERNANCE.md`, `.ai-context/info_start_session/info_*`, the active role skill).
 
 ## Architectural map co-evolution
 
@@ -43,6 +43,17 @@ Body fields, in order:
 - Body: the complete draft word for word (the executor sees only its own task), plus the usual fields. Objective: produce the handoff that defines `M.1`...`M.n`. `M.0` changes no code and no plan. R1, `Doc impact: none`.
 - Flow: executor §6, then plan-updater case "handoff from `M.0`".
 - The last task of every milestone aligns TDM and changelog.
+
+## Doc notes
+
+- `Doc impact: note` → `.ai-context/doc-notes/<tid>.md`: one file per tid, never append, max 15 lines.
+- Layout: first line `tid: <tid>`, then `## Cosa cambia`, `## Per chi` (user, developer or both), `## File e comandi toccati`, `## Decisioni e motivo`, `## Documenti da aggiornare`.
+
+## State and commands
+
+- User-facing commands are `.\tais <cmd>`, run from `.turbo-ai` (`show`, `validate`, `set`, `advance`, `enter-role`, `restore`, `tag`, `check-commit`). Delivery scripts call `tai-state.py`. Never write `tai-state.json`: propose the command, the user runs it.
+- `bug-hunter-killer` suspension: `.\tais enter-role bug-hunter-killer` saves the role in `role-recover` and the current `tid` in `tid-recover` (kept if already set; `tid` unchanged). `.\tais restore` sets `role` from `role-recover` and `tid` from `tid-recover`, emptying both; entering plan-executor with `tid` `end`, empty or absent from the plan is refused (S04).
+- `tid-recover` changes only through `tai-state.py` commands, never by hand: the command printed by `plan-apply.py` clears it on return to plan-executor, or moves it to the new `tid` when returning to `bug-hunter-killer`.
 
 ## Granularity
 

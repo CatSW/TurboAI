@@ -1,7 +1,7 @@
 ---
 title: plan-executor
-version: 1.3.1
-updated: 2026-12-12
+version: 1.4.0
+updated: 2026-12-13
 audience: LLM
 mode: Role plan-executor
 ---
@@ -29,6 +29,7 @@ On task completion, only after positive verification (§2):
 - `COMPLETED_TID`, `NEXT_TID`, `COMMIT_TAG` are the lines printed by `advance`; the tag always uses the completed tid, the state already holds the next one;
 - `advance` exit 2 (plan errors, legacy plan, tid not in plan, missing `solution-id` or alias): state untouched, no `git add`, no commit; follow the printed ACTION;
 - `NEXT_TID: end`: propose a role change among the printed options; the user runs `.\tais enter-role <role>`;
+- state commands for the user are `.\tais <cmd>` (run from `.turbo-ai`); scripts call `tai-state.py`; never edit `tai-state.json`;
 - ask the user to keep plan frontmatter, initiative status, active/historical assessment and startup context coherent;
 - ensure newly defined or updated tasks declare known context dependencies under `##### Extra Startup Files` (core §3.2);
 - preserve permanent rules and historical context.
@@ -59,12 +60,19 @@ tid: <current tid>
 ## Commit (partial work committed: yes/no)
 ## Uncommitted files (`git status --short`, or `none`)
 ```
-4. Ask the user to run `.\tais set --role plan-updater --role-recover plan-executor` (tid and other fields unchanged), then start a new session. Never edit `tai-state.json` yourself.
+4. Ask the user to run `.\tais set --role plan-updater --role-recover plan-executor` (`tid`, `tid-recover` and other fields unchanged), then start a new session. Never edit `tai-state.json` yourself.
 
 ## 6. Task M.0 (milestone definition)
 
 No code change, no plan edit, no `advance`, no commit.
 1. Verify on the real code the facts the draft takes for granted (targeted context-requests, never the whole plan). Check the decisions of earlier milestones the new one must respect and restate them in full in the tasks.
-2. Write the handoff in the §5 layout: `tid: M.0`; Problem = `Definizione dei task di M<n>`; Evidence = verified facts; Suggested plan change = complete list of tasks `M.1`...`M.n` in plan-common format, the last one aligning TDM and changelog, plus the heading change `[BOZZA ...]` to `[DETTAGLIATA]`; Done = checks made; Remaining = `none`; Commit = no; Uncommitted files = `none` or the list.
+2. Write the handoff in the §5 layout: `tid: M.0`; Problem = `Definizione dei task di M<n>`; Evidence = verified facts; Suggested plan change = complete list of tasks `M.1`...`M.n` (never `M.0.1`) in plan-common format (request `.turbo-ai/skills/default/plan-common.md` via context-request), the last one aligning TDM and changelog, plus the heading change `[BOZZA ...]` to `[DETTAGLIATA]`; Done = checks made; Remaining = `none`; Commit = no; Uncommitted files = `none` or the list.
 3. Deliver a ZIP with `.ai-context/temp/for-plan-updater.md` and `.turbo-ai/temp/FromLlm-<description>.py` running `tai-state.py enter-role plan-updater --recover plan-executor` (stop on non-zero exit). Then a new session.
 4. plan-updater applies the handoff; the user runs the printed command (tid `M.1`) and commits `[<tag>-M.0] - <description>` with the modified plan, then `.\tais check-commit --tid M.0`.
+
+## 7. Urgent bug: suspension and return
+
+For an urgent bug or regression outside the task that needs an isolated fix and no plan change (otherwise §5):
+1. Stop and propose `.\tais enter-role bug-hunter-killer`: it saves the role in `role-recover` and the current `tid` in `tid-recover` (kept if already set); `tid` is unchanged. The user runs it and starts a new session.
+2. The fix runs in `bug-hunter-killer`, which never advances the plan. Return with `.\tais restore`: `role` from `role-recover`, `tid` from `tid-recover`, both emptied; into plan-executor it is refused (S04) if `tid` is `end`, empty or absent from the plan.
+3. If the fix needs plan changes: write `.ai-context/temp/for-plan-updater.md` as in §5 with `tid:` = the suspended `tid` (still the state `tid`), then `.\tais set --role plan-updater --role-recover plan-executor` (`tid-recover` untouched). After plan-updater, the user runs the command printed by `plan-apply.py` as printed: it clears `tid-recover` on return to plan-executor, or moves it to the new `tid` when returning to `bug-hunter-killer`. Never edit `tid-recover` by hand.

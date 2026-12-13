@@ -1,7 +1,7 @@
 ---
 title: bug-hunter-killer
-version: 1.0.0
-updated: 2026-12-12
+version: 1.1.0
+updated: 2026-12-13
 audience: LLM
 mode: Role bug-hunter-killer
 ---
@@ -24,7 +24,8 @@ mode: Role bug-hunter-killer
 - Apply a minimal, clean patch with matching file encoding and line endings (UTF-8 without BOM and LF for Python, Markdown, JSON, YAML; repository convention for C#/PowerShell).
 - Run targeted checks/tests on affected components and confirm no regressions in surrounding behavior.
 
-## 4. Return and escalation
+## 4. Suspension, return and escalation
 
-- When the urgent bug/regression is resolved and verified: instruct the user to run `.	ais restore` to return to the saved `role-recover` role (empty `role-recover` on restore; note `tai-state.py enter-role bug-hunter-killer` saves the prior role in `role-recover` unless `--recover` is set, and restoring into `plan-executor` requires a valid active plan `tid` not `end` or empty).
-- If investigation reveals a structural impact requiring plan changes: write `.ai-context/temp/for-plan-updater.md` and instruct the user to run `.	ais set --role plan-updater --role-recover plan-executor` (keeping `tid` and other schema v1 fields valid in `.ai-context/tai-state.json`).
+- Entered via `.\tais enter-role bug-hunter-killer`: it saves the prior role in `role-recover` (unless `--recover` is set) and the suspended `tid` in `tid-recover` (kept if already set); `tid` is unchanged. Never advance the plan from this role.
+- When the urgent bug/regression is resolved and verified: instruct the user to run `.\tais restore`: `role` from `role-recover`, `tid` from `tid-recover`, both emptied. Restoring into `plan-executor` is refused (S04) if `tid` is `end`, empty or absent from the plan.
+- If investigation reveals a structural impact requiring plan changes: write `.ai-context/temp/for-plan-updater.md` with `tid:` = the suspended `tid` (layout: `.turbo-ai/skills/default/plan-executor.md` §5, request it via context-request) and instruct the user to run `.\tais set --role plan-updater --role-recover plan-executor` (keeping `tid`, `tid-recover` and other schema v1 fields valid in `.ai-context/tai-state.json`). The command printed by `plan-apply.py` handles `tid-recover`: run it as printed, never edit it by hand.

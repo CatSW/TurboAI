@@ -1,7 +1,7 @@
 ---
 title: plan-definer
-version: 1.2.1
-updated: 2026-12-12
+version: 1.2.2
+updated: 2026-12-13
 audience: LLM
 mode: Role plan-definer
 ---
@@ -19,14 +19,14 @@ mode: Role plan-definer
 
 1. Collect functional and technical requirements from the user; on an existing project inspect the code via `ls.txt` / targeted context-request.
 2. Gap analysis: send one short clarification questionnaire before writing the plan.
-3. Write the plan: detail only the active milestone (`M1`) as atomic, ready-to-run tasks `1.1`, `1.2`... (no `1.0`); keep `M2`..`Mn` as short drafts (`[BOZZA ...]`), each with its task `M.0` holding the full draft verbatim (plan-common, Task M.0). The draft is refined by the executor on `M.0` at the milestone change.
+3. Write the plan: detail only the active milestone (`M1`) as atomic, ready-to-run tasks `1.1`, `1.2`... (no `1.0`), each with `Doc impact: none|note`; keep `M2`..`Mn` as short drafts (`[BOZZA ...]`), each with its task `M.0` holding the full draft verbatim (plan-common, Task M.0). The draft is refined by the executor on `M.0` at the milestone change.
 4. When defining tasks or drafts that alter boundaries, dependencies, contracts or implementation state, include contextual architectural-map co-evolution and the resulting context dependencies (`Extra Startup Files` / context-requests), keeping `SOLUTION_GOVERNANCE.md` minimal and untouched for task transitions.
 5. For documentation tasks, declare a single plug-in (`Role: documenter:<plug-in>`) right after the documented part, and list the `doc-notes` of the covered tasks under `##### Extra Startup Files`.
 
 ## Delivery and closure
 
 - ZIP `FromLlm-plan-<alias>.zip`: the plan candidate at `.ai-context/temp/plan-candidate.md` plus `.turbo-ai/temp/FromLlm-plan-<alias>.py` (template below, only `<plan path>` changes). Plan path: `.ai-context/<alias>/Piano-Multi-Task.md`, or the path set in governance.
-- The tool validates, writes the plan, removes the candidate and prints the exact `tai-state.py set` command (`plan-executor`, first `tid`, empty `role-recover`). Never write `tai-state.json` yourself.
+- The tool validates, writes the plan, removes the candidate and prints the exact `.\tais set` command (`plan-executor`, first `tid`, empty `role-recover`). Never write `tai-state.json` yourself.
 - Ask the user to run that command and to set `## Active Plan` (`File`, `Alias`) in `SOLUTION_GOVERNANCE.md`.
 - Report the tool output in full.
 
