@@ -11,6 +11,17 @@ updated: 2026-12-12
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
 
+## [1.5.0] - 2026-12-12
+
+- Milestone M4: ruolo bug-hunter-killer operativo con sospensione e rientro sul tid sospeso, allineamento di avvio sessione e skill di piano, documentazione tramite plug-in documenter
+- Skill bug-hunter-killer v1.1.0 in skills/default (fallback per i canali B, C e AB, senza duplicare il testo base); resolve-skills.py allineato
+- tai-state.py: chiave extra `tid-recover` salvata all'ingresso in bug-hunter-killer (mantenuta se già valorizzata) e ripristinata con `restore` insieme al `tid`, con svuotamento di entrambi i campi di recupero
+- startup-llm-session.py: allineamento a bug-hunter-killer, `tid-recover` e [TAI-OUTCOME], senza falsi N02 quando bug-hunter-killer sospende un tid valido; gate sul task e limiti esistenti invariati
+- plan-apply.py v1.2: il comando `.\tais set` stampato tiene conto di `tid-recover` (lo azzera al rientro in plan-executor, lo sposta sul nuovo tid al rientro in bug-hunter-killer con role-recover plan-executor)
+- Skill di piano: plan-common v1.3.0, plan-executor v1.4.0, plan-definer v1.2.2, plan-updater v1.3.0; documentano sospensione e rientro con bug-hunter-killer, usano `.\tais` nei comandi per l'utente e riportano per esteso numerazione dei tid, M.0, Doc impact e doc-notes (TDM 1.4 D1-D4)
+- Plug-in documenter:bug-hunter-killer v1.0.0 in .turbo-ai/aux-skills/documenters/ per documentare ruolo, sospensione con `tid-recover`, `restore` e rientro tramite plan-apply.py
+- Allineamento TDM (.turbo-ai/docs/TurboAI.md v1.6: schema di stato con `tid-recover`, ruolo bug-hunter-killer, rientro sul tid sospeso, comandi `.\tais` con backslash), .turbo-ai/Readme.md (versione-turbo-ai: 1.5.0) e Changelog per la chiusura di M4
+
 ## [1.4.0] - 2026-12-12
 
 - Milestone M3: analisi architetturale con prepare-expert-system ed expert-system, mappa architetturale e co-evoluzione, tracciamento [TAI-OUTCOME], aux-skills.cmd, ruolo documenter con plug-in e allineamento documentale
