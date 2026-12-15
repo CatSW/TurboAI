@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>TAIGUI.Core</RootNamespace>
+    <Copyright>© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.</Copyright>
+  </PropertyGroup>
+
+</Project>

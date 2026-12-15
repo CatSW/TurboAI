@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="TAIGUI.Core/TAIGUI.Core.csproj" />
+  <Project Path="TAIGUI.Tests/TAIGUI.Tests.csproj" />
+  <Project Path="TAIGUI/TAIGUI.csproj" />
+</Solution>

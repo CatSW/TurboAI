@@ -1,0 +1,13 @@
+<Project>
+    <!-- Artefatti della solution TAIGUI: cartella 'artifacts' accanto alla solution (schema di ContextBundler) -->
+    <PropertyGroup>
+        <ArtifactsRoot>$(MSBuildThisFileDirectory)artifacts\</ArtifactsRoot>
+        <BaseOutputPath>$(ArtifactsRoot)bin\$(MSBuildProjectName)\</BaseOutputPath>
+        <BaseIntermediateOutputPath>$(ArtifactsRoot)obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+        <PublishDir>$(ArtifactsRoot)publish\</PublishDir>
+
+        <!-- Risultato: artifacts\bin\<ProjectName>\<Configuration>\ -->
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    </PropertyGroup>
+</Project>

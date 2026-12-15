@@ -1288,6 +1288,11 @@ Rollback: elimina `Tools/TAIGUI`, `.turbo-ai/taigui.cmd` e la riga aggiunta a `.
 
 ### Core: opzioni, cartella Downloads e classificatore degli artefatti
 <task tid="5.2">
+Quello che il 5.2 deve sapere dal 5.1:
+Solution: TAIGUI.slnx
+Microsoft.Web.WebView2: 1.0.4370.26
+SDK .NET in uso: 11.0.101
+
 Core: opzioni, cartella Downloads e classificatore degli artefatti
 Objective: Core espone `ShellOptions` e `ArtifactClassifier`, coerenti con ciò che il watcher Python già fa, coperti da test.
 Risk: R1. Dependencies: 5.1. Doc impact: none
