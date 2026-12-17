@@ -18,4 +18,8 @@
     <ProjectReference Include="..\TAIGUI.Core\TAIGUI.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="providers\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

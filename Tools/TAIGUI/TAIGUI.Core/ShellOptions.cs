@@ -21,6 +21,7 @@ public sealed class ShellOptions
     private const string TurboAiDirName = ".turbo-ai";
     private const string AiContextDirName = ".ai-context";
     private const string AppFolderName = "TAIGUI";
+    private const string ProvidersDirName = "providers";
 
     // Same key and value that process-from-llm.py reads to find Downloads.
     private const string ShellFoldersKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders";
@@ -39,6 +40,8 @@ public sealed class ShellOptions
 
         PendingDir = Path.Combine(localAppData, AppFolderName, "pending");
         UserDataDir = Path.Combine(localAppData, AppFolderName, "WebView2");
+        BundledProvidersDir = Path.Combine(AppContext.BaseDirectory, ProvidersDirName);
+        UserProvidersDir = Path.Combine(localAppData, AppFolderName, ProvidersDirName);
     }
 
     /// <summary>TurboAiWorkingRoot (absolute, without trailing separator).</summary>
@@ -63,6 +66,12 @@ public sealed class ShellOptions
 
     /// <summary>%LOCALAPPDATA%\TAIGUI\WebView2</summary>
     public string UserDataDir { get; }
+
+    /// <summary>Provider profiles shipped next to the executable: <c>&lt;app folder&gt;\providers</c></summary>
+    public string BundledProvidersDir { get; }
+
+    /// <summary>User provider profiles (override the bundled ones by file name): %LOCALAPPDATA%\TAIGUI\providers</summary>
+    public string UserProvidersDir { get; }
 
     /// <summary>Largest artifact accepted (25 MiB).</summary>
     public long MaxArtifactBytes { get; } = 25L * 1024 * 1024;

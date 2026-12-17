@@ -80,6 +80,9 @@ public sealed class ShellOptionsTests : IDisposable
         Assert.EndsWith(Path.Combine("TAIGUI", "pending"), options.PendingDir);
         Assert.EndsWith(Path.Combine("TAIGUI", "WebView2"), options.UserDataDir);
         Assert.Equal(Path.GetDirectoryName(options.PendingDir), Path.GetDirectoryName(options.UserDataDir));
+        Assert.EndsWith(Path.Combine("TAIGUI", "providers"), options.UserProvidersDir);
+        Assert.Equal(Path.GetDirectoryName(options.PendingDir), Path.GetDirectoryName(options.UserProvidersDir));
+        Assert.Equal(Path.Combine(AppContext.BaseDirectory, "providers"), options.BundledProvidersDir);
     }
 
     [Fact]

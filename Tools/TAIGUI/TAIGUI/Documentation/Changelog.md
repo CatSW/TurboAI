@@ -17,6 +17,8 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 
 ### Added
 
+- Profili provider in formato JSON (schema v1): caricamento da `providers` accanto all'eseguibile e da `%LOCALAPPDATA%\TAIGUI\providers` (la seconda prevale a parità di nome file), validazione per file e chiave senza bloccare gli altri profili, ricarica a caldo senza ricompilare né ripubblicare
+- `providers/_template.json`: profilo di esempio con selettori segnaposto
 - Scaffold iniziale della solution `TAIGUI.slnx` (.NET 11, C# 15) con `Directory.Build.props` (`artifacts/`), `TAIGUI.Core`, shell desktop WPF `TAIGUI` (`Microsoft.Web.WebView2` 1.0.4370.26, `--root`, `--selftest-start`, user data in `%LOCALAPPDATA%\TAIGUI\WebView2`) e `TAIGUI.Tests` (xUnit v3).
 - Launcher di sviluppo `.turbo-ai/taigui.cmd` (v1.0).
 - `ShellOptions` in `TAIGUI.Core` per parsing di `--root`, `--downloads` e `--selftest`, risoluzione della cartella `Downloads` e calcolo dei percorsi derivati.

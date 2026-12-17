@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "providerName": "TEMPLATE",
+  "chatUrl": "https://example.invalid/",
+  "allowedHosts": ["example.invalid"],
+  "downloadDetection": {
+    "selectors": ["a.PLACEHOLDER-download"],
+    "attributePatterns": ["^PLACEHOLDER-.*\\.zip$"]
+  },
+  "uploadMechanism": {
+    "fileInputSelector": "input.PLACEHOLDER-file-input",
+    "openUploadSelector": null
+  },
+  "promptControls": {
+    "inputSelector": "#PLACEHOLDER-prompt-input",
+    "sendSelector": "#PLACEHOLDER-send",
+    "streamingIndicatorSelector": "#PLACEHOLDER-streaming",
+    "completedIndicatorSelector": null
+  },
+  "autoSendText": "Allegato.",
+  "timeouts": {
+    "stepMs": 8000,
+    "streamEndDebounceMs": 1200,
+    "artifactGraceMs": 4000
+  }
+}
