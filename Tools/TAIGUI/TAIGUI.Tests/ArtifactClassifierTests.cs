@@ -1,112 +1,69 @@
 // © 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 #nullable enable
-using System;
-using System.IO;
 using TAIGUI.Core;
 using Xunit;
 
 namespace TAIGUI.Tests;
 
-public class ArtifactClassifierTests
+public sealed class ArtifactClassifierTests
 {
     [Theory]
-    [InlineData("context-request-start-session-20261217-0825.md", ArtifactKind.ContextRequest)]
-    [InlineData("context-request-foo (1).md", ArtifactKind.ContextRequest)]
+    [InlineData("FromLlm-x.zip", ArtifactKind.FromLlmZip)]
+    [InlineData("fromllm-x.ZIP", ArtifactKind.FromLlmZip)]
+    [InlineData("FromLlm-x (1).zip", ArtifactKind.FromLlmZip)]
+    [InlineData("FromLlm-x.zip.crdownload", ArtifactKind.FromLlmZip)]
+    [InlineData("Chat FromLlm-my-patch-1.zip", ArtifactKind.FromLlmZip)]
+    [InlineData("FromLlm-fix.py", ArtifactKind.FromLlmScript)]
+    [InlineData("FromLlm-fix.PS1", ArtifactKind.FromLlmScript)]
+    [InlineData("FromLlm-fix (2).py", ArtifactKind.FromLlmScript)]
+    [InlineData("FromC-task.py", ArtifactKind.FromCScript)]
+    [InlineData("fromc-task (2).py", ArtifactKind.FromCScript)]
+    [InlineData("FromC-task.py.crdownload", ArtifactKind.FromCScript)]
+    [InlineData("context-request-start-session-20261217-1324.md", ArtifactKind.ContextRequest)]
     [InlineData("Context-Request_foo.md", ArtifactKind.ContextRequest)]
-    [InlineData("FromLlm-foo.zip", ArtifactKind.FromLlmZip)]
-    [InlineData("fromllm-foo.ZIP", ArtifactKind.FromLlmZip)]
-    [InlineData("FromLlm-foo.py", ArtifactKind.FromLlmScript)]
-    [InlineData("FromLlm-foo.ps1", ArtifactKind.FromLlmScript)]
-    [InlineData("FromC-foo.py", ArtifactKind.FromCScript)]
-    [InlineData("fromc-foo.PY", ArtifactKind.FromCScript)]
-    public void Classify_NomiCanonici_RiconosceIlTipo(string fileName, ArtifactKind expected)
+    [InlineData("context-request foo (1).md", ArtifactKind.ContextRequest)]
+    [InlineData(@"C:\Users\me\Downloads\FromLlm-x.zip", ArtifactKind.FromLlmZip)]
+    public void Classify_recognises_artifacts(string name, ArtifactKind expected)
     {
-        Assert.Equal(expected, ArtifactClassifier.Classify(fileName));
-    }
-
-    [Theory]
-    [InlineData("FromLlm-foo (1).zip", ArtifactKind.FromLlmZip)]
-    [InlineData("FromLlm-foo (2).py", ArtifactKind.FromLlmScript)]
-    [InlineData("FromC-foo (1).py", ArtifactKind.FromCScript)]
-    [InlineData("context-request-foo (3).md", ArtifactKind.ContextRequest)]
-    [InlineData("Download FromLlm-foo.zip", ArtifactKind.FromLlmZip)]
-    [InlineData("FromLlm--foo.zip", ArtifactKind.FromLlmZip)]
-    public void Classify_NomiAdornati_RiconosceIlTipo(string fileName, ArtifactKind expected)
-    {
-        Assert.Equal(expected, ArtifactClassifier.Classify(fileName));
+        Assert.Equal(expected, ArtifactClassifier.Classify(name));
     }
 
     [Theory]
     [InlineData("context-request.txt")]
+    [InlineData("context-request.md")]
+    [InlineData("context-request-.md")]
     [InlineData("notes-FromLlm.zip")]
-    [InlineData("FromLlm.zip")]
-    [InlineData("FromLlm-foo.txt")]
-    [InlineData("FromC-foo.zip")]
-    [InlineData("FromC-foo.ps1")]
+    [InlineData("FromLlm-x.txt")]
+    [InlineData("FromLlm-.zip")]
+    [InlineData("FromLlm_x.zip")]
+    [InlineData("FromLlm x.zip")]
+    [InlineData("FromLlm-it's.zip")]
+    [InlineData("FromLlm-x.zip (1)")]
+    [InlineData("FromC-x.zip")]
+    [InlineData("FromC_x.py")]
     [InlineData("readme.md")]
     [InlineData("")]
-    public void Classify_FalsiPositivi_RestaUnknown(string fileName)
+    [InlineData(null)]
+    public void Classify_rejects_false_positives(string? name)
     {
-        Assert.Equal(ArtifactKind.Unknown, ArtifactClassifier.Classify(fileName));
-    }
-
-    // Il watcher Python non lancia nomi con separatore diverso da '-' dopo FromLlm/FromC,
-    // anche se process-from-llm.py li normalizzerebbe: il classificatore segue il watcher.
-    [Theory]
-    [InlineData("FromLlm_foo.zip")]
-    [InlineData("FromLlm foo.zip")]
-    [InlineData("FromC_foo.py")]
-    public void Classify_SeparatoreNonTrattino_RestaUnknownComeIlWatcher(string fileName)
-    {
-        Assert.Equal(ArtifactKind.Unknown, ArtifactClassifier.Classify(fileName));
-    }
-
-    // Il watcher passa il nome, ma l'orchestratore non trova alcun nome dopo il separatore: errore.
-    [Theory]
-    [InlineData("FromLlm-.zip")]
-    [InlineData("context-request-.md")]
-    public void Classify_NomeVuotoDopoIlPrefisso_RestaUnknown(string fileName)
-    {
-        Assert.Equal(ArtifactKind.Unknown, ArtifactClassifier.Classify(fileName));
-    }
-
-    // Comportamento Python replicato: un suffisso dopo l'estensione (".zip.crdownload") supera il watcher
-    // e viene normalizzato togliendolo.
-    [Fact]
-    public void Classify_SuffissoDopoEstensione_ReplicaLaPipelinePython()
-    {
-        Assert.Equal(ArtifactKind.FromLlmZip, ArtifactClassifier.Classify("FromLlm-foo.zip.crdownload"));
-        Assert.Equal("FromLlm-foo.zip", ArtifactClassifier.Normalize("FromLlm-foo.zip.crdownload"));
-    }
-
-    [Fact]
-    public void Classify_ConPercorso_UsaSoloIlNomeFile()
-    {
-        string path = Path.Combine("dir", "sub", "FromLlm-foo.zip");
-        Assert.Equal(ArtifactKind.FromLlmZip, ArtifactClassifier.Classify(path));
-        Assert.Equal("FromLlm-foo.zip", ArtifactClassifier.Normalize(path));
-    }
-
-    [Fact]
-    public void Classify_Null_LanciaArgumentNullException()
-    {
-        Assert.Throws<ArgumentNullException>(() => ArtifactClassifier.Classify(null!));
-        Assert.Throws<ArgumentNullException>(() => ArtifactClassifier.Normalize(null!));
+        Assert.Equal(ArtifactKind.Unknown, ArtifactClassifier.Classify(name));
+        Assert.Null(ArtifactClassifier.Normalize(name));
     }
 
     [Theory]
-    [InlineData("FromLlm-foo.zip", "FromLlm-foo.zip")]
-    [InlineData("FromLlm-foo (1).zip", "FromLlm-foo (1).zip")]
-    [InlineData("Download FromLlm-foo.zip", "FromLlm-foo.zip")]
-    [InlineData("fromllm-foo.ZIP", "FromLlm-foo.ZIP")]
-    [InlineData("FromLlm--foo.zip", "FromLlm-foo.zip")]
-    [InlineData("FromC-foo.py", "FromLlm-foo.py")]
-    [InlineData("FromC-foo (1).py", "FromLlm-foo (1).py")]
-    [InlineData("Context-Request_foo.md", "context-request-foo.md")]
-    [InlineData("notes-FromLlm.zip", null)]
-    [InlineData("context-request.txt", null)]
-    public void Normalize_NomiAdornati_RestituisceIlNomeCanonico(string fileName, string? expected)
+    [InlineData("FromLlm-x.zip", "FromLlm-x.zip")]
+    [InlineData("FromLlm-x (1).zip", "FromLlm-x (1).zip")]
+    [InlineData("fromllm-x.ZIP", "FromLlm-x.ZIP")]
+    [InlineData("Chat FromLlm-x.zip", "FromLlm-x.zip")]
+    [InlineData("FromLlm--x.zip", "FromLlm-x.zip")]
+    [InlineData("FromLlm-x.zip.crdownload", "FromLlm-x.zip")]
+    [InlineData("FromC-task.py", "FromLlm-task.py")]
+    [InlineData("fromc-task (2).py", "FromLlm-task (2).py")]
+    [InlineData("context-request_foo.md", "context-request-foo.md")]
+    [InlineData("CONTEXT-REQUEST-foo.md", "context-request-foo.md")]
+    [InlineData(@"C:\Users\me\Downloads\FromLlm-x.zip", "FromLlm-x.zip")]
+    public void Normalize_returns_canonical_name(string name, string expected)
     {
-        Assert.Equal(expected, ArtifactClassifier.Normalize(fileName));
+        Assert.Equal(expected, ArtifactClassifier.Normalize(name));
     }
 }

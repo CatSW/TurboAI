@@ -7,23 +7,28 @@ using Xunit;
 
 namespace TAIGUI.Tests;
 
-public class ShellOptionsTests : IDisposable
+public sealed class ShellOptionsTests : IDisposable
 {
-    private const string DefaultDownloadsMarker = "DEFAULT-DOWNLOADS";
-
-    private readonly string _temp = Path.Combine(Path.GetTempPath(), "taigui-tests-" + Guid.NewGuid().ToString("N"));
-    private int _counter;
+    private readonly string _tempDir;
+    private readonly string _root;
+    private readonly string _downloads;
 
     public ShellOptionsTests()
     {
-        Directory.CreateDirectory(_temp);
+        _tempDir = Directory.CreateTempSubdirectory("taigui-opts-").FullName;
+        _root = Path.Combine(_tempDir, "root");
+        _downloads = Path.Combine(_tempDir, "dl");
+
+        Directory.CreateDirectory(Path.Combine(_root, ".turbo-ai"));
+        Directory.CreateDirectory(Path.Combine(_root, ".ai-context"));
+        Directory.CreateDirectory(_downloads);
     }
 
     public void Dispose()
     {
         try
         {
-            Directory.Delete(_temp, true);
+            Directory.Delete(_tempDir, recursive: true);
         }
         catch (IOException)
         {
@@ -33,246 +38,170 @@ public class ShellOptionsTests : IDisposable
         }
     }
 
-    private string LocalAppData => Path.Combine(_temp, "local");
-
-    private ShellEnvironment Env() => new(LocalAppData, () => DefaultDownloadsMarker);
-
-    private string MakeRoot(bool turboAi = true, bool aiContext = true)
+    private string Fail(params string[] args)
     {
-        string root = Path.Combine(_temp, "root-" + (++_counter));
-        Directory.CreateDirectory(root);
-        if (turboAi)
-        {
-            Directory.CreateDirectory(Path.Combine(root, ".turbo-ai"));
-        }
-
-        if (aiContext)
-        {
-            Directory.CreateDirectory(Path.Combine(root, ".ai-context"));
-        }
-
-        return root;
-    }
-
-    private string MakeDir(string name)
-    {
-        string dir = Path.Combine(_temp, name);
-        Directory.CreateDirectory(dir);
-        return dir;
-    }
-
-    private void AssertFails(string expectedFragment, params string[] args)
-    {
-        bool ok = ShellOptions.TryParse(args, Env(), out ShellOptions? options, out string? error);
+        bool ok = ShellOptions.TryParse(args, out ShellOptions? options, out string? error);
         Assert.False(ok);
         Assert.Null(options);
-        Assert.NotNull(error);
-        Assert.Contains(expectedFragment, error);
+        Assert.False(string.IsNullOrWhiteSpace(error));
+        return error ?? string.Empty;
+    }
+
+    private ShellOptions Succeed(params string[] args)
+    {
+        bool ok = ShellOptions.TryParse(args, out ShellOptions? options, out string? error);
+        Assert.True(ok, error);
+        Assert.NotNull(options);
+        return options;
     }
 
     [Fact]
-    public void TryParse_ArgomentiValidi_PopolaOpzioniEDerivati()
+    public void Valid_options_expose_derived_paths()
     {
-        string root = MakeRoot();
-        string downloads = MakeDir("dl");
+        ShellOptions options = Succeed("--root", _root, "--downloads", _downloads);
 
-        bool ok = ShellOptions.TryParse(
-            new[] { "--root", root, "--downloads", downloads, "--selftest", "smoke" },
-            Env(),
-            out ShellOptions? options,
-            out string? error);
-
-        Assert.True(ok);
-        Assert.Null(error);
-        Assert.NotNull(options);
-        Assert.Equal(root, options.Root);
-        Assert.Equal(Path.Combine(root, ".turbo-ai"), options.TurboAiDir);
-        Assert.Equal(Path.Combine(root, ".turbo-ai", "aux-skills"), options.AuxSkillsDir);
-        Assert.Equal(Path.Combine(root, ".turbo-ai", "history"), options.HistoryDir);
-        Assert.Equal(Path.Combine(root, ".ai-context", "tai-state.json"), options.StatePath);
-        Assert.Equal(downloads, options.DownloadsDir);
-        Assert.Equal("smoke", options.SelfTestName);
-        Assert.Equal(Path.Combine(LocalAppData, "TAIGUI", "pending"), options.PendingDir);
-        Assert.Equal(Path.Combine(LocalAppData, "TAIGUI", "WebView2"), options.UserDataDir);
+        Assert.Equal(_root, options.Root);
+        Assert.Equal(_downloads, options.DownloadsDir);
+        Assert.Null(options.SelfTest);
+        Assert.Equal(Path.Combine(_root, ".turbo-ai"), options.TurboAiDir);
+        Assert.Equal(Path.Combine(_root, ".turbo-ai", "aux-skills"), options.AuxSkillsDir);
+        Assert.Equal(Path.Combine(_root, ".turbo-ai", "history"), options.HistoryDir);
+        Assert.Equal(Path.Combine(_root, ".ai-context", "tai-state.json"), options.StatePath);
         Assert.Equal(25L * 1024 * 1024, options.MaxArtifactBytes);
     }
 
     [Fact]
-    public void TryParse_SoloRoot_UsaDownloadsDiDefaultESenzaSelftest()
+    public void Local_app_data_paths_are_rooted_and_outside_the_repo()
     {
-        string root = MakeRoot();
+        ShellOptions options = Succeed("--root", _root, "--downloads", _downloads);
 
-        bool ok = ShellOptions.TryParse(new[] { "--root", root }, Env(), out ShellOptions? options, out string? error);
-
-        Assert.True(ok);
-        Assert.Null(error);
-        Assert.NotNull(options);
-        Assert.Equal(DefaultDownloadsMarker, options.DownloadsDir);
-        Assert.Null(options.SelfTestName);
+        Assert.True(Path.IsPathRooted(options.PendingDir));
+        Assert.True(Path.IsPathRooted(options.UserDataDir));
+        Assert.EndsWith(Path.Combine("TAIGUI", "pending"), options.PendingDir);
+        Assert.EndsWith(Path.Combine("TAIGUI", "WebView2"), options.UserDataDir);
+        Assert.Equal(Path.GetDirectoryName(options.PendingDir), Path.GetDirectoryName(options.UserDataDir));
     }
 
     [Fact]
-    public void TryParse_OrdineQualsiasi_Accettato()
+    public void Selftest_name_is_captured()
     {
-        string root = MakeRoot();
+        ShellOptions options = Succeed("--root", _root, "--selftest", "classifier", "--downloads", _downloads);
 
-        bool ok = ShellOptions.TryParse(new[] { "--selftest", "x", "--root", root }, Env(), out ShellOptions? options, out _);
-
-        Assert.True(ok);
-        Assert.NotNull(options);
-        Assert.Equal("x", options.SelfTestName);
+        Assert.Equal("classifier", options.SelfTest);
     }
 
     [Fact]
-    public void TryParse_RootConSeparatoreFinaleEDotDot_Normalizza()
+    public void Option_names_are_case_insensitive()
     {
-        string root = MakeRoot();
-        string messy = Path.Combine(root, "sub", "..") + Path.DirectorySeparatorChar;
+        ShellOptions options = Succeed("--ROOT", _root, "--Downloads", _downloads, "--SelfTest", "x");
 
-        bool ok = ShellOptions.TryParse(new[] { "--root", messy }, Env(), out ShellOptions? options, out _);
-
-        Assert.True(ok);
-        Assert.NotNull(options);
-        Assert.Equal(root, options.Root);
+        Assert.Equal(_root, options.Root);
+        Assert.Equal("x", options.SelfTest);
     }
 
     [Fact]
-    public void TryParse_ArgomentiVuoti_Fallisce()
+    public void Root_trailing_separator_is_trimmed()
     {
-        AssertFails("--root");
+        ShellOptions options = Succeed("--root", _root + Path.DirectorySeparatorChar, "--downloads", _downloads);
+
+        Assert.Equal(_root, options.Root);
     }
 
     [Fact]
-    public void TryParse_SenzaRoot_Fallisce()
+    public void Missing_downloads_uses_the_resolved_default()
     {
-        AssertFails("--root", "--selftest", "x");
+        ShellOptions options = Succeed("--root", _root);
+
+        Assert.Equal(ShellOptions.ResolveDownloadsFolder(), options.DownloadsDir);
+        Assert.True(Path.IsPathRooted(options.DownloadsDir));
     }
 
     [Fact]
-    public void TryParse_RootSenzaValore_Fallisce()
+    public void Missing_root_is_rejected()
     {
-        AssertFails("--root", "--root");
+        Assert.Contains("--root", Fail());
+        Assert.Contains("--root", Fail("--downloads", _downloads));
     }
 
     [Fact]
-    public void TryParse_RootSeguitoDaUnaOpzione_Fallisce()
+    public void Missing_values_are_rejected()
     {
-        AssertFails("--root", "--root", "--selftest", "x");
+        Assert.Contains("--root", Fail("--root"));
+        Assert.Contains("--root", Fail("--root", "--downloads", _downloads));
+        Assert.Contains("--downloads", Fail("--root", _root, "--downloads"));
+        Assert.Contains("--selftest", Fail("--root", _root, "--selftest"));
+        Assert.Contains("--selftest", Fail("--root", _root, "--selftest", " "));
     }
 
     [Fact]
-    public void TryParse_RootInesistente_Fallisce()
+    public void Duplicate_options_are_rejected()
     {
-        AssertFails("non esiste", "--root", Path.Combine(_temp, "manca"));
+        Assert.Contains("more than once", Fail("--root", _root, "--root", _root));
+        Assert.Contains("more than once", Fail("--root", _root, "--downloads", _downloads, "--downloads", _downloads));
     }
 
     [Fact]
-    public void TryParse_RootSenzaTurboAi_Fallisce()
+    public void Unknown_and_positional_arguments_are_rejected()
     {
-        AssertFails(".turbo-ai", "--root", MakeRoot(turboAi: false));
+        Assert.Contains("--foo", Fail("--root", _root, "--foo"));
+        Assert.Contains("stray", Fail("--root", _root, "stray"));
     }
 
     [Fact]
-    public void TryParse_RootSenzaAiContext_Fallisce()
+    public void Root_must_exist_and_be_a_turboai_working_root()
     {
-        AssertFails(".ai-context", "--root", MakeRoot(aiContext: false));
+        string missing = Path.Combine(_tempDir, "missing");
+        Assert.Contains("not found", Fail("--root", missing));
+
+        string noTurboAi = Path.Combine(_tempDir, "no-turbo-ai");
+        Directory.CreateDirectory(Path.Combine(noTurboAi, ".ai-context"));
+        Assert.Contains(".turbo-ai", Fail("--root", noTurboAi));
+
+        string noAiContext = Path.Combine(_tempDir, "no-ai-context");
+        Directory.CreateDirectory(Path.Combine(noAiContext, ".turbo-ai"));
+        Assert.Contains(".ai-context", Fail("--root", noAiContext));
     }
 
     [Fact]
-    public void TryParse_RootDuplicato_Fallisce()
+    public void Parse_throws_on_invalid_input()
     {
-        string root = MakeRoot();
-        AssertFails("più di una volta", "--root", root, "--root", root);
+        Assert.Throws<ArgumentException>(() => ShellOptions.Parse(Array.Empty<string>()));
+        Assert.Equal(_root, ShellOptions.Parse(new[] { "--root", _root, "--downloads", _downloads }).Root);
     }
 
     [Fact]
-    public void TryParse_ArgomentoSconosciuto_Fallisce()
+    public void Downloads_resolution_prefers_an_existing_registry_folder()
     {
-        string root = MakeRoot();
-        AssertFails("--foo", "--root", root, "--foo", "x");
+        string profile = Path.Combine(_tempDir, "profile");
+
+        Assert.Equal(_downloads, ShellOptions.ResolveDownloadsFolder(_downloads, profile));
     }
 
     [Fact]
-    public void TryParse_ArgomentoPosizionale_Fallisce()
+    public void Downloads_resolution_expands_environment_variables()
     {
-        AssertFails("non riconosciuto", "x");
-    }
-
-    [Fact]
-    public void TryParse_DownloadsInesistente_Fallisce()
-    {
-        string root = MakeRoot();
-        AssertFails("--downloads", "--root", root, "--downloads", Path.Combine(_temp, "manca"));
-    }
-
-    [Fact]
-    public void TryParse_DownloadsSenzaValore_Fallisce()
-    {
-        string root = MakeRoot();
-        AssertFails("--downloads", "--root", root, "--downloads");
-    }
-
-    [Fact]
-    public void TryParse_SelftestVuoto_Fallisce()
-    {
-        string root = MakeRoot();
-        AssertFails("--selftest", "--root", root, "--selftest", "  ");
-    }
-
-    [Fact]
-    public void ResolveDefaultDownloadsDir_ValoreDiRegistroEsistente_LoUsa()
-    {
-        string dl = MakeDir("reg-dl");
-
-        string result = ShellOptions.ResolveDefaultDownloadsDir(() => dl, Path.Combine(_temp, "profile"));
-
-        Assert.Equal(dl, result);
-    }
-
-    [Fact]
-    public void ResolveDefaultDownloadsDir_ValoreConVariabile_EspandeLeVariabili()
-    {
-        string dl = MakeDir("reg-dl-env");
-        string varName = "TAIGUI_TEST_DL_" + Guid.NewGuid().ToString("N");
-        Environment.SetEnvironmentVariable(varName, dl);
+        string variable = "TAIGUI_TEST_DL_" + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable(variable, _downloads);
         try
         {
-            string result = ShellOptions.ResolveDefaultDownloadsDir(() => "%" + varName + "%", Path.Combine(_temp, "profile"));
+            string result = ShellOptions.ResolveDownloadsFolder("%" + variable + "%", Path.Combine(_tempDir, "profile"));
 
-            Assert.Equal(dl, result);
+            Assert.Equal(_downloads, result);
         }
         finally
         {
-            Environment.SetEnvironmentVariable(varName, null);
+            Environment.SetEnvironmentVariable(variable, null);
         }
     }
 
     [Fact]
-    public void ResolveDefaultDownloadsDir_CartellaDiRegistroInesistente_UsaProfilo()
+    public void Downloads_resolution_falls_back_to_the_profile_downloads_folder()
     {
-        string profile = Path.Combine(_temp, "profile");
+        string profile = Path.Combine(_tempDir, "profile");
+        string expected = Path.Combine(profile, "Downloads");
 
-        string result = ShellOptions.ResolveDefaultDownloadsDir(() => Path.Combine(_temp, "manca"), profile);
-
-        Assert.Equal(Path.Combine(profile, "Downloads"), result);
-    }
-
-    [Fact]
-    public void ResolveDefaultDownloadsDir_RegistroAssenteOVuoto_UsaProfilo()
-    {
-        string profile = Path.Combine(_temp, "profile");
-
-        Assert.Equal(Path.Combine(profile, "Downloads"), ShellOptions.ResolveDefaultDownloadsDir(() => null, profile));
-        Assert.Equal(Path.Combine(profile, "Downloads"), ShellOptions.ResolveDefaultDownloadsDir(() => string.Empty, profile));
-    }
-
-    [Fact]
-    public void ResolveDefaultDownloadsDir_ErroreDiLetturaRegistro_UsaProfilo()
-    {
-        string profile = Path.Combine(_temp, "profile");
-
-        string result = ShellOptions.ResolveDefaultDownloadsDir(() => throw new IOException("registro"), profile);
-
-        Assert.Equal(Path.Combine(profile, "Downloads"), result);
+        Assert.Equal(expected, ShellOptions.ResolveDownloadsFolder(null, profile));
+        Assert.Equal(expected, ShellOptions.ResolveDownloadsFolder("", profile));
+        Assert.Equal(expected, ShellOptions.ResolveDownloadsFolder(Path.Combine(_tempDir, "nope"), profile));
     }
 }

@@ -1,12 +1,11 @@
 // © 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 #nullable enable
 using System;
-using System.IO;
 using System.Text.RegularExpressions;
 
 namespace TAIGUI.Core;
 
-/// <summary>Tipo di artefatto riconosciuto nella cartella Downloads.</summary>
+/// <summary>Kind of artifact recognised by name in the Downloads folder.</summary>
 public enum ArtifactKind
 {
     Unknown = 0,
@@ -17,100 +16,107 @@ public enum ArtifactKind
 }
 
 /// <summary>
-/// Classificatore dei nomi di file, allineato alla pipeline Python: filtro di lancio di
-/// <c>from-llm-watcher.py</c> (rilevamento) seguito da <c>sanitize_name()</c> di
-/// <c>process-from-llm.py</c> (normalizzazione, con precedenza FromC, FromLlm, context-request).
-/// Un nome è riconosciuto solo se supera entrambi, cioè se la pipeline lo elaborerebbe davvero.
+/// Classifies file names the way the Python tooling does: a name is an artifact only if the watcher
+/// (from-llm-watcher.py) would launch on it and process-from-llm.py can sanitize it.
 /// </summary>
 public static class ArtifactClassifier
 {
     private const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
 
-    // from-llm-watcher.py: _CONTEXT_REQUEST_RE (applicata al nome in minuscolo).
-    private static readonly Regex WatcherContextRequest = new(@"context-request[-_ ]+", Options);
+    // process-from-llm.py: RE_CONTEXT, RE_FROMLLM, RE_FROMC (searched, not anchored).
+    private static readonly Regex ContextRegex = new(@"context-request[-_ ]+([^""'<>|?*]+\.md)", Options);
+    private static readonly Regex FromLlmRegex = new(@"FromLlm[-_ ]+([^""'<>|?*]+\.(?:py|ps1|zip))", Options);
+    private static readonly Regex FromCRegex = new(@"FromC[-_ ]+([^""'<>|?*]+\.py)", Options);
 
-    // process-from-llm.py: RE_CONTEXT, RE_FROMLLM, RE_FROMC (ricerca non ancorata).
-    private static readonly Regex NameContextRequest = new(@"context-request[-_ ]+([^""'<>|?*]+\.md)", Options);
+    // from-llm-watcher.py: _CONTEXT_REQUEST_RE.
+    private static readonly Regex ContextGateRegex = new(@"context-request[-_ ]+", Options);
 
-    private static readonly Regex NameFromLlm = new(@"FromLlm[-_ ]+([^""'<>|?*]+\.(?:py|ps1|zip))", Options);
-
-    private static readonly Regex NameFromC = new(@"FromC[-_ ]+([^""'<>|?*]+\.py)", Options);
-
-    /// <summary>Classifica un nome di file (se è un percorso, usa solo l'ultimo segmento).</summary>
-    public static ArtifactKind Classify(string fileName)
-    {
-        return Analyze(fileName, out _);
-    }
+    /// <summary>Returns the artifact kind of <paramref name="fileName"/>, or <see cref="ArtifactKind.Unknown"/>.</summary>
+    public static ArtifactKind Classify(string? fileName) =>
+        Analyze(fileName)?.Kind ?? ArtifactKind.Unknown;
 
     /// <summary>
-    /// Nome canonico (<c>FromLlm-…</c> o <c>context-request-…</c>) che l'orchestratore darebbe al file,
-    /// oppure <c>null</c> se il nome non è riconosciuto.
+    /// Returns the canonical name process-from-llm.py renames the file to
+    /// (<c>FromLlm-…</c>, <c>context-request-…</c>; FromC becomes FromLlm), or null if not an artifact.
     /// </summary>
-    public static string? Normalize(string fileName)
-    {
-        return Analyze(fileName, out string? canonical) == ArtifactKind.Unknown ? null : canonical;
-    }
+    public static string? Normalize(string? fileName) =>
+        Analyze(fileName)?.CanonicalName;
 
-    private static ArtifactKind Analyze(string fileName, out string? canonical)
+    private static (ArtifactKind Kind, string CanonicalName)? Analyze(string? fileName)
     {
-        ArgumentNullException.ThrowIfNull(fileName);
-        canonical = null;
-
-        string name = Path.GetFileName(fileName);
-        if (name.Length == 0 || !PassesWatcherFilter(name))
+        if (string.IsNullOrEmpty(fileName))
         {
-            return ArtifactKind.Unknown;
+            return null;
         }
 
-        Match m = NameFromC.Match(name);
-        if (m.Success)
+        string name = LastSegment(fileName);
+        if (name.Length == 0 || !WatcherAccepts(name))
         {
-            canonical = "FromLlm-" + m.Groups[1].Value;
-            return ArtifactKind.FromCScript;
+            return null;
         }
 
-        m = NameFromLlm.Match(name);
-        if (m.Success)
+        // Same order as sanitize_name: FromC, FromLlm, context-request.
+        Match match = FromCRegex.Match(name);
+        if (match.Success)
         {
-            canonical = "FromLlm-" + m.Groups[1].Value;
-            return canonical.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+            return (ArtifactKind.FromCScript, "FromLlm-" + match.Groups[1].Value);
+        }
+
+        match = FromLlmRegex.Match(name);
+        if (match.Success)
+        {
+            string tail = match.Groups[1].Value;
+            ArtifactKind kind = tail.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
                 ? ArtifactKind.FromLlmZip
                 : ArtifactKind.FromLlmScript;
+            return (kind, "FromLlm-" + tail);
         }
 
-        m = NameContextRequest.Match(name);
-        if (m.Success)
+        match = ContextRegex.Match(name);
+        if (match.Success)
         {
-            canonical = "context-request-" + m.Groups[1].Value;
-            return ArtifactKind.ContextRequest;
+            return (ArtifactKind.ContextRequest, "context-request-" + match.Groups[1].Value);
         }
 
-        return ArtifactKind.Unknown;
+        return null;
     }
 
-    // from-llm-watcher.py: get_target_cmd() = is_fromllm() or is_context_request().
-    private static bool PassesWatcherFilter(string name)
+    // from-llm-watcher.py: is_fromllm() or is_context_request().
+    private static bool WatcherAccepts(string name)
     {
-        string lower = name.ToLowerInvariant();
-
-        if (WatcherContextRequest.IsMatch(lower) && HasExtension(lower, ".md"))
+        if (name.Contains("fromllm-", StringComparison.OrdinalIgnoreCase)
+            && HasExtension(name, ".zip", ".py", ".ps1"))
         {
             return true;
         }
 
-        if (lower.Contains("fromllm-", StringComparison.Ordinal)
-            && (HasExtension(lower, ".zip") || HasExtension(lower, ".py") || HasExtension(lower, ".ps1")))
+        if (name.Contains("fromc-", StringComparison.OrdinalIgnoreCase)
+            && HasExtension(name, ".py"))
         {
             return true;
         }
 
-        return lower.Contains("fromc-", StringComparison.Ordinal) && HasExtension(lower, ".py");
+        return ContextGateRegex.IsMatch(name) && HasExtension(name, ".md");
     }
 
-    // Watcher: lower.endswith(ext) or f"{ext}." in lower.
-    private static bool HasExtension(string lower, string ext)
+    // Ends with the extension, or contains it followed by a dot (e.g. ".zip.crdownload").
+    private static bool HasExtension(string name, params string[] extensions)
     {
-        return lower.EndsWith(ext, StringComparison.Ordinal)
-            || lower.Contains(ext + ".", StringComparison.Ordinal);
+        foreach (string extension in extensions)
+        {
+            if (name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)
+                || name.Contains(extension + ".", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string LastSegment(string path)
+    {
+        int index = Math.Max(path.LastIndexOf('\\'), path.LastIndexOf('/'));
+        return index < 0 ? path : path[(index + 1)..];
     }
 }

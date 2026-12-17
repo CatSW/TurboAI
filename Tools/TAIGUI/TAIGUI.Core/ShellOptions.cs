@@ -4,76 +4,51 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Security;
 using Microsoft.Win32;
 
 namespace TAIGUI.Core;
 
 /// <summary>
-/// Dipendenze di ambiente di <see cref="ShellOptions"/> (cartella dati locale e Downloads di default),
-/// iniettabili per i test.
-/// </summary>
-public sealed class ShellEnvironment
-{
-    public ShellEnvironment(string localAppDataDir, Func<string> resolveDefaultDownloadsDir)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(localAppDataDir);
-        ArgumentNullException.ThrowIfNull(resolveDefaultDownloadsDir);
-        LocalAppDataDir = localAppDataDir;
-        ResolveDefaultDownloadsDir = resolveDefaultDownloadsDir;
-    }
-
-    /// <summary>Equivalente di <c>%LOCALAPPDATA%</c>.</summary>
-    public string LocalAppDataDir { get; }
-
-    /// <summary>Risoluzione della cartella Downloads quando manca <c>--downloads</c>.</summary>
-    public Func<string> ResolveDefaultDownloadsDir { get; }
-
-    /// <summary>Ambiente reale: <c>%LOCALAPPDATA%</c> e <see cref="ShellOptions.ResolveDefaultDownloadsDir"/>.</summary>
-    public static ShellEnvironment FromSystem()
-    {
-        string? local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
-        if (string.IsNullOrWhiteSpace(local))
-        {
-            local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        }
-
-        return new ShellEnvironment(local, () => ShellOptions.ResolveDefaultDownloadsDir());
-    }
-}
-
-/// <summary>
-/// Opzioni di avvio della shell TAIGUI: <c>--root &lt;path&gt;</c> (obbligatorio),
-/// <c>--downloads &lt;path&gt;</c> (solo test e selftest), <c>--selftest &lt;nome&gt;</c>.
+/// Command-line options of the TAIGUI shell and the paths derived from them.
 /// </summary>
 public sealed class ShellOptions
 {
-    /// <summary>Limite di dimensione di un artefatto: 25 MiB.</summary>
-    public const long MaxArtifactBytesValue = 25L * 1024 * 1024;
-
     private const string RootOption = "--root";
     private const string DownloadsOption = "--downloads";
     private const string SelfTestOption = "--selftest";
 
-    // GUID di FOLDERID_Downloads, come in process-from-llm.py (get_downloads_path).
-    private const string DownloadsShellFolderValueName = "{374DE290-123F-4565-9164-39C4925E467B}";
-    private const string ShellFoldersKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders";
+    private const string TurboAiDirName = ".turbo-ai";
+    private const string AiContextDirName = ".ai-context";
+    private const string AppFolderName = "TAIGUI";
 
-    private ShellOptions(string root, string downloadsDir, string? selfTestName, string localAppDataDir)
+    // Same key and value that process-from-llm.py reads to find Downloads.
+    private const string ShellFoldersKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders";
+    private const string DownloadsKnownFolderValueName = "{374DE290-123F-4565-9164-39C4925E467B}";
+
+    private ShellOptions(string root, string downloadsDir, string? selfTest, string localAppData)
     {
         Root = root;
-        TurboAiDir = Path.Combine(root, ".turbo-ai");
+        DownloadsDir = downloadsDir;
+        SelfTest = selfTest;
+
+        TurboAiDir = Path.Combine(root, TurboAiDirName);
         AuxSkillsDir = Path.Combine(TurboAiDir, "aux-skills");
         HistoryDir = Path.Combine(TurboAiDir, "history");
-        StatePath = Path.Combine(root, ".ai-context", "tai-state.json");
-        DownloadsDir = downloadsDir;
-        SelfTestName = selfTestName;
-        string appDir = Path.Combine(localAppDataDir, "TAIGUI");
-        PendingDir = Path.Combine(appDir, "pending");
-        UserDataDir = Path.Combine(appDir, "WebView2");
+        StatePath = Path.Combine(root, AiContextDirName, "tai-state.json");
+
+        PendingDir = Path.Combine(localAppData, AppFolderName, "pending");
+        UserDataDir = Path.Combine(localAppData, AppFolderName, "WebView2");
     }
 
-    /// <summary>TurboAiWorkingRoot (contiene <c>.turbo-ai</c> e <c>.ai-context</c>).</summary>
+    /// <summary>TurboAiWorkingRoot (absolute, without trailing separator).</summary>
     public string Root { get; }
+
+    /// <summary>Folder watched for artifacts: <c>--downloads</c> or the resolved default.</summary>
+    public string DownloadsDir { get; }
+
+    /// <summary>Value of <c>--selftest</c>, or null when absent.</summary>
+    public string? SelfTest { get; }
 
     public string TurboAiDir { get; }
 
@@ -83,174 +58,228 @@ public sealed class ShellOptions
 
     public string StatePath { get; }
 
-    /// <summary>Cartella Downloads osservata: <c>--downloads</c> oppure la risoluzione di default.</summary>
-    public string DownloadsDir { get; }
-
-    /// <summary>Nome dell'autotest richiesto con <c>--selftest</c>, oppure <c>null</c>.</summary>
-    public string? SelfTestName { get; }
-
+    /// <summary>%LOCALAPPDATA%\TAIGUI\pending</summary>
     public string PendingDir { get; }
 
+    /// <summary>%LOCALAPPDATA%\TAIGUI\WebView2</summary>
     public string UserDataDir { get; }
 
-    public long MaxArtifactBytes => MaxArtifactBytesValue;
+    /// <summary>Largest artifact accepted (25 MiB).</summary>
+    public long MaxArtifactBytes { get; } = 25L * 1024 * 1024;
 
-    /// <summary>Analizza gli argomenti con l'ambiente di sistema.</summary>
+    /// <summary>
+    /// Parses <c>--root &lt;path&gt;</c> (required), <c>--downloads &lt;path&gt;</c> (tests and selftest only)
+    /// and <c>--selftest &lt;name&gt;</c>. Option names are case-insensitive, values are space-separated.
+    /// </summary>
     public static bool TryParse(
         IReadOnlyList<string> args,
-        [NotNullWhen(true)] out ShellOptions? options,
-        [NotNullWhen(false)] out string? error)
-    {
-        return TryParse(args, ShellEnvironment.FromSystem(), out options, out error);
-    }
-
-    /// <summary>Analizza gli argomenti con un ambiente esplicito (test).</summary>
-    public static bool TryParse(
-        IReadOnlyList<string> args,
-        ShellEnvironment environment,
         [NotNullWhen(true)] out ShellOptions? options,
         [NotNullWhen(false)] out string? error)
     {
         ArgumentNullException.ThrowIfNull(args);
-        ArgumentNullException.ThrowIfNull(environment);
-        options = null;
 
-        string? rootArg = null;
-        string? downloadsArg = null;
-        string? selfTestArg = null;
-
-        int i = 0;
-        while (i < args.Count)
+        var (parsed, failure) = ParseCore(args);
+        if (parsed is null)
         {
-            string name = args[i];
-            if (name != RootOption && name != DownloadsOption && name != SelfTestOption)
-            {
-                error = $"Argomento non riconosciuto: '{name}'.";
-                return false;
-            }
-
-            if (i + 1 >= args.Count || args[i + 1].StartsWith("--", StringComparison.Ordinal))
-            {
-                error = $"Manca il valore di {name}.";
-                return false;
-            }
-
-            string value = args[i + 1];
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                error = $"Il valore di {name} è vuoto.";
-                return false;
-            }
-
-            ref string? slot = ref rootArg;
-            if (name == DownloadsOption)
-            {
-                slot = ref downloadsArg;
-            }
-            else if (name == SelfTestOption)
-            {
-                slot = ref selfTestArg;
-            }
-
-            if (slot is not null)
-            {
-                error = $"{name} è stato indicato più di una volta.";
-                return false;
-            }
-
-            slot = value;
-            i += 2;
-        }
-
-        if (rootArg is null)
-        {
-            error = $"{RootOption} è obbligatorio.";
+            options = null;
+            error = failure ?? "Invalid arguments.";
             return false;
         }
 
-        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootArg));
-        if (!Directory.Exists(root))
-        {
-            error = $"{RootOption}: la cartella '{root}' non esiste.";
-            return false;
-        }
-
-        foreach (string required in new[] { ".turbo-ai", ".ai-context" })
-        {
-            if (!Directory.Exists(Path.Combine(root, required)))
-            {
-                error = $"{RootOption}: in '{root}' manca la cartella {required}.";
-                return false;
-            }
-        }
-
-        string downloads;
-        if (downloadsArg is not null)
-        {
-            downloads = Path.TrimEndingDirectorySeparator(Path.GetFullPath(downloadsArg));
-            if (!Directory.Exists(downloads))
-            {
-                error = $"{DownloadsOption}: la cartella '{downloads}' non esiste.";
-                return false;
-            }
-        }
-        else
-        {
-            downloads = environment.ResolveDefaultDownloadsDir();
-        }
-
-        options = new ShellOptions(root, downloads, selfTestArg, environment.LocalAppDataDir);
+        options = parsed;
         error = null;
         return true;
     }
 
-    /// <summary>
-    /// Replica <c>get_downloads_path()</c> di process-from-llm.py: valore del GUID Downloads in
-    /// <c>HKCU\...\Explorer\Shell Folders</c> (variabili d'ambiente espanse se contiene '%'), usato solo se
-    /// la cartella esiste; altrimenti <c>&lt;profilo utente&gt;\Downloads</c>.
-    /// </summary>
-    /// <param name="readShellFoldersValue">Lettore del valore di registro (iniettabile nei test).</param>
-    /// <param name="userProfileDir">Profilo utente di fallback (default: <c>UserProfile</c>).</param>
-    /// <param name="directoryExists">Verifica di esistenza cartella (default: <see cref="Directory.Exists(string)"/>).</param>
-    public static string ResolveDefaultDownloadsDir(
-        Func<string?>? readShellFoldersValue = null,
-        string? userProfileDir = null,
-        Func<string, bool>? directoryExists = null)
+    /// <summary>Like <see cref="TryParse"/> but throws <see cref="ArgumentException"/> on invalid input.</summary>
+    public static ShellOptions Parse(IReadOnlyList<string> args)
     {
-        readShellFoldersValue ??= ReadShellFoldersDownloadsValue;
-        directoryExists ??= Directory.Exists;
-
-        string? raw = null;
-        try
+        if (!TryParse(args, out ShellOptions? options, out string? error))
         {
-            raw = readShellFoldersValue();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-        {
-            // come il watcher Python: errore di registro -> fallback
+            throw new ArgumentException(error, nameof(args));
         }
 
-        if (!string.IsNullOrEmpty(raw))
+        return options;
+    }
+
+    /// <summary>
+    /// Downloads folder as process-from-llm.py resolves it: the Shell Folders registry value
+    /// (environment variables expanded) when that folder exists, else <c>&lt;user profile&gt;\Downloads</c>.
+    /// </summary>
+    public static string ResolveDownloadsFolder()
+    {
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return ResolveDownloadsFolder(ReadDownloadsFromRegistry(), profile);
+    }
+
+    /// <summary>Pure part of <see cref="ResolveDownloadsFolder()"/>, separated for tests.</summary>
+    public static string ResolveDownloadsFolder(string? shellFoldersValue, string userProfile)
+    {
+        if (!string.IsNullOrWhiteSpace(shellFoldersValue))
         {
-            string expanded = raw.Contains('%') ? Environment.ExpandEnvironmentVariables(raw) : raw;
-            if (directoryExists(expanded))
+            string expanded = shellFoldersValue.Contains('%')
+                ? Environment.ExpandEnvironmentVariables(shellFoldersValue)
+                : shellFoldersValue;
+
+            if (Directory.Exists(expanded))
             {
                 return expanded;
             }
         }
 
-        string profile = userProfileDir ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        return Path.Combine(profile, "Downloads");
+        return Path.Combine(userProfile, "Downloads");
     }
 
-    private static string? ReadShellFoldersDownloadsValue()
+    private static (ShellOptions? Options, string? Error) ParseCore(IReadOnlyList<string> args)
+    {
+        string? rootArg = null;
+        string? downloadsArg = null;
+        string? selfTest = null;
+
+        for (int i = 0; i < args.Count; i++)
+        {
+            string arg = args[i];
+            string? failure;
+
+            if (IsOption(arg, RootOption))
+            {
+                failure = ReadValue(args, ref i, RootOption, rootArg, out rootArg);
+            }
+            else if (IsOption(arg, DownloadsOption))
+            {
+                failure = ReadValue(args, ref i, DownloadsOption, downloadsArg, out downloadsArg);
+            }
+            else if (IsOption(arg, SelfTestOption))
+            {
+                failure = ReadValue(args, ref i, SelfTestOption, selfTest, out selfTest);
+            }
+            else
+            {
+                failure = $"Unknown argument '{arg}'.";
+            }
+
+            if (failure is not null)
+            {
+                return (null, failure);
+            }
+        }
+
+        if (rootArg is null)
+        {
+            return (null, "Missing required option --root <path>.");
+        }
+
+        if (!TryNormalize(rootArg, out string root, out string? rootError))
+        {
+            return (null, $"Invalid --root path '{rootArg}': {rootError}");
+        }
+
+        if (!Directory.Exists(root))
+        {
+            return (null, $"--root directory not found: {root}");
+        }
+
+        if (!Directory.Exists(Path.Combine(root, TurboAiDirName)))
+        {
+            return (null, $"--root is not a TurboAI working root: {TurboAiDirName} not found in {root}");
+        }
+
+        if (!Directory.Exists(Path.Combine(root, AiContextDirName)))
+        {
+            return (null, $"--root is not a TurboAI working root: {AiContextDirName} not found in {root}");
+        }
+
+        string downloads;
+        if (downloadsArg is null)
+        {
+            downloads = ResolveDownloadsFolder();
+        }
+        else if (!TryNormalize(downloadsArg, out downloads, out string? downloadsError))
+        {
+            return (null, $"Invalid --downloads path '{downloadsArg}': {downloadsError}");
+        }
+
+        string localAppData = GetLocalAppData();
+        if (string.IsNullOrWhiteSpace(localAppData))
+        {
+            return (null, "Cannot determine the %LOCALAPPDATA% folder.");
+        }
+
+        return (new ShellOptions(root, downloads, selfTest, localAppData), null);
+    }
+
+    private static bool IsOption(string arg, string name) =>
+        string.Equals(arg, name, StringComparison.OrdinalIgnoreCase);
+
+    private static string? ReadValue(
+        IReadOnlyList<string> args,
+        ref int index,
+        string option,
+        string? current,
+        out string? value)
+    {
+        value = null;
+
+        if (current is not null)
+        {
+            return $"Option {option} specified more than once.";
+        }
+
+        if (index + 1 >= args.Count)
+        {
+            return $"Option {option} requires a value.";
+        }
+
+        string candidate = args[index + 1];
+        if (string.IsNullOrWhiteSpace(candidate) || candidate.StartsWith("--", StringComparison.Ordinal))
+        {
+            return $"Option {option} requires a value.";
+        }
+
+        index++;
+        value = candidate;
+        return null;
+    }
+
+    private static bool TryNormalize(string path, out string normalized, out string? error)
+    {
+        try
+        {
+            normalized = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            error = null;
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or SecurityException)
+        {
+            normalized = string.Empty;
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    private static string GetLocalAppData()
+    {
+        string? fromEnvironment = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+        return string.IsNullOrWhiteSpace(fromEnvironment)
+            ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+            : fromEnvironment;
+    }
+
+    private static string? ReadDownloadsFromRegistry()
     {
         if (!OperatingSystem.IsWindows())
         {
             return null;
         }
 
-        using RegistryKey? key = Registry.CurrentUser.OpenSubKey(ShellFoldersKeyPath);
-        return key?.GetValue(DownloadsShellFolderValueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+        try
+        {
+            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(ShellFoldersKeyPath);
+            return key?.GetValue(DownloadsKnownFolderValueName) as string;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            return null;
+        }
     }
 }
