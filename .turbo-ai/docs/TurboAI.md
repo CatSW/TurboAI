@@ -3,7 +3,7 @@ title: Governance e Architettura Multi-Canale - TurboAI
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
 TDM-version: 1.6
-updated: 2026-12-12
+updated: 2026-12-17
 ---
 
 # TurboAI - Governance Agentica Multi-Canale & Automazione Locale
@@ -669,7 +669,7 @@ Le skill di piano (`plan-common`, `plan-definer`, `plan-updater`, `plan-executor
 - **`advance`:** richiede un ruolo con task (`plan-executor`, `documenter`, ecc.) e un `tid` da completare; legge piano attivo e alias da `SOLUTION_GOVERNANCE.md` (sezione `Active Plan`, campi `File` e `Alias`), stampa `COMPLETED_TID`, `NEXT_TID`, `COMMIT_TAG` (e `OPTIONS` quando il successivo è `end`) e scrive il nuovo `tid` nello stato. Il tag usa sempre il tid completato. `--dry-run` non scrive. Rifiuta (exit 2, stato intatto) con piano con errori, piano legacy `<next_task>`, `tid` assente dal piano, `solution-id` o alias mancanti.
 - **`end`:** il piano non ha altri task; il ruolo attivo propone il cambio di ruolo tra quelli elencati in §12.2.
 - **Sospensione per bug urgente:** vedi la sottosezione «Bug urgente: sospensione e rientro» sotto.
-- **Deviazione dal task:** l'executor si ferma, consegna l'handoff `.ai-context/temp/for-plan-updater.md` (layout fisso) e chiede `.\tais set --role plan-updater --role-recover plan-executor`. Il plan-updater modifica il piano con `plan-apply.py`, che al termine stampa il comando di ripristino dello stato (ruolo da `role-recover`, di default `plan-executor`).
+- **Deviazione dal task:** l'executor si ferma, consegna l'handoff `.ai-context/temp/for-plan-updater.md` (layout fisso) e chiede `.\tais set --role plan-updater --role-recover plan-executor`. Il plan-updater modifica il piano con `plan-apply.py`, che al termine stampa il comando di ripristino dello stato (ruolo da `role-recover`, di default `plan-executor`): se il `tid` corrente `X` non è ancora stato eseguito (`## Done` assente o `none`), `plan-updater` può modificarlo direttamente mantenendo `--tid X` al rientro (salvo inserimento di nuovi task `X.1`… dopo `X`); se invece `X` ha lavoro già completato resta protetto e i nuovi task vengono inseriti come `X.1`… (più `X.n` di completamento se `Remaining` non è `none`).
 
 #### Bug urgente: sospensione e rientro (M4)
 
@@ -686,7 +686,7 @@ Le skill di piano riportano per esteso questo flusso. `plan-executor` non includ
 - I task di una milestone partono da `M.1` (secondo livello = sequenza della milestone).
 - Il terzo livello è riservato agli inserimenti: un task mancante fra `3.1` e `3.2` si chiama `3.1.1`.
 - `M.0` è il task di definizione della milestone. I task che definisce si chiamano `M.1`, `M.2`, …, mai `M.0.1`.
-- Handoff da deviazione del task X: i task inseriti sono `X.1`, `X.2`, … . Il discriminante è l'ultimo componente del tid nella prima riga dell'handoff (`0` = definizione di milestone).
+- Handoff da deviazione del task X: la creazione di `X.1`, `X.2`, … è riservata ai casi in cui serve un nuovo task separato o `X` ha lavoro parziale già completato; se `X` non è stato eseguito (`Done` assente/`none`) può essere aggiornato direttamente. Il discriminante è l'ultimo componente del tid nella prima riga dell'handoff (`0` = definizione di milestone).
 - Il parser accetta `M.0` e lo ordina prima di `M.1`.
 
 #### Task M.0 (TDM 1.4 D2-D3)
@@ -720,7 +720,7 @@ Il formato è `[<solution-id>-<alias>-<tid>]`, con il tid completato (esempio: `
 
 ### 12.7 Accesso al piano e co-evoluzione della mappa architetturale
 
-Il piano è di proprietà dell'utente. Il plan-executor riceve solo il task corrente. Leggono il piano, perché il manifest lo include, i soli ruoli plan-definer e plan-updater, e lo modificano esclusivamente con `plan-apply.py`: il tool valida il candidato o le modifiche con la diagnostica dell'estrattore, si ferma lasciando il piano intatto in caso di errori, e rifiuta di cambiare i task già completati.
+Il piano è di proprietà dell'utente. Il plan-executor riceve solo il task corrente. Leggono il piano, perché il manifest lo include, i soli ruoli plan-definer e plan-updater, e lo modificano esclusivamente con `plan-apply.py`: il tool valida il candidato o le modifiche con la diagnostica dell'estrattore, si ferma lasciando il piano intatto in caso di errori, e rifiuta di cambiare i task già completati (`tid < current`, oppure `tid == current` solo quando l'handoff dichiara lavoro già completato sotto `## Done`).
 
 Nelle skill di piano (`plan-common`, `plan-definer`, `plan-updater`), la modifica a confini, moduli, dipendenze o contratti richiede la co-evoluzione della mappa architetturale sintetica e delle relative dipendenze di contesto (`##### Extra Startup Files`), mantenendo `SOLUTION_GOVERNANCE.md` minimale e invariata. `SOLUTION_GOVERNANCE.md` non viene mai modificata dai tool.
 

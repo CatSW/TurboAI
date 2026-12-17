@@ -2,8 +2,8 @@
 title: plan-common
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.3.0
-updated: 2026-12-13
+version: 1.4.0
+updated: 2026-12-17
 audience: LLM
 mode: Shared module (included by plan-definer and plan-updater)
 ---
@@ -18,7 +18,7 @@ mode: Shared module (included by plan-definer and plan-updater)
 - Tasks of milestone M are `M.1`, `M.2`...: the second level is the sequence inside the milestone.
 - Third level only for insertions between existing tasks: `3.1.1`, `3.1.2`.
 - `M.0` is the milestone definition task (section below). The tasks it defines are `M.1`...`M.n`, never `M.0.1`.
-- Handoff from a deviation of task X (executor §5): inserted tasks are `X.1`, `X.2`...
+- Handoff from a deviation of task X (executor §5): if `X` has not been executed (`Done` absent or `none`), `X` may be updated directly and `X.1`, `X.2`... are created only when a separate new task is needed; if `X` already has completed work, `X` stays untouched and inserted tasks are `X.1`, `X.2`...
 - Discriminant: last component of the `tid:` on the handoff's first line; `0` = milestone definition, anything else = deviation.
 
 ## Task anatomy

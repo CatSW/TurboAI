@@ -88,8 +88,12 @@ Remaining: the rest of 1.1
 STATE = {"channel": "B", "role": "plan-updater", "tid": "1.1", "role-recover": "plan-executor", "solution-id": "TAI"}
 
 
-def handoff_text(tid: str) -> str:
-    return f"tid: {tid}\n## Problem\nx\n## Remaining\nthe rest of {tid}\n"
+def handoff_text(tid: str, done: str | None = None, remaining: str | None = None) -> str:
+    parts = [f"tid: {tid}", "## Problem", "x"]
+    if done is not None:
+        parts += ["## Done (what the current task already completed)", done]
+    parts += ["## Remaining", remaining if remaining is not None else f"the rest of {tid}"]
+    return "\n".join(parts) + "\n"
 
 
 class Solution:
@@ -130,7 +134,7 @@ class Solution:
         return json.loads(self.state.read_text(encoding="utf-8"))
 
     def run_printed_command(self, out: str) -> None:
-        m = re.search(r"^\s*python artifacts/tai-state\.py (set .*)$", out, re.M)
+        m = re.search(r"^\s*(?:\.\\tais|python artifacts/tai-state\.py) (set .*)$", out, re.M)
         assert m, out
         subprocess.run(
             [sys.executable, str(self.root / ".turbo-ai" / "artifacts" / "tai-state.py"), *m.group(1).split()],
@@ -256,7 +260,8 @@ class PlanApplyTests(unittest.TestCase):
         self.assertIn("--role plan-executor", r.stdout)
 
     def test_last_task_gives_end(self):
-        sol = Solution(self.tmp, state={**STATE, "tid": "2.0"}, handoff=handoff_text("2.0"))
+        sol = Solution(self.tmp, state={**STATE, "tid": "2.0"},
+                       handoff=handoff_text("2.0", done="checks made", remaining="none"))
         r = sol.apply("--edits", sol.edits([]))
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("--role prepare-expert-system --role-recover= --tid end", r.stdout)
@@ -266,18 +271,70 @@ class PlanApplyTests(unittest.TestCase):
         r = sol.apply("--edits", sol.edits([]), "--no-restore")
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertNotIn("tai-state.py set", r.stdout)
+        self.assertNotIn("tais set", r.stdout)
         self.assertFalse(sol.handoff.exists())
 
     def test_completed_task_guard(self):
-        sol = Solution(self.tmp, handoff=handoff_text("1.1"))
-        before = sol.plan.read_text(encoding="utf-8")
-        for old in ("Title: First\n", "Objective: x\n"):  # tid < current, and current with a handoff
-            with self.subTest(old=old):
-                r = sol.apply("--edits", sol.edits([(old, old + "changed\n")]))
+        for handoff in (
+            handoff_text("1.1"),
+            handoff_text("1.1", done="none"),
+            handoff_text("1.1", done="implemented part A"),
+        ):
+            with self.subTest(case="tid < current", handoff=handoff), tempfile.TemporaryDirectory() as subtmp:
+                sol = Solution(subtmp, handoff=handoff)
+                before = sol.plan.read_text(encoding="utf-8")
+                r = sol.apply("--edits", sol.edits([("Title: First\n", "Title: First\nchanged\n")]))
                 self.assertEqual(r.returncode, 2, r.stdout)
                 self.assertIn("[GUARD]", r.stdout)
                 self.assertEqual(sol.plan.read_text(encoding="utf-8"), before)
                 self.assertTrue(sol.handoff.exists())
+
+        with self.subTest(case="tid == current with completed work"), tempfile.TemporaryDirectory() as subtmp:
+            sol = Solution(subtmp, handoff=handoff_text("1.1", done="implemented part A"))
+            before = sol.plan.read_text(encoding="utf-8")
+            r = sol.apply("--edits", sol.edits([("Objective: x\n", "Objective: x\nchanged\n")]))
+            self.assertEqual(r.returncode, 2, r.stdout)
+            self.assertIn("[GUARD]", r.stdout)
+            self.assertEqual(sol.plan.read_text(encoding="utf-8"), before)
+            self.assertTrue(sol.handoff.exists())
+
+    def test_current_task_editable_with_handoff_when_not_executed(self):
+        for done_val in (None, "none", "- `none`."):
+            with self.subTest(done=done_val), tempfile.TemporaryDirectory() as subtmp:
+                sol = Solution(subtmp, handoff=handoff_text("1.1", done=done_val))
+                r = sol.apply("--edits", sol.edits([("Objective: x\n", "Objective: revised\n")]))
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn("Objective: revised", sol.plan.read_text(encoding="utf-8"))
+                self.assertFalse(sol.handoff.exists())
+                self.assertIn("--role plan-executor --role-recover= --tid 1.1", r.stdout)
+                sol.run_printed_command(r.stdout)
+                self.assertEqual(sol.state_data()["tid"], "1.1")
+
+    def test_handoff_done_none_with_new_task_advances_to_x1(self):
+        sol = Solution(self.tmp, handoff=handoff_text("1.1", done="none"))
+        edits = sol.edits([("## M2 — Next", NEW_TASKS + "## M2 — Next")])
+        r = sol.apply("--edits", edits)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('<task tid="1.1.1">', sol.plan.read_text(encoding="utf-8"))
+        self.assertIn("--role plan-executor --role-recover= --tid 1.1.1", r.stdout)
+
+    def test_handoff_updates_current_and_adds_x1_keeps_current_tid(self):
+        sol = Solution(self.tmp, handoff=handoff_text("1.1", done="none"))
+        edits = sol.edits([
+            ("Objective: x\n", "Objective: revised\n"),
+            ("## M2 — Next", NEW_TASKS + "## M2 — Next"),
+        ])
+        r = sol.apply("--edits", edits)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("--role plan-executor --role-recover= --tid 1.1", r.stdout)
+
+    def test_last_task_updated_directly_with_handoff_keeps_tid(self):
+        sol = Solution(self.tmp, state={**STATE, "tid": "2.0"},
+                       handoff=handoff_text("2.0", done="none"))
+        r = sol.apply("--edits", sol.edits([("Title: Third\n", "Title: Third revised\n")]))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Title: Third revised", sol.plan.read_text(encoding="utf-8"))
+        self.assertIn("--role plan-executor --role-recover= --tid 2.0", r.stdout)
 
     def test_current_task_editable_without_handoff(self):
         sol = Solution(self.tmp)
@@ -345,6 +402,19 @@ class PlanApplyTests(unittest.TestCase):
         r = sol.apply("--edits", sol.edits([("Objective: x\n", "Objective: y\n")]))
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertEqual(sol.plan.read_text(encoding="utf-8"), before)
+
+    def test_suspended_current_task_updated_directly_preserves_tid(self):
+        sol = Solution(
+            self.tmp,
+            state={**STATE, "role-recover": "bug-hunter-killer", "tid-recover": "1.1"},
+            handoff=handoff_text("1.1", done="none"),
+        )
+        r = sol.apply("--edits", sol.edits([("Objective: x\n", "Objective: revised\n")]))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(
+            ".\\tais set --role bug-hunter-killer --role-recover plan-executor --tid 1.1 --tid-recover=1.1",
+            r.stdout,
+        )
 
 
 if __name__ == "__main__":

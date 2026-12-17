@@ -1,7 +1,7 @@
 ---
 title: plan-executor
-version: 1.4.0
-updated: 2026-12-13
+version: 1.5.0
+updated: 2026-12-17
 audience: LLM
 mode: Role plan-executor
 ---
@@ -55,12 +55,13 @@ tid: <current tid>
 ## Problem
 ## Evidence (files, output)
 ## Suggested plan change
-## Done (what the current task already completed)
+## Done (what the current task already completed; `none` if unexecuted so plan-updater can edit this tid directly)
 ## Remaining (what is missing to close the current task, per its actions; `none` if complete)
 ## Commit (partial work committed: yes/no)
 ## Uncommitted files (`git status --short`, or `none`)
 ```
-4. Ask the user to run `.\tais set --role plan-updater --role-recover plan-executor` (`tid`, `tid-recover` and other fields unchanged), then start a new session. Never edit `tai-state.json` yourself.
+4. If the current task has not completed any work (`Done: none`), propose editing `<current tid>` directly in `Suggested plan change` (reserve new `X.1` tasks for when a separate new task or a completion task is needed).
+5. Ask the user to run `.\tais set --role plan-updater --role-recover plan-executor` (`tid`, `tid-recover` and other fields unchanged), then start a new session. Never edit `tai-state.json` yourself.
 
 ## 6. Task M.0 (milestone definition)
 

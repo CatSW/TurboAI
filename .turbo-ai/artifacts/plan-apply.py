@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.2
+# Version 1.3
 """
 Validate and apply a plan change, then print the tai-state command to run next.
 
@@ -177,6 +177,12 @@ def completed_problems(ent, old_model, new_model, current: str, inclusive: bool)
     return problems
 
 
+_EMPTY_DONE_RE = re.compile(
+    r"^(none|nessuno|nessuna|nothing|no|n/a|null|vuoto|-+|—+)$",
+    re.IGNORECASE,
+)
+
+
 def read_handoff(root: Path):
     """(path or None, tid declared on its `tid:` line or None)."""
     p = root / HANDOFF_REL
@@ -184,6 +190,34 @@ def read_handoff(root: Path):
         return None, None
     m = re.search(r"^tid:\s*(\S+)\s*$", p.read_text(encoding="utf-8-sig"), re.M)
     return p, (m.group(1) if m else None)
+
+
+def handoff_completed_work(path: Path) -> bool:
+    """Return True if the handoff declares non-empty completed work under `## Done`."""
+    text = path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+    in_done = False
+    collected: List[str] = []
+    for line in text.splitlines():
+        if not in_done:
+            m = re.match(r"^\s*#{1,6}\s+Done\b(.*)$", line, re.IGNORECASE)
+            if m:
+                in_done = True
+                rest = m.group(1).strip()
+                if rest.startswith(":"):
+                    val = rest[1:].strip()
+                    if val:
+                        collected.append(val)
+        else:
+            if re.match(r"^\s*#{1,6}\s+\S", line):
+                break
+            collected.append(line)
+    if not in_done:
+        return False
+    for raw in collected:
+        cleaned = re.sub(r"^\s*[-*+]\s*", "", raw).strip(" `'\".\t")
+        if cleaned and not _EMPTY_DONE_RE.match(cleaned):
+            return True
+    return False
 
 
 def first_tid_after(ent, tids: List[str], current: str) -> Optional[str]:
@@ -240,7 +274,7 @@ def run(args) -> int:
     if not src_path.is_file():
         raise ApplyError(f"file non trovato: {src_rel}", 1)
 
-    log(f"plan-apply v1.2 | piano: {plan_rel} | modalità: {mode}{' (init)' if args.init else ''}")
+    log(f"plan-apply v1.3 | piano: {plan_rel} | modalità: {mode}{' (init)' if args.init else ''}")
 
     if args.init:
         if plan_path.exists():
@@ -293,17 +327,20 @@ def run(args) -> int:
 
     handoff_path, handoff_tid = read_handoff(root)
     handoff_valid = False
+    handoff_done = False
     if handoff_path is not None and not args.init:
         if handoff_tid and handoff_tid == current:
             handoff_valid = True
-            log(f"handoff: valido (tid {handoff_tid})")
+            handoff_done = handoff_completed_work(handoff_path)
+            done_label = "sì" if handoff_done else "no"
+            log(f"handoff: valido (tid {handoff_tid}, lavoro completato su {handoff_tid}: {done_label})")
         else:
             log(f"WARNING handoff obsoleto: tid {handoff_tid!r} diverso dallo stato {current!r}; ignorato e rimosso")
     else:
         log("handoff: assente")
 
     if old_model is not None and not args.allow_completed_changes:
-        problems = completed_problems(ent, old_model, new_model, current, inclusive=handoff_valid)
+        problems = completed_problems(ent, old_model, new_model, current, inclusive=handoff_done)
         if problems:
             for p in problems:
                 log(f"[GUARD] {p}")
@@ -318,7 +355,20 @@ def run(args) -> int:
         tid = role = None
     else:
         if handoff_valid:
-            tid = first_tid_after(ent, tids, current) or END_TID
+            old_tids_set = set(task_tids(old_model)) if old_model is not None else set()
+            old_b = task_bodies(old_model) if old_model is not None else {}
+            new_b = task_bodies(new_model)
+            nxt = first_tid_after(ent, tids, current)
+            new_task_after = nxt is not None and nxt not in old_tids_set
+            current_modified = (
+                current in old_b and current in new_b and new_b[current] != old_b[current]
+            )
+            if current not in new_b or handoff_done:
+                tid = nxt or END_TID
+            elif new_task_after and not current_modified:
+                tid = nxt
+            else:
+                tid = current
         else:
             tid = current
         role = str(state.get("role-recover", "")).strip() or DEFAULT_ROLE

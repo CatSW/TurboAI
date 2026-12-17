@@ -13,6 +13,7 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+- [5.2.2] Modificabilità diretta del `tid` corrente non ancora eseguito da parte di `plan-updater` e `plan-apply.py` v1.3 (anche con handoff se `Done` è assente/`none`), mantenendo `--tid X` al rientro senza nuovi task dopo `X`; allineate le skill di piano (`plan-updater` v1.4.0, `plan-executor` v1.5.0, `plan-common` v1.4.0), i test unitari (`ToolsTests/UnitTests/PlanRoles/test_plan_roles.py`) e il TDM (`.turbo-ai/docs/TurboAI.md`)
 - [5.2.1] Rettifica formato `<<<FILE path="..." bytes="..." sha256="...">>>` in `.turbo-ai/skills/C/turbo-core.md` (v2.1.0) per compatibilità con `ContextBundler` e `GeneraZip`, e allineamento delle regole comuni rispetto al Canale B
 
 ## [1.5.0] - 2026-12-12
@@ -30,7 +31,7 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 
 - Milestone M3: analisi architetturale con prepare-expert-system ed expert-system, mappa architetturale e co-evoluzione, tracciamento [TAI-OUTCOME], aux-skills.cmd, ruolo documenter con plug-in e allineamento documentale
 - Skill prepare-expert-system: preparazione di basi di conoscenza e mappe architetturali sintetiche tramite lettura mirata on-demand con role-recover predefinito su expert-system
-- Skill expert-system: reverse-engineering mirato sul codice reale e allineamento della mappa architetturale a chiusura piano/milestone o on-demand, mantenuto senza task (NO_TASK_ROLES)
+- Skill expert-system: reverse-engineering mirato sul codice reale e allinea la mappa architetturale a chiusura piano/milestone o on-demand, mantenuto senza task (NO_TASK_ROLES)
 - Formato di mappa architetturale sintetica (< 150-200 righe) con adattamento multi-project e .NET, sezioni obbligatorie e stato esplicito ([IMPLEMENTATO] vs [PIANIFICATO - NON ASSUMERE ESISTENTE])
 - Regola di co-evoluzione della mappa architetturale e delle dipendenze di contesto nelle skill di piano (plan-common, plan-definer, plan-updater)
 - Tracciamento deterministico [TAI-OUTCOME] dell'esito delle operazioni critiche in tai-state.py e startup-llm-session.py verso ToLlm.txt
