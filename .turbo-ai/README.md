@@ -3,8 +3,8 @@ title: Readme - Manuale Utente & Architettura TurboAI
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
 version: 1.6
-versione-turbo-ai: 1.5.0
-updated: 2026-12-12
+versione-turbo-ai: 1.5.1-alpha
+updated: 2026-12-17
 license: MIT
 ---
 

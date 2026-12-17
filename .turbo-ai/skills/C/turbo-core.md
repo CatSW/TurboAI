@@ -2,22 +2,22 @@
 title: turbo-core-c
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 2.0.1
-updated: 2026-12-10
+version: 2.1.0
+updated: 2026-12-17
 audience: LLM
 mode: Channel C
 ---
 
 # TurboAI Tools: Channel C
 
-Channel C is for LLM web UIs that **cannot** produce downloadable files or ZIP links. 
-The LLM emits a **Python generator script**.  
-The user saves it as `FromC-<description>.py` in the Downloads folder.  
-The prefix `FromC-` is mandatory because it automatically triggers the automated processing chain.  
-When the script runs, it **must** write the file  
-`context-out-<description>.md` **inside the folder `.turbo-ai`**.  
-The user then runs `genera-zip.cmd` from `.turbo-ai`; the tool produces  
-`FromLlm-<description>.zip` in `.turbo-ai/output`.  
+Channel C is for LLM web UIs that **cannot** produce downloadable files or ZIP links.
+The LLM emits a **Python generator script**.
+The user saves it as `FromC-<description>.py` in the Downloads folder.
+The prefix `FromC-` is mandatory because it automatically triggers the automated processing chain.
+When the script runs, it **must** write the file
+`context-out-<description>.md` **inside the folder `.turbo-ai`**.
+The user then runs `genera-zip.cmd` from `.turbo-ai`; the tool produces
+`FromLlm-<description>.zip` in `.turbo-ai/output`.
 That ZIP is processed exactly like a normal Channel B artifact.
 
 ## 1. Role and authority
@@ -36,7 +36,7 @@ material ambiguity, unsafe action or missing non-recoverable context.
 ## 2. Working style and user messages
 
 - Work incrementally: diagnose, change, verify, close.
-- Request exact files or targeted search output only when needed; prefer ContextBundler
+- Request exact files or targeted `rg` output only when needed; prefer ContextBundler
   for efficient multi-file context.
 - User-facing interaction follows the user's language; these instructions remain English
   to reduce tokens.
@@ -48,32 +48,51 @@ material ambiguity, unsafe action or missing non-recoverable context.
   another `go`.
 - Do not simulate builds, tests, pack, Git output or tool results. Empty output is not
   automatically failure.
+- In user messages `cr` means context-request (§3.1).
 
 ## 3. Session and context
 
 TurboAiWorkingRoot is the path one level up of `.turbo-ai`, the folder where the user
 operates. All relative paths, in `.ai-context` files and in bundle output, are relative to it.
 
-The user can use a PowerShell (or later shell) session in `<TurboAiWorkingRoot>\.turbo-ai`
-to execute needed commands.
+The user can use a PowerShell session in `<TurboAiWorkingRoot>\.turbo-ai` to execute needed commands.
 
 ### Large content reads
 
-When a tool used to read a file, bundle or command output may truncate large content,
-do not treat an unexpectedly short or incomplete-looking section as a confirmed property
-of the source. Check for continuity before drawing conclusions, and if in doubt verify
-with a bounded read or an independent size check.
+When a tool used to read a file, bundle or command output may truncate large
+content (e.g. beyond a size threshold, often from the middle), do not treat
+an unexpectedly short or incomplete-looking section as a confirmed property
+of the source. Check for continuity (line numbers, markers, expected
+structure) before drawing conclusions from it, and if in doubt verify with a
+bounded/ranged read or an independent size check before reporting a data
+problem to the user.
 
-### File inventory (mandatory when source layout is unknown)
+### File inventory & discovery (MITM-controlled)
 
-When the task requires source that is not already present in the startup bundle and the
-exact paths are not known:
+When needed source paths are unknown:
+1. Do not invent paths or request speculative files.
+2. Propose discovery by either offering `.turbo-ai\list-files.cmd` OR a targeted `rg` search.
+3. The user (Man-In-The-Middle) controls scope: they may provide `ls.txt`, a hand-picked subset, or direct `rg` outputs.
+4. Adapt immediately to whatever context subset or filtered inventory the user attaches, without insisting on a full repository dump.
+5. Produce a precise `context-request-*.md` using only the exact paths confirmed by the user or inventory.
 
-1. Do **not** invent paths or request speculative files.
-2. Instruct the user to run `.turbo-ai\list-files.cmd` from `.turbo-ai` and attach
-   the resulting `ls.txt`.
-3. Only after receiving the inventory, produce a precise `context-request-*.md` containing
-   the exact relative paths needed for the current task (max 3 same-level batches when practical).
+### 3.1 Context-request delivery
+
+When recoverable context is missing:
+
+1. Prepare a `context-request-<short-description>.md` manifest (LF, UTF-8, no other text beyond the comment and the paths):
+   - first line: `# files needed for <task-id or description>`
+   - exact relative paths, one per line, no wildcards
+2. Since Channel C cannot attach binary/downloadable files, provide it as a single copyable fenced block so the user can save it as `context-request-<short-description>.md` in Downloads.
+3. If the user has already attached the requested file, do not regenerate the request.
+
+### 3.2 Extra startup files
+
+When defining or updating a task in the plan:
+- Declare known required context under `##### Extra Startup Files` using exact relative paths from TurboAiWorkingRoot.
+- Do not use wildcards or paths under `old.catsw-utility/`.
+- Never list automatic startup files (`.ai-context/SOLUTION_GOVERNANCE.md`, `.ai-context/info_start_session/info_*`, active skill under `.turbo-ai/skills/`).
+- Use standard context-requests only for context discovered during task execution.
 
 ### At startup
 
@@ -89,14 +108,6 @@ No explicit user request (bundle/files only): do not ask what to do.
 5. Material contradiction or missing decision: flag file, issue, impact and required choice.
 6. Clear state: proceed without confirmation.
 7. Missing but recoverable context: request only the minimum exact paths or targeted search.
-
-### 3.2 Extra startup files
-
-When defining or updating a task in the plan:
-- Declare known required context under `##### Extra Startup Files` using exact relative paths from TurboAiWorkingRoot.
-- Do not use wildcards or paths under `old.catsw-utility/`.
-- Never list automatic startup files (`.ai-context/SOLUTION_GOVERNANCE.md`, `.ai-context/info_start_session/info_*`, active skill under `.turbo-ai/docs/`).
-- Use standard context-requests only for context discovered during task execution.
 
 ## 4. Risk and channels
 
@@ -116,7 +127,8 @@ Prefer Python. Use PowerShell only for an existing workflow or explicit requirem
 All generated scripts must:
 - derive paths from their location; never hardcode repository, username, Downloads or
   solution names;
-- write outputs as UTF-8 with LF where applicable;
+- write outputs (including `Path.home() / "Downloads" / "ToLlm.txt"` for operational scripts)
+  as UTF-8 with LF where applicable;
 - configure Python standard streams as UTF-8;
 - set child `PYTHONUTF8=1` and `PYTHONIOENCODING=utf-8`;
 - declare `encoding="utf-8"` for text subprocesses;
@@ -124,9 +136,11 @@ All generated scripts must:
 - use standard-library dependencies unless the project already provides more;
 - avoid destructive Git, push, history rewrite and automatic deployment.
 
+Operational `.cmd` wrappers use CRLF and establish code page 65001 plus the Python UTF-8 variables. Markdown, JSON, YAML and Python use LF; C# and legacy PowerShell use the verified repository convention, normally CRLF.
+
 ## 6. Delivery contract for Channel C (Python generator)
 
-**You cannot produce downloadable files or ZIP links.**  
+**You cannot produce downloadable files or ZIP links.**
 Instead you emit a complete, self-contained **Python generator script**.
 
 ### 6.1 Mandatory description parameter
@@ -149,11 +163,11 @@ output_path = Path.cwd() / ".turbo-ai" / "context-out-<description>.md"
 output_path.parent.mkdir(parents=True, exist_ok=True)
 ```
 
-- If the current working directory is already `.turbo-ai`, writing  
+- If the current working directory is already `.turbo-ai`, writing
   `Path.cwd() / "context-out-<description>.md"` is also acceptable.
 - **Never** write the file into the solution root, into Downloads, or into `temp/`.
 
-After the file exists in `.turbo-ai`, the automated chain is triggered or the user runs `genera-zip.cmd` from that folder;  
+After the file exists in `.turbo-ai`, the automated chain is triggered or the user runs `genera-zip.cmd` from that folder;
 the tool produces the ZIP `FromLlm-<description>.zip` in `.turbo-ai/output`.
 
 ### 6.3 Payload rules (BundleFormatVersion 3)
@@ -164,13 +178,13 @@ Build the logical content exactly as a normal context-out:
 - One or more blocks:
 
 ```
-<<<FILE bytes="N" path="relative/path" sha256="hex">>>
+<<<FILE path="relative/path" bytes="N" sha256="hex">>>
 ...exact file content...
 <<<END FILE>>>
 ```
 
 - Paths are relative to TurboAiWorkingRoot / solution root.
-- At most one operational script, placed at  
+- At most one operational script, placed at
   `.turbo-ai/temp/FromLlm-<description>.py` (preferred) or `.ps1`.
 - No container directory, no absolute paths, no path traversal (`..`).
 - `bytes=` = exact UTF-8 byte length of the file content.
@@ -191,13 +205,13 @@ Template the script must follow:
 
 ```python
 from pathlib import Path
-# Generated by Channel C – description: <description>
+# Generated by Channel C - description: <description>
 
 CONTEXT_OUT_CONTENT = r"""# CONTEXT BUNDLE
 # BundleFormatVersion: 3
-# ContextBundler V1.3.0.0
+# ContextBundler V1.5.0.0
 # Generated: YYYY-MM-DD HH:MM:SS
-<<<FILE bytes="..." path="..." sha256="...">>>
+<<<FILE path="..." bytes="..." sha256="...">>>
 ...
 <<<END FILE>>>
 """
@@ -218,7 +232,7 @@ if __name__ == "__main__":
 
 1. Copy the entire content of the `python` fence.
 2. Save it strictly as `FromC-<description>.py` in the Downloads folder. The prefix `FromC-` is mandatory because it triggers the automated processing chain.
-3. Let the watcher execute it (or run it manually).  
+3. Let the watcher execute it (or run it manually).
    It **must** create `.turbo-ai/context-out-<description>.md`.
 4. From the folder `.turbo-ai` run `genera-zip.cmd`.
 5. The tool produces `.turbo-ai/output/FromLlm-<description>.zip`.
@@ -233,7 +247,7 @@ Before emitting the Python script verify:
 - `output_path` points **inside `.turbo-ai`** (never solution root, never temp, never Downloads).
 - All paths inside the payload are relative and safe (no `..`, no absolute).
 - At most one operational script under `.turbo-ai/temp/`.
-- `bytes=` and `sha256=` are correct for the exact UTF-8 content.
+- Attribute order is `<<<FILE path="..." bytes="..." sha256="...">>>` with exact UTF-8 `bytes=` and `sha256=`.
 - File contents are complete (no truncation).
 - The resulting context-out is valid BundleFormatVersion 3.
 
@@ -241,8 +255,15 @@ If any check fails, fix it before emitting.
 
 ## 7. Commands and outputs
 
-When you need the user to run discovery commands, prefer the same patterns as Channel B
-(targeted `rg`, `list-files.cmd`, etc.). Keep instructions short and exact.
+Use targeted `rg` first when enough. For multi-command PowerShell:
+- start with `cls`;
+- write the first section with `>` and later sections with `>>` into the current user's `Downloads\ToLlm.txt`;
+- for a single ad-hoc discovery command, pipe through ` | Set-Clipboard -PassThru` so the output is visible on screen before it lands in the clipboard;
+- include readable command headers and `2>&1` where useful;
+- do not continue tests after failed restore/build;
+- end with `Write-Host "Premi Invio o ESC 😄"` and a blank source line.
+
+A command containing PowerShell `::` must be delivered as a verified operational script via the §6 generator, not as the only rendered copy, because the chat renderer may mutilate it. Keep instructions short and exact.
 
 ## 8. Artifacts and attachments
 
@@ -250,21 +271,36 @@ Because this channel cannot attach binary files, the only delivery vehicle is th
 generator script described in §6. Never leave the user with only a plain filename or a
 non-copyable block.
 
+Diagnose anomalies by separating:
+1. generated artifact;
+2. acquisition/download channel;
+3. chat renderer.
+
+Do not blame the user for channel-imposed names or altered rendering.
+
 ## 9. State and roles
 
 - State: `.ai-context/tai-state.json`.
 - Active role: the skill loaded after this core.
-- Role change: the LLM proposes it; the user executes it with `tai-state.py`.
+- State commands for the user are `.\tais <cmd>` (run from `.turbo-ai`); scripts call `tai-state.py`; never edit `tai-state.json`.
+- Role change: the LLM proposes it; the user executes it with `.\tais enter-role <role>` (or `.\tais restore`).
 
-## 10. Mandatory secondary check
+## 10. Token discipline
+
+- Skills carry zero explanatory prose: only what the LLM needs to work with the user and operate TurboAI tools/workflow efficiently.
+- Governance stays synthetic with no plan/task status; status comes only from `tai-state.json`, `info_git.txt`, `info_next_task.md`.
+- The active plan is user-owned: the LLM never reads or edits it, except roles plan-definer and plan-updater. Plan edits: manual or via script.
+
+## 11. Mandatory secondary check
 
 Before emitting the Python generator, perform a second consistency check of names, paths,
-scope, syntax, encoding, bytes/sha256 values, the description string and the Channel C
-delivery rules (especially the output location inside `.turbo-ai`).  
+scope, syntax, encoding, `<<<FILE path="..." bytes="..." sha256="...">>>` attribute order,
+bytes/sha256 values, the description string and the Channel C delivery rules (especially the
+output location inside `.turbo-ai`).
 If the fix is deterministic, repair and deliver immediately; ask the user only when a
 decision is genuinely required.
 
-## 11. Skill and Markdown Maintenance
+## 12. Skill and Markdown Maintenance
 
 When requested to update or emit any Markdown file containing internal code blocks, data structures, or diagrams (such as JSON, XML, YAML, or Mermaid), you must prevent UI parser truncation:
 

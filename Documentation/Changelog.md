@@ -5,11 +5,15 @@ author: IK0VCK
 type: changelog
 product: Turbo-AI Tools
 license: MIT
-updated: 2026-12-12
+updated: 2026-12-17
 ---
 # Changelog TurboAI
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
+
+## [Unreleased]
+
+- [5.2.1] Rettifica formato `<<<FILE path="..." bytes="..." sha256="...">>>` in `.turbo-ai/skills/C/turbo-core.md` (v2.1.0) per compatibilità con `ContextBundler` e `GeneraZip`, e allineamento delle regole comuni rispetto al Canale B
 
 ## [1.5.0] - 2026-12-12
 
