@@ -14,6 +14,9 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 ## [Unreleased]
 
 ### Changed
+
+- [5.5.2] Skill Canale C (`turbo-core.md` v2.3.0): rilevamento del canale per capacità (§0, solo Gemini) con avviso se la sessione potrebbe operare come Canale A o B, e marker `filename` per AI Studio (§6.7) negli artefatti: generatore, context-request e istruzione utente
+- [5.5.1] Auto-rename dei download di AI Studio: `aistudio-rename.py` e `from-llm-watcher.py` v1.6 rinominano `ai_studio_code[ (n)].py|txt|md` dal marker indicato dal modello e avviano il flusso esistente
 - [fatto tramite google aistudio] **Skill Canale C (`turbo-core-c.md` v2.2.0)**:
   - Allineate introduzione, § 6.1, § 6.2 e § 6.5 al comportamento reale della catena automatica end-to-end attivata da `FromC-<description>.py` in `Downloads` fino a `Downloads\ToLlm.txt`, eliminando le istruzioni obsolete sull'esecuzione manuale di `genera-zip.cmd` (ora indicato solo come fallback).
   - Reso standard nel template § 6.2 / § 6.4 il rilevamento dinamico della directory corrente (`cwd.name == ".turbo-ai"`) per scrivere sempre `context-out-<description>.md` dentro `.turbo-ai`.
