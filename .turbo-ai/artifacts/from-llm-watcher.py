@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.5
+# Version 1.6
 r"""
 from-llm-watcher.py
 Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
-Version 1.5
+Version 1.6
 
 Monitora %USERPROFILE%\Downloads e, quando arrivano file FromLlm-*, FromC-*.py
 o context-request-*, lancia l'unico orchestratore process-from-llm.cmd
@@ -14,10 +14,16 @@ nella cartella .turbo-ai.
 Lo spostamento effettivo dei file e la sanitizzazione dei nomi "adornati"
 sono responsabilità di process-from-llm.py.
 Questo watcher si limita a rilevare il file stabile e lanciare il .cmd.
+
+Dalla v1.6 riconosce anche i download di Google AI Studio (ai_studio_code*.py|txt|md):
+se aistudio-rename.py (accanto a questo script) e' caricabile, li rinomina in base al
+marker scritto dal modello e lancia subito il flusso esistente sul file rinominato.
+Se il modulo manca o fallisce, il watcher prosegue come prima (solo avviso in log).
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -82,6 +88,34 @@ logging.basicConfig(
 log = logging.getLogger("from-llm-watcher")
 
 # ---------------------------------------------------------------------------
+# Modulo opzionale: auto-rename dei download AI Studio
+# ---------------------------------------------------------------------------
+AISTUDIO_MODULE_PATH = SCRIPT_DIR / "aistudio-rename.py"
+
+
+def load_aistudio_rename():
+    """Carica aistudio-rename.py accanto allo script; None (con avviso) se manca o fallisce."""
+    module_name = "aistudio_rename"
+    if not AISTUDIO_MODULE_PATH.is_file():
+        log.warning("%s non trovato: auto-rename AI Studio disattivato", AISTUDIO_MODULE_PATH.name)
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location(module_name, AISTUDIO_MODULE_PATH)
+        if spec is None or spec.loader is None:
+            raise ImportError("spec non valida")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        spec.loader.exec_module(module)
+        return module
+    except Exception as exc:  # noqa: BLE001 - il watcher deve proseguire comunque
+        sys.modules.pop(module_name, None)
+        log.warning("%s non caricabile (%s): auto-rename AI Studio disattivato", AISTUDIO_MODULE_PATH.name, exc)
+        return None
+
+
+_aistudio = load_aistudio_rename()
+
+# ---------------------------------------------------------------------------
 # Stato
 # ---------------------------------------------------------------------------
 # file_path -> timestamp ultimo lancio
@@ -89,6 +123,8 @@ _last_launch: dict[Path, float] = {}
 # file attualmente in fase di stabilizzazione
 _pending: dict[Path, float] = {}          # path -> size visto l'ultima volta
 _pending_time: dict[Path, float] = {}     # path -> quando abbiamo visto quella size
+# candidati ai_studio_code* esaminati e lasciati intatti: path -> ((mtime_ns, size), retry_at)
+_aistudio_ignored: dict[Path, tuple[tuple[int, int], float]] = {}
 
 # ---------------------------------------------------------------------------
 # Utility
@@ -239,6 +275,14 @@ def get_target_cmd(path: Path) -> Optional[Path]:
     return None
 
 
+def is_aistudio_candidate(path: Path) -> bool:
+    return _aistudio is not None and _aistudio.is_candidate_name(path.name)
+
+
+def is_watched(path: Path) -> bool:
+    return get_target_cmd(path) is not None or is_aistudio_candidate(path)
+
+
 def can_launch(path: Path) -> bool:
     """True se non abbiamo già lanciato di recente sullo stesso file."""
     last = _last_launch.get(path)
@@ -292,7 +336,81 @@ def check_stability(path: Path) -> bool:
     return False
 
 
+def _signature(path: Path) -> tuple[int, int]:
+    st = path.stat()
+    return (st.st_mtime_ns, st.st_size)
+
+
+def _mark_stable(path: Path) -> None:
+    try:
+        _pending[path] = path.stat().st_size
+    except OSError:
+        return
+    _pending_time[path] = time.time() - STABLE_SECONDS - 1
+
+
+def try_process_aistudio(path: Path) -> None:
+    if _aistudio is None:
+        return
+
+    ignored = _aistudio_ignored.get(path)
+    if ignored is not None:
+        sig, retry_at = ignored
+        try:
+            same = _signature(path) == sig
+        except OSError:
+            same = False
+        if same and time.time() < retry_at:
+            _pending.pop(path, None)
+            _pending_time.pop(path, None)
+            return
+
+    if not check_stability(path):
+        return
+    _pending.pop(path, None)
+    _pending_time.pop(path, None)
+
+    try:
+        results = _aistudio.process(DOWNLOADS)
+    except Exception as exc:  # noqa: BLE001
+        log.exception("[AISTUDIO] errore inatteso: %s", exc)
+        results = []
+        had_error = True
+    else:
+        had_error = False
+    renamed = []
+    for r in results:
+        if r.error:
+            had_error = True
+            log.error("[AISTUDIO] %s -> %s: %s", r.source.name, r.target.name, r.error)
+        else:
+            log.info("[AISTUDIO] %s -> %s (duplicati rimossi: %d)", r.source.name, r.target.name, len(r.removed))
+            renamed.append(r.target)
+
+    # File rimasti (senza marker valido o con errore): non rielaborarli finche' non cambiano.
+    retry_at = time.time() + COOLDOWN_SECONDS if had_error else float("inf")
+    remaining = set(_aistudio.find_candidates(DOWNLOADS))
+    for left in remaining:
+        try:
+            _aistudio_ignored[left] = (_signature(left), retry_at)
+        except OSError:
+            pass
+        _pending.pop(left, None)
+        _pending_time.pop(left, None)
+    for stale in [p for p in _aistudio_ignored if p not in remaining]:
+        del _aistudio_ignored[stale]
+
+    # Il target rinominato e' gia' stabile: parte subito il flusso esistente.
+    for target in renamed:
+        _mark_stable(target)
+        try_process(target)
+
+
 def try_process(path: Path) -> None:
+    if is_aistudio_candidate(path):
+        try_process_aistudio(path)
+        return
+
     cmd = get_target_cmd(path)
     if cmd is None:
         return
@@ -312,8 +430,8 @@ def try_process(path: Path) -> None:
 def process_existing() -> None:
     log.info("Scansione file già presenti in Downloads...")
     try:
-        for entry in DOWNLOADS.iterdir():
-            if entry.is_file() and get_target_cmd(entry):
+        for entry in list(DOWNLOADS.iterdir()):
+            if entry.is_file() and is_watched(entry):
                 log.info("File esistente trovato: %s", entry.name)
                 _pending[entry] = entry.stat().st_size
                 _pending_time[entry] = time.time() - STABLE_SECONDS - 1
@@ -333,14 +451,22 @@ def run_with_watchdog() -> None:
         def on_created(self, event):
             if not event.is_directory:
                 p = Path(event.src_path)
-                if get_target_cmd(p):
+                if is_watched(p):
                     log.info("Nuovo file rilevato: %s", p.name)
                     try_process(p)
 
         def on_modified(self, event):
             if not event.is_directory:
                 p = Path(event.src_path)
-                if get_target_cmd(p):
+                if is_watched(p):
+                    try_process(p)
+
+        def on_moved(self, event):
+            # Su Windows una rinomina (es. .crdownload -> nome finale) e' un evento di spostamento.
+            if not event.is_directory:
+                p = Path(event.dest_path)
+                if is_watched(p):
+                    log.info("File rinominato/spostato rilevato: %s", p.name)
                     try_process(p)
 
     observer = Observer()
@@ -375,7 +501,7 @@ def run_with_polling() -> None:
             current: Set[Path] = set()
             try:
                 for entry in DOWNLOADS.iterdir():
-                    if entry.is_file() and get_target_cmd(entry):
+                    if entry.is_file() and is_watched(entry):
                         current.add(entry)
                         if entry not in known:
                             log.info("Nuovo file rilevato: %s", entry.name)
@@ -400,10 +526,11 @@ def run_with_polling() -> None:
 def main() -> int:
     channel = get_channel_letter()
     version = get_turboai_version()
-    print(f"{CLR_CYAN}=== from-llm-watcher V1.5 Avviato - TurboAI V{version} su Canale {channel} ==={CLR_RESET}")
+    print(f"{CLR_CYAN}=== from-llm-watcher V1.6 Avviato - TurboAI V{version} su Canale {channel} ==={CLR_RESET}")
     log.info("Cartella monitorata : %s", DOWNLOADS)
     log.info("Cartella .turbo-ai: %s", CATSW_DIR)
     log.info("Cmd unificato       : %s", PROCESS_CMD.name)
+    log.info("Auto-rename AI Studio: %s", "attivo" if _aistudio is not None else "disattivato")
     log.info("💡 Per personalizzare posizione/dimensione: sposta e ridimensiona la finestra, poi premi Ctrl+C")
 
     if not DOWNLOADS.exists():
