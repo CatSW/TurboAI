@@ -2,8 +2,8 @@
 title: turbo-core-c
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 2.1.0
-updated: 2026-12-17
+version: 2.2.0
+updated: 2026-12-18
 audience: LLM
 mode: Channel C
 ---
@@ -12,13 +12,9 @@ mode: Channel C
 
 Channel C is for LLM web UIs that **cannot** produce downloadable files or ZIP links.
 The LLM emits a **Python generator script**.
-The user saves it as `FromC-<description>.py` in the Downloads folder.
-The prefix `FromC-` is mandatory because it automatically triggers the automated processing chain.
-When the script runs, it **must** write the file
-`context-out-<description>.md` **inside the folder `.turbo-ai`**.
-The user then runs `genera-zip.cmd` from `.turbo-ai`; the tool produces
-`FromLlm-<description>.zip` in `.turbo-ai/output`.
-That ZIP is processed exactly like a normal Channel B artifact.
+The user saves it as `FromC-<description>.py` in the Downloads folder (renaming the downloaded file if the web UI enforces a fixed name).
+The `FromC-` prefix triggers an **end-to-end automated watcher chain**: it runs the generator (writing `context-out-<description>.md` inside `.turbo-ai`), packages and unbundles `FromLlm-<description>.zip`, executes any `.turbo-ai/temp/FromLlm-<description>.py`, and writes the final output to `Downloads\ToLlm.txt`.
+Manual execution of `genera-zip.cmd` and moving the ZIP are only a fallback if the watcher is not active.
 
 ## 1. Role and authority
 
@@ -149,7 +145,7 @@ Instead you emit a complete, self-contained **Python generator script**.
 - The **same exact string** must appear in three places, respecting the exact naming conventions below:
   1. Filename the user saves: `FromC-<description>.py` (The prefix `FromC-` is mandatory to trigger the automated chain).
   2. Context-out file the script writes: `context-out-<description>.md`
-  3. Final ZIP produced by `genera-zip.cmd`: `FromLlm-<description>.zip`
+  3. Final ZIP produced by the automated chain (or `genera-zip.cmd` fallback): `FromLlm-<description>.zip`
 - Never invent a different description inside the script.
 
 ### 6.2 Where the context-out file MUST be written (critical)
@@ -159,16 +155,15 @@ The generator script **must** create the markdown file **inside the folder `.tur
 **Primary rule (use this):**
 
 ```python
-output_path = Path.cwd() / ".turbo-ai" / "context-out-<description>.md"
+cwd = Path.cwd()
+output_path = (cwd / "context-out-<description>.md") if cwd.name == ".turbo-ai" else (cwd / ".turbo-ai" / "context-out-<description>.md")
 output_path.parent.mkdir(parents=True, exist_ok=True)
 ```
 
-- If the current working directory is already `.turbo-ai`, writing
-  `Path.cwd() / "context-out-<description>.md"` is also acceptable.
+- This handles both `TurboAiWorkingRoot` and `.turbo-ai` as current working directory.
 - **Never** write the file into the solution root, into Downloads, or into `temp/`.
 
-After the file exists in `.turbo-ai`, the automated chain is triggered or the user runs `genera-zip.cmd` from that folder;
-the tool produces the ZIP `FromLlm-<description>.zip` in `.turbo-ai/output`.
+The automated chain runs the generator from Downloads, packages `FromLlm-<description>.zip`, and completes unbundling/execution end-to-end (manual `genera-zip.cmd` from `.turbo-ai` is only a fallback).
 
 ### 6.3 Payload rules (BundleFormatVersion 3)
 
@@ -218,7 +213,8 @@ CONTEXT_OUT_CONTENT = r"""# CONTEXT BUNDLE
 
 def main():
     # CRITICAL: the context-out file MUST be written inside .turbo-ai
-    output_path = Path.cwd() / ".turbo-ai" / "context-out-<description>.md"
+    cwd = Path.cwd()
+    output_path = (cwd / "context-out-<description>.md") if cwd.name == ".turbo-ai" else (cwd / ".turbo-ai" / "context-out-<description>.md")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(CONTEXT_OUT_CONTENT.strip() + "\n")
@@ -230,13 +226,11 @@ if __name__ == "__main__":
 
 ### 6.5 User-side procedure (tell the user clearly after the code block)
 
-1. Copy the entire content of the `python` fence.
-2. Save it strictly as `FromC-<description>.py` in the Downloads folder. The prefix `FromC-` is mandatory because it triggers the automated processing chain.
-3. Let the watcher execute it (or run it manually).
-   It **must** create `.turbo-ai/context-out-<description>.md`.
-4. From the folder `.turbo-ai` run `genera-zip.cmd`.
-5. The tool produces `.turbo-ai/output/FromLlm-<description>.zip`.
-6. Move that ZIP to Downloads; the normal process-from-llm / unbundler pipeline will handle it.
+Keep instructions short—do not instruct the user to run `genera-zip.cmd` or move ZIPs unless the watcher is inactive:
+
+1. Copy/download the `python` fence and save it in `Downloads` strictly as `FromC-<description>.py` (rename if the web UI saves a fixed filename; the `FromC-` prefix triggers the full automated chain).
+2. Wait for the watcher to complete processing (it runs the script, handles packaging/unbundling and any operational script, and writes the outcome to `Downloads\ToLlm.txt`), then attach/paste the output if needed.
+3. *(Fallback only if the watcher is not running)*: execute the script, run `genera-zip.cmd` from `.turbo-ai`, and move `.turbo-ai/output/FromLlm-<description>.zip` to `Downloads`.
 
 ### 6.6 Self-check before emission (mandatory)
 

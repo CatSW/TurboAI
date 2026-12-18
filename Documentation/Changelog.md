@@ -5,7 +5,7 @@ author: IK0VCK
 type: changelog
 product: Turbo-AI Tools
 license: MIT
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 # Changelog TurboAI
 
@@ -13,6 +13,10 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+### Changed
+- [fatto tramite google aistudio] **Skill Canale C (`turbo-core-c.md` v2.2.0)**:
+  - Allineate introduzione, § 6.1, § 6.2 e § 6.5 al comportamento reale della catena automatica end-to-end attivata da `FromC-<description>.py` in `Downloads` fino a `Downloads\ToLlm.txt`, eliminando le istruzioni obsolete sull'esecuzione manuale di `genera-zip.cmd` (ora indicato solo come fallback).
+  - Reso standard nel template § 6.2 / § 6.4 il rilevamento dinamico della directory corrente (`cwd.name == ".turbo-ai"`) per scrivere sempre `context-out-<description>.md` dentro `.turbo-ai`.
 - [5.2.2] Modificabilità diretta del `tid` corrente non ancora eseguito da parte di `plan-updater` e `plan-apply.py` v1.3 (anche con handoff se `Done` è assente/`none`), mantenendo `--tid X` al rientro senza nuovi task dopo `X`; allineate le skill di piano (`plan-updater` v1.4.0, `plan-executor` v1.5.0, `plan-common` v1.4.0), i test unitari (`ToolsTests/UnitTests/PlanRoles/test_plan_roles.py`) e il TDM (`.turbo-ai/docs/TurboAI.md`)
 - [5.2.1] Rettifica formato `<<<FILE path="..." bytes="..." sha256="...">>>` in `.turbo-ai/skills/C/turbo-core.md` (v2.1.0) per compatibilità con `ContextBundler` e `GeneraZip`, e allineamento delle regole comuni rispetto al Canale B
 

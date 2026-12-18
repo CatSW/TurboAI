@@ -24,7 +24,8 @@ public partial class App : Application
         }
 
         if (options.Shell?.SelfTest is { } selfTestName
-            && !string.Equals(selfTestName, UploadSelfTest.Name, StringComparison.OrdinalIgnoreCase))
+            && !string.Equals(selfTestName, UploadSelfTest.Name, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(selfTestName, DownloadSelfTest.Name, StringComparison.OrdinalIgnoreCase))
         {
             Console.Error.WriteLine($"Selftest sconosciuto: {selfTestName}");
             Shutdown(ExitBadArguments);

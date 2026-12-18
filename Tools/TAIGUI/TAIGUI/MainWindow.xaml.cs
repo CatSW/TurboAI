@@ -106,9 +106,10 @@ public partial class MainWindow : Window
         int exitCode;
         try
         {
-            exitCode = await UploadSelfTest
-                .RunAsync(Browser.CoreWebView2, shell, Console.Out)
-                .WaitAsync(TimeSpan.FromSeconds(NamedSelfTestTimeoutSeconds));
+            Task<int> selfTest = string.Equals(shell.SelfTest, DownloadSelfTest.Name, StringComparison.OrdinalIgnoreCase)
+                ? DownloadSelfTest.RunAsync(Browser.CoreWebView2, shell, Console.Out)
+                : UploadSelfTest.RunAsync(Browser.CoreWebView2, shell, Console.Out);
+            exitCode = await selfTest.WaitAsync(TimeSpan.FromSeconds(NamedSelfTestTimeoutSeconds));
         }
         catch (Exception ex)
         {
