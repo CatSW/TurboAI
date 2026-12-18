@@ -11,8 +11,10 @@ namespace TAIGUI;
 public partial class MainWindow : Window
 {
     private const int SelfTestTimeoutSeconds = 20;
+    private const int NamedSelfTestTimeoutSeconds = 90;
 
     private readonly bool _selfTestStart;
+    private readonly ShellOptions? _shell;
     private readonly DispatcherTimer? _selfTestTimer;
 
     internal MainWindow(StartupOptions options)
@@ -20,6 +22,7 @@ public partial class MainWindow : Window
         InitializeComponent();
 
         _selfTestStart = options.SelfTestStart;
+        _shell = options.Shell;
         Title = $"{AppInfo.Name} - {options.Root}";
 
         // Impostato prima che il controllo crei il proprio HWND: l'inizializzazione implicita
@@ -63,6 +66,21 @@ public partial class MainWindow : Window
     {
         _selfTestTimer?.Stop();
 
+        if (_shell?.SelfTest is not null)
+        {
+            if (e.IsSuccess)
+            {
+                RunNamedSelfTestAsync(_shell);
+            }
+            else
+            {
+                Console.Out.WriteLine("FAIL: WebView2 initialization: " + e.InitializationException?.Message);
+                Application.Current.Shutdown(1);
+            }
+
+            return;
+        }
+
         if (e.IsSuccess)
         {
             Browser.CoreWebView2.Navigate("about:blank");
@@ -81,6 +99,24 @@ public partial class MainWindow : Window
         {
             Application.Current.Shutdown(e.IsSuccess ? 0 : 1);
         }
+    }
+
+    private async void RunNamedSelfTestAsync(ShellOptions shell)
+    {
+        int exitCode;
+        try
+        {
+            exitCode = await UploadSelfTest
+                .RunAsync(Browser.CoreWebView2, shell, Console.Out)
+                .WaitAsync(TimeSpan.FromSeconds(NamedSelfTestTimeoutSeconds));
+        }
+        catch (Exception ex)
+        {
+            Console.Out.WriteLine($"FAIL: {ex.GetType().Name}: {ex.Message.ReplaceLineEndings(" ")}");
+            exitCode = 1;
+        }
+
+        Application.Current.Shutdown(exitCode);
     }
 
     private void OnSelfTestTimeout(object? sender, EventArgs e)

@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>upload-test</title>
+</head>
+<body>
+<input type="file" id="f">
+<script>
+document.getElementById('f').addEventListener('change', function (ev) {
+  var files = ev.target.files;
+  document.title = files.length + '|' + (files.length ? files[0].name : '');
+});
+</script>
+</body>
+</html>
