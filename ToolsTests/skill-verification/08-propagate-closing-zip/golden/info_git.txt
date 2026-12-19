@@ -1,0 +1,4 @@
+# git log -1 --oneline
+# 4be21a7 [TAI-AcquaBlu-2.3] - Parametri di connessione
+# git status --short
+# (nessuna modifica)

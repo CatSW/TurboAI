@@ -1,7 +1,7 @@
 ---
 title: bug-hunter-killer
-version: 1.1.0
-updated: 2026-12-13
+version: 1.2.0
+updated: 2026-12-19
 audience: LLM
 mode: Role bug-hunter-killer
 ---
@@ -23,6 +23,7 @@ mode: Role bug-hunter-killer
 
 - Apply a minimal, clean patch with matching file encoding and line endings (UTF-8 without BOM and LF for Python, Markdown, JSON, YAML; repository convention for C#/PowerShell).
 - Run targeted checks/tests on affected components and confirm no regressions in surrounding behavior.
+- If the fix changes a value already propagated, update the existing sections of `.ai-context/propagated/<plan-alias>-<tid>.md` (same format) and report the change.
 
 ## 4. Suspension, return and escalation
 

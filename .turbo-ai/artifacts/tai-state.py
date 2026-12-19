@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 2.0
+# Version 2.1
 """
 Read, validate and update .ai-context/tai-state.json (schema v1).
 
@@ -25,6 +25,11 @@ COMMIT_TAG (`[<solution-id>-<alias>-<completed tid>]`) and, with `end`, OPTIONS.
 Active plan and alias are read (read-only) from SOLUTION_GOVERNANCE.md,
 `## Active Plan`; solution-id comes from the state. On any refusal the state
 is left untouched (exit 2).
+If the current task declares `PROPAGATE TO <tid>[, ...]: ...` (TDM 1.5), `advance`
+also requires `.ai-context/propagated/<plan-alias>-<tid>.md` with a non-empty
+`## TO <dest>` section for every declared destination that exists in the plan and
+is still open (S09 otherwise); unknown or already closed destinations only warn
+(`[TAI-DIAG] WARNING S10`). `<plan-alias>` is the kebab-case slug of the alias.
 `enter-role`: bug-hunter-killer saves the current role in `role-recover`
 (unless --recover is given) and the suspended `tid` in `tid-recover` (unless
 already set); prepare-expert-system defaults --recover to expert-system.
@@ -38,7 +43,7 @@ Exit codes: 0 ok; 1 wrong usage; 2 refused or invalid (`[TAI-DIAG] ERROR Sxx: ..
 on stderr, always followed by an ACTION line when a role change is the way out):
 S01 state absent/unreadable/invalid, S04 command not allowed in the current state,
 S05 solution-id or alias missing, S06 active plan missing/unusable,
-S07 git failure, S08 commit subject without the expected tag.
+S07 git failure, S08 commit subject without the expected tag, S09 PROPAGATE TO values missing.
 `set` writes only if the resulting state is valid, atomically (temp file +
 replace), UTF-8 without BOM, LF.
 """
@@ -66,6 +71,17 @@ def _load_extractor():
     spec = importlib.util.spec_from_file_location("extract_next_task", _HERE / "extract-next-task.py")
     mod = importlib.util.module_from_spec(spec)
     sys.modules["extract_next_task"] = mod  # required by dataclass + annotations
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _load_propagated():
+    mod = sys.modules.get("propagated")
+    if mod is not None:
+        return mod
+    spec = importlib.util.spec_from_file_location("propagated", _HERE / "propagated.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["propagated"] = mod  # required by dataclass + annotations
     spec.loader.exec_module(mod)
     return mod
 
@@ -383,6 +399,42 @@ def next_tid_after(plan: Path, tid: str) -> str:
     return END_TID if lines[0] == "(none)" else lines[0]
 
 
+def check_propagation(root: Path, plan: Path, alias: str, tid: str) -> List[str]:
+    """Guard for `PROPAGATE TO` of the task `tid`: Refused S09 when the propagated file or a
+    required destination section is missing. Returns warning lines (unknown or closed destinations)."""
+    prop = _load_propagated()
+    rc, out, err = run_extractor(plan, "--tid", tid)
+    if rc not in (0, 2):
+        raise Refused("S06", f"extract-next-task.py --tid fallito (exit {rc}): {err.strip()}")
+    task_text = out.split("\n", 1)[1] if out.startswith("TID:") else out
+    declared = prop.declared_destinations(task_text)
+    if not declared:
+        return []
+    known = set(plan_tids(plan))
+    cur = tid_key(tid)
+    warnings: List[str] = []
+    required: List[str] = []
+    for dest in declared:
+        if dest not in known:
+            warnings.append(f"[TAI-DIAG] WARNING S10: PROPAGATE TO {dest}: destinazione assente dal piano, nessun valore richiesto")
+        elif tid_key(dest) <= cur:
+            warnings.append(f"[TAI-DIAG] WARNING S10: PROPAGATE TO {dest}: destinazione gia' chiusa, nessun valore richiesto")
+        else:
+            required.append(dest)
+    rel = f".ai-context/propagated/{prop.propagated_filename(prop.slugify_alias(alias), tid)}"
+    missing = [d for d in prop.missing_destinations(task_text, root / rel) if d in required]
+    if missing:
+        listed = ", ".join(missing)
+        raise Refused(
+            "S09",
+            f"PROPAGATE TO senza valori in {rel}: sezione mancante o vuota per {listed}",
+            f"scrivere {rel} (prima riga `tid: {tid}`; per ogni destinazione mancante `## TO <tid>` seguita da righe `- <valore>`), "
+            "includerlo nello ZIP di chiusura e rieseguire advance",
+            warnings,
+        )
+    return warnings
+
+
 def advance(state_path: Path, root: Path, plan_arg: Optional[str], dry_run: bool) -> List[str]:
     data = load_valid_state(state_path)
     role_val = data["role"]
@@ -400,9 +452,11 @@ def advance(state_path: Path, root: Path, plan_arg: Optional[str], dry_run: bool
     plan = active_plan(root, plan_arg)
     nxt = next_tid_after(plan, tid)
     tag = commit_tag(solution_id, alias, tid)
+    warnings = check_propagation(root, plan, alias, tid)
     out = [f"COMPLETED_TID: {tid}", f"NEXT_TID: {nxt}", f"COMMIT_TAG: {tag}"]
     if nxt == END_TID:
         out.append(f"OPTIONS: {NO_TASK_OPTIONS}")
+    out.extend(warnings)
     if dry_run:
         out.append("DRY-RUN: stato non modificato")
         out.append(format_outcome("advance", "OK", 0, diag="none", detail=f"dry-run completed={tid} next={nxt} tag={tag}"))

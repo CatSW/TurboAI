@@ -2,8 +2,8 @@
 title: turbo-core-c
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 2.3.0
-updated: 2026-12-18
+version: 2.4.0
+updated: 2026-12-19
 audience: LLM
 mode: Channel C
 ---
@@ -114,7 +114,7 @@ No explicit user request (bundle/files only): do not ask what to do.
 3. Compare `tai-state.json`, `info_next_task.md`, `info_git.txt`, governance, known baseline
    and current scope.
 4. If `info_next_task.md` contains a `TAI-DIAGNOSTICS` block, report it first and follow the
-   indicated action.
+   indicated action. Its `##### Ereditato dai task chiusi` block, if present, is binding task context.
 5. Material contradiction or missing decision: flag file, issue, impact and required choice.
 6. Clear state: proceed without confirmation.
 7. Missing but recoverable context: request only the minimum exact paths or targeted search.
@@ -195,6 +195,7 @@ Build the logical content exactly as a normal context-out:
 - Paths are relative to TurboAiWorkingRoot / solution root.
 - At most one operational script, placed at
   `.turbo-ai/temp/FromLlm-<description>.py` (preferred) or `.ps1`.
+- A closing payload of a task declaring `PROPAGATE TO` includes `.ai-context/propagated/<plan-alias>-<tid>.md` as a normal `<<<FILE ...>>>` block, written by the generator like the others; `<plan-alias>` = `Alias` under `## Active Plan` of `SOLUTION_GOVERNANCE.md` in kebab-case (ZebraVerde -> zebra-verde).
 - No container directory, no absolute paths, no path traversal (`..`).
 - `bytes=` = exact UTF-8 byte length of the file content.
 - `sha256=` = SHA-256 of the exact UTF-8 bytes of the file content.
@@ -255,6 +256,7 @@ Before emitting the Python script verify:
 - `output_path` points **inside `.turbo-ai`** (never solution root, never temp, never Downloads).
 - All paths inside the payload are relative and safe (no `..`, no absolute).
 - At most one operational script under `.turbo-ai/temp/`.
+- Task declaring `PROPAGATE TO`: the propagated file is in the payload.
 - Attribute order is `<<<FILE path="..." bytes="..." sha256="...">>>` with exact UTF-8 `bytes=` and `sha256=`.
 - File contents are complete (no truncation).
 - The resulting context-out is valid BundleFormatVersion 3.
@@ -299,7 +301,7 @@ Do not blame the user for channel-imposed names or altered rendering.
 
 - State: `.ai-context/tai-state.json`.
 - Active role: the skill loaded after this core.
-- State commands for the user are `.\tais <cmd>` (run from `.turbo-ai`); scripts call `tai-state.py`; never edit `tai-state.json`.
+- State commands for the user are `.\tais <cmd>` (run from `.turbo-ai`); scripts in `.turbo-ai/temp/` call `.turbo-ai/artifacts/tai-state.py` (`Path(__file__).resolve().parent.parent / "artifacts" / "tai-state.py"`); never edit `tai-state.json`.
 - Role change: the LLM proposes it; the user executes it with `.\tais enter-role <role>` (or `.\tais restore`).
 
 ## 10. Token discipline

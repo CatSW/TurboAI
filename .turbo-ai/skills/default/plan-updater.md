@@ -1,7 +1,7 @@
 ---
 title: plan-updater
-version: 1.4.0
-updated: 2026-12-17
+version: 1.5.0
+updated: 2026-12-19
 audience: LLM
 mode: Role plan-updater
 ---
@@ -21,7 +21,7 @@ mode: Role plan-updater
 - Handoff from a deviation of task X (last component of `X` not 0): if X has not been executed yet (`Done` absent or `none`), update X directly and create new tasks (`X.1`, `X.2`...) only when a separate new task is needed. If X already has completed work (`Done` non-empty and not `none`), X stays untouched: insert the new tasks right after X (`X.1`, `X.2`...), never before, and if `Remaining` is not `none` add last a task `X.n` that completes X (`Done` and `Remaining` copied in full, dependencies on the new tasks, the commit state and `Uncommitted files` from the handoff).
 - Handoff written under `bug-hunter-killer` (state `tid` = suspended task X, `tid-recover` set): a deviation of X, same rules. The command printed by `plan-apply.py` handles `tid-recover` (cleared on return to plan-executor; moved to the new `tid` when returning to `bug-hunter-killer` with `role-recover` plan-executor): the user runs it as printed, never edit `tid-recover` by hand.
 - Handoff from `M.0` (last component of the handoff `tid` = 0): insert the new tasks `M.1`...`M.n` right after `M.0`, in the handoff order, and change the milestone heading from `[BOZZA ...]` to `[DETTAGLIATA]`. No completion task (`Remaining` = `none`). `M.0` stays untouched. Each task restates in full the decisions of earlier milestones it must respect.
-- Never renumber, delete or reword closed tasks (`tid < X`), nor `X` itself when it already has completed work (including `M.0`); an unexecuted current task `X` (no handoff, or handoff with `Done` absent/`none`) may be edited directly. Blast-radius check: for each inserted or changed task, scan the later tasks affected by its decisions, paths or keys and propagate them in full. Note problems already covered by later tasks, so the executor opens no duplicates.
+- Never renumber, delete or reword closed tasks (`tid < X`), nor `X` itself when it already has completed work (including `M.0`); an unexecuted current task `X` (no handoff, or handoff with `Done` absent/`none`) may be edited directly. Blast-radius check: for each inserted or changed task, scan the later tasks affected by its decisions, paths or keys: decisions known now are written in full in them; values emerging from execution are declared with `PROPAGATE TO <tid>: <what>`, never copied. When a destination tid is changed or removed, also run `rg -n "TO <tid>" .ai-context/propagated/<plan-alias>-*` and report the files to realign. Note problems already covered by later tasks, so the executor opens no duplicates.
 - Whenever inserted or changed tasks alter boundaries, dependencies, contracts or implementation state, include contextual architectural-map co-evolution and the resulting context dependencies (`Extra Startup Files` / context-requests), keeping `SOLUTION_GOVERNANCE.md` minimal and untouched for task transitions.
 - Documentation tasks must declare a single plug-in (`Role: documenter:<plug-in>`) right after the documented part and list the `doc-notes` of the covered tasks under `##### Extra Startup Files`.
 - Legacy `<next_task>` plan: request `.turbo-ai/aux-skills/plan-legacy-to-task.md` via context-request and apply its rules 1-5 (tags only). Its rule 6 is superseded: set the state with `.\tais set --tid <former current tid>`, never rewrite the file.

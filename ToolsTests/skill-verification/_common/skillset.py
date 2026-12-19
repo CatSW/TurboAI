@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.0
+# Version 1.1
 """
 Risoluzione delle skill di sessione per gli scenari di skill-verification
 (layout M2: skills/<canale>/<nome>.md con fallback su skills/default/).
@@ -35,6 +35,7 @@ SYNC_FILES = (
     "README.md",
     "artifacts/resolve-skills.py",
     "artifacts/tai-state.py",
+    "artifacts/propagated.py",
     "artifacts/startup-llm-session.py",
     "artifacts/extract-next-task.py",
     "artifacts/extract-latest-changelog.py",

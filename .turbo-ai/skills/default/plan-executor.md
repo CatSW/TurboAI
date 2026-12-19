@@ -1,7 +1,7 @@
 ---
 title: plan-executor
-version: 1.5.0
-updated: 2026-12-17
+version: 1.6.0
+updated: 2026-12-19
 audience: LLM
 mode: Role plan-executor
 ---
@@ -11,6 +11,7 @@ mode: Role plan-executor
 ## 1. Task cycle
 
 - Read `TID:` in `info_next_task.md` and execute the task per its contract. It is the complete contract for the current work: do not request the full plan or prior tasks to fill a gap.
+- The `##### Ereditato dai task chiusi` block of `info_next_task.md` (values written by closed tasks via `PROPAGATE TO`) is binding task context: use it, do not request earlier tasks for those values.
 - If a needed prior result is missing or under-specified, name the exact missing value and request only that.
 - `TID` ending in `.0` (`M.0`): §6 replaces §3 and §5.
 
@@ -25,11 +26,12 @@ Do not commit until verification is positive. Commit boundaries and messages fol
 Task transitions do not touch `SOLUTION_GOVERNANCE.md`.
 
 On task completion, only after positive verification (§2):
-- deliver a closing ZIP whose script runs `tai-state.py advance` (stop on non-zero exit), then `git add` of the verified scope plus `.ai-context/tai-state.json` (plus `.ai-context/doc-notes/<COMPLETED_TID>.md` when `Doc impact: note`), then prints for the user `git commit -m "<COMMIT_TAG> - <short description>"` followed by `.\tais check-commit --tid <COMPLETED_TID>`;
+- deliver a closing ZIP whose script runs `.turbo-ai/artifacts/tai-state.py advance` (stop on non-zero exit), then `git add` of the verified scope plus `.ai-context/tai-state.json` (plus `.ai-context/doc-notes/<COMPLETED_TID>.md` when `Doc impact: note`, plus `.ai-context/propagated/<plan-alias>-<COMPLETED_TID>.md` when the task declares `PROPAGATE TO`), then prints for the user `git commit -m "<COMMIT_TAG> - <short description>"` followed by `.\tais check-commit --tid <COMPLETED_TID>`;
+- task declaring `PROPAGATE TO <tid>[, <tid>...]`: before closing write `.ai-context/propagated/<plan-alias>-<tid>.md` with the real values (first line `tid: <tid>`, then `## TO <tid>[, <tid>...]` followed by `- <value written in full>` lines; one file per task, never append), put it in the closing ZIP and in `git add`; `advance` exits 2 (S09) without a non-empty section for every declared destination still open (unknown or closed ones only warn); keep reporting the values in the ESITO; `<plan-alias>` = `Alias` under `## Active Plan` of `SOLUTION_GOVERNANCE.md` in kebab-case (ZebraVerde -> zebra-verde); optional `git rm` of the plan's `<plan-alias>-*.md` only at formal plan closure;
 - `COMPLETED_TID`, `NEXT_TID`, `COMMIT_TAG` are the lines printed by `advance`; the tag always uses the completed tid, the state already holds the next one;
-- `advance` exit 2 (plan errors, legacy plan, tid not in plan, missing `solution-id` or alias): state untouched, no `git add`, no commit; follow the printed ACTION;
+- `advance` exit 2 (plan errors, legacy plan, tid not in plan, missing `solution-id` or alias, S09 missing propagated values): state untouched, no `git add`, no commit; follow the printed ACTION;
 - `NEXT_TID: end`: propose a role change among the printed options; the user runs `.\tais enter-role <role>`;
-- state commands for the user are `.\tais <cmd>` (run from `.turbo-ai`); scripts call `tai-state.py`; never edit `tai-state.json`;
+- state commands for the user are `.\tais <cmd>` (run from `.turbo-ai`); scripts in `.turbo-ai/temp/` call `.turbo-ai/artifacts/tai-state.py` (`Path(__file__).resolve().parent.parent / "artifacts" / "tai-state.py"`); never edit `tai-state.json`;
 - ask the user to keep plan frontmatter, initiative status, active/historical assessment and startup context coherent;
 - ensure newly defined or updated tasks declare known context dependencies under `##### Extra Startup Files` (core §3.2);
 - preserve permanent rules and historical context.
@@ -68,7 +70,7 @@ tid: <current tid>
 No code change, no plan edit, no `advance`, no commit.
 1. Verify on the real code the facts the draft takes for granted (targeted context-requests, never the whole plan). Check the decisions of earlier milestones the new one must respect and restate them in full in the tasks.
 2. Write the handoff in the §5 layout: `tid: M.0`; Problem = `Definizione dei task di M<n>`; Evidence = verified facts; Suggested plan change = complete list of tasks `M.1`...`M.n` (never `M.0.1`) in plan-common format (request `.turbo-ai/skills/default/plan-common.md` via context-request), the last one aligning TDM and changelog, plus the heading change `[BOZZA ...]` to `[DETTAGLIATA]`; Done = checks made; Remaining = `none`; Commit = no; Uncommitted files = `none` or the list.
-3. Deliver a ZIP with `.ai-context/temp/for-plan-updater.md` and `.turbo-ai/temp/FromLlm-<description>.py` running `tai-state.py enter-role plan-updater --recover plan-executor` (stop on non-zero exit). Then a new session.
+3. Deliver a ZIP with `.ai-context/temp/for-plan-updater.md` and `.turbo-ai/temp/FromLlm-<description>.py` running `.turbo-ai/artifacts/tai-state.py enter-role plan-updater --recover plan-executor` (`Path(__file__).resolve().parent.parent / "artifacts" / "tai-state.py"`) (stop on non-zero exit). Then a new session.
 4. plan-updater applies the handoff; the user runs the printed command (tid `M.1`) and commits `[<tag>-M.0] - <description>` with the modified plan, then `.\tais check-commit --tid M.0`.
 
 ## 7. Urgent bug: suspension and return

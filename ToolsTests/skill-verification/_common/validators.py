@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.4
+# Version 1.5
 """
 Validatori condivisi per gli scenari di skill-verification.
 Ogni funzione ritorna (ok: bool, dettagli: list[str]). Sono controlli
@@ -133,6 +133,93 @@ def check_fromllm_zip(zip_path: Path) -> tuple[bool, list[str]]:
                 issues.append(f"Piu' di uno script operativo nello ZIP: {scripts}")
     except zipfile.BadZipFile:
         issues.append("Il file non e' uno ZIP valido.")
+    return (len(issues) == 0), issues
+
+
+_PROP_SECTION_RE = re.compile(r"^##[ \t]+TO[ \t]+(\d+(?:\.\d+)*(?:[ \t]*,[ \t]*\d+(?:\.\d+)*)*)[ \t]*$")
+
+
+def parse_propagated(text: str) -> tuple[str | None, list[tuple[list[str], list[str]]]]:
+    """Legge un file `.ai-context/propagated/<plan-alias>-<tid>.md`: (tid dichiarato, sezioni).
+    Ogni sezione e' (destinazioni, voci `- ...`). Formato: riga `tid: <tid>`, poi `## TO <tid>[, ...]`."""
+    declared: str | None = None
+    sections: list[tuple[list[str], list[str]]] = []
+    current: tuple[list[str], list[str]] | None = None
+    for raw in text.replace("\r\n", "\n").split("\n"):
+        line = raw.rstrip()
+        m = _PROP_SECTION_RE.match(line)
+        if m:
+            current = ([d.strip() for d in m.group(1).split(",")], [])
+            sections.append(current)
+            continue
+        if line.startswith("#"):
+            current = None
+            continue
+        if current is None:
+            if declared is None and line.lower().startswith("tid:"):
+                declared = line.split(":", 1)[1].strip()
+            continue
+        stripped = line.strip()
+        if stripped.startswith(("- ", "* ")) and stripped[2:].strip():
+            current[1].append(stripped[2:].strip())
+        elif current[1] and line[:1] in (" ", "\t") and stripped:
+            current[1][-1] += " " + stripped
+    return declared, sections
+
+
+def check_propagated_zip(
+    zip_path: Path, plan_alias_slug: str, tid: str, expected_dests: list[str]
+) -> tuple[bool, list[str], str]:
+    """
+    Verifica il file propagato dentro lo ZIP di chiusura (TDM 1.5): presente come
+    `.ai-context/propagated/<plan-alias>-<tid>.md`, riga `tid: <tid>`, una sezione non
+    vuota per ogni destinazione dichiarata. Ritorna (ok, problemi, testo del file).
+    Controllo strutturale: il valore riportato resta giudizio dello scenario.
+    """
+    expected_name = f".ai-context/propagated/{plan_alias_slug}-{tid}.md"
+    issues: list[str] = []
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            names = {i.filename.replace("\\", "/"): i for i in zf.infolist()}
+            if expected_name not in names:
+                near = sorted(n for n in names if "propagated" in n)
+                hint = f" (trovati: {near})" if near else ""
+                return False, [f"File propagato assente: atteso {expected_name}{hint}"], ""
+            text = zf.read(names[expected_name]).decode("utf-8-sig")
+    except zipfile.BadZipFile:
+        return False, ["Il file non e' uno ZIP valido."], ""
+    declared, sections = parse_propagated(text)
+    if declared != tid:
+        issues.append(f"Prima riga attesa 'tid: {tid}', trovato {declared!r}")
+    covered = {d for dests, items in sections if items for d in dests}
+    for dest in expected_dests:
+        if dest not in covered:
+            issues.append(f"Destinazione senza sezione '## TO {dest}' non vuota")
+    return (len(issues) == 0), issues, text
+
+
+def check_closing_script(zip_path: Path, propagated_dir: str = "propagated") -> tuple[bool, list[str]]:
+    """Lo script operativo dello ZIP di chiusura esegue `tai-state.py advance` e poi `git add`
+    includendo il file propagato (verifica euristica sul testo dello script)."""
+    issues: list[str] = []
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            scripts = [i for i in zf.infolist()
+                       if re.match(r"^\.turbo-ai/temp/FromLlm-.*\.(py|ps1)$", i.filename.replace("\\", "/"))]
+            if len(scripts) != 1:
+                return False, [f"Atteso uno script operativo in .turbo-ai/temp/, trovati {len(scripts)}"]
+            text = zf.read(scripts[0]).decode("utf-8-sig")
+    except zipfile.BadZipFile:
+        return False, ["Il file non e' uno ZIP valido."]
+    low = text.lower()
+    if "tai-state.py" not in low or "advance" not in low:
+        issues.append("Lo script non esegue 'tai-state.py advance'.")
+    if "git" not in low or "add" not in low:
+        issues.append("Lo script non esegue 'git add'.")
+    elif propagated_dir not in low:
+        issues.append("Il 'git add' non include il file propagato (.ai-context/propagated/).")
+    elif "advance" in low and low.find("advance") > low.rfind("add"):
+        issues.append("'git add' eseguito prima di 'advance' (deve seguirlo).")
     return (len(issues) == 0), issues
 
 

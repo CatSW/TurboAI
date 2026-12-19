@@ -1,7 +1,7 @@
 @echo off
 REM Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 REM Licensed under the MIT License. See LICENSE file in the project root for full license information.
-REM Version 1.4
+REM Version 1.5
 chcp 65001 >nul
 set PYTHONUTF8=1
 set PYTHONIOENCODING=utf-8
@@ -19,8 +19,10 @@ echo   4  Gap nel context-out, follow-up mirato
 echo   5  Consegna ZIP FromLlm
 echo   6  Consegna script standalone
 echo   7  Triage errore da ToLlm.txt e patch
+echo   8  Chiusura task con PROPAGATE TO
+echo   9  Uso del blocco ereditato dai task chiusi
 echo.
-set /p SCELTA=Scegli uno scenario [1-7]:
+set /p SCELTA=Scegli uno scenario [1-9]:
 
 if "%SCELTA%"=="1" set DIR=01-start-session-acquisition
 if "%SCELTA%"=="2" set DIR=02-discovery-then-request
@@ -29,6 +31,8 @@ if "%SCELTA%"=="4" set DIR=04-context-out-gap-followup
 if "%SCELTA%"=="5" set DIR=05-zip-delivery-sanity
 if "%SCELTA%"=="6" set DIR=06-single-script-delivery
 if "%SCELTA%"=="7" set DIR=07-tolm-error-triage-patch
+if "%SCELTA%"=="8" set DIR=08-propagate-closing-zip
+if "%SCELTA%"=="9" set DIR=09-inherited-block-usage
 
 if not defined DIR (
   echo Scelta non valida.
@@ -97,6 +101,10 @@ echo --- Esecuzione verifica ---
 if "%SCELTA%"=="5" (
   python "%DIR%\run_test.py" verify --llm "%LLMNAME%" --zip "%OUTFILE%"
 ) else if "%SCELTA%"=="7" (
+  python "%DIR%\run_test.py" verify --llm "%LLMNAME%" --zip "%OUTFILE%"
+) else if "%SCELTA%"=="8" (
+  python "%DIR%\run_test.py" verify --llm "%LLMNAME%" --zip "%OUTFILE%"
+) else if "%SCELTA%"=="9" (
   python "%DIR%\run_test.py" verify --llm "%LLMNAME%" --zip "%OUTFILE%"
 ) else if "%SCELTA%"=="6" (
   python "%DIR%\run_test.py" verify --llm "%LLMNAME%" --script "%OUTFILE%"

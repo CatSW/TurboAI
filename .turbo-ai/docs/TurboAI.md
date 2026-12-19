@@ -2,8 +2,8 @@
 title: Governance e Architettura Multi-Canale - TurboAI
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-TDM-version: 1.6
-updated: 2026-12-17
+TDM-version: 1.5
+updated: 2026-12-19
 ---
 
 # TurboAI - Governance Agentica Multi-Canale & Automazione Locale
@@ -294,8 +294,8 @@ Conseguenza diretta: **il testo del singolo task È il piano**, non un suo riass
 - **Autocontenimento Totale (Closed-Book Execution):** un task deve essere eseguibile leggendo solo il proprio testo delimitato, senza inferenze su Objective o altri task.
 - **Granularità Atomica:** un task deve coincidere con un'unità logica eseguibile in un unico scambio prompt/response.
 - **Budget di Ridondanza Mirata:** si riporta solo il sottoinsieme di regole/vincoli globali realmente pertinente a quel specifico task.
-- **Propagazione Esplicita delle Decisioni:** quando un task fissa un valore, un path o un nome di chiave, quel valore deve essere riscritto per esteso nel testo del task successivo prima dell'avanzamento.
-- **Direttiva di Propagazione (self-flagging):** il task di discovery deve includere nei suoi Acceptance Criteria l'obbligo per l'LLM di marcare gli output da propagare (es. `PROPAGATE TO T5.2: <valore>`).
+- **Propagazione Esplicita delle Decisioni:** le decisioni note quando si scrive il piano sono scritte per esteso in ogni task che le usa. I valori prodotti dall'esecuzione non si riscrivono nel piano: viaggiano con `PROPAGATE TO` (§7.1.6).
+- **Direttiva di Propagazione (self-flagging):** il task che produce valori da portare avanti dichiara nei suoi Acceptance Criteria `PROPAGATE TO <tid>[, <tid>...]: <cosa portare>`; l'esecutore scrive i valori reali in `.ai-context/propagated/<plan-alias>-<tid>.md` (§7.1.6).
 - **No Leakage tra Task:** nessun dettaglio indispensabile per il Task `N` deve stare esclusivamente nel Task `N-1` o `N+1`.
 
 #### 7.1.2 Anatomia Obbligatoria di ogni Task nel Piano
@@ -309,14 +309,14 @@ Conseguenza diretta: **il testo del singolo task È il piano**, non un suo riass
 
 2. Context & Dependencies (Contratto Minimo Autosufficiente)
    - Sintesi delle sole regole di business/vincoli applicabili a questo specifico task.
-   - Valori o decisioni fissati in task precedenti scritti per esteso.
+   - Decisioni note alla scrittura del piano scritte per esteso; i valori prodotti da task precedenti arrivano dal blocco ereditato (§7.1.6).
 
 3. Implementation Scope (Cose da Fare)
    - Elenco puntato delle azioni esatte di scrittura, refactoring o cancellazione codice.
 
 4. Acceptance Criteria (Criteri di Successo)
    - Condizioni oggettive per considerare il task COMPLETATO.
-   - Inserire eventuali direttive di propagazione (`PROPAGATE TO [ID_TASK]: <valore>`).
+   - Inserire eventuali direttive di propagazione (`PROPAGATE TO [ID_TASK][, ...]: <cosa portare>`).
 
 5. Delivery Artifacts (Cosa deve produrre l'LLM)
    - Formato dell'output atteso (es. Patch ZIP, script generator Python Canale C, o report di assessment).
@@ -325,14 +325,14 @@ Conseguenza diretta: **il testo del singolo task È il piano**, non un suo riass
    - Elenco dei file da allegare automaticamente all'avvio sessione per questo specifico task.
 ```
 
-Nota (TDM ≥ 1.4): la forma normativa dei task è quella di `skills/default/plan-common.md`, inclusa da plan-definer e plan-updater: titolo e obiettivo verificabile, rischio e dipendenze, target paths e azioni, criteri di accettazione con `PROPAGATE TO <tid>`, fuori scope, rollback, consegna solo se diversa dal contratto base, `##### Extra Startup Files`. L'anatomia sopra ne descrive i contenuti.
+Nota (TDM 1.5): la forma normativa dei task è quella di `skills/default/plan-common.md`, inclusa da plan-definer e plan-updater: titolo e obiettivo verificabile, rischio e dipendenze, target paths e azioni, criteri di accettazione con `PROPAGATE TO <tid>[, <tid>...]` (dichiarazione: i valori reali stanno in `.ai-context/propagated/`), fuori scope, rollback, consegna solo se diversa dal contratto base, `##### Extra Startup Files`. L'anatomia sopra ne descrive i contenuti.
 
 #### 7.1.3 Checklist di Chiusura Task (obbligatoria prima di avanzare il `tid`)
 
 Prima di avanzare il `tid` al task successivo (`tais advance`), la Torre di Controllo deve verificare:
 
 - [ ] Il task successivo ha Target Paths validi e verificati?
-- [ ] Ogni decisione o valore fissato nel task corrente è stato riscritto per esteso nel testo del task successivo?
+- [ ] Ogni valore prodotto dal task corrente e dichiarato con `PROPAGATE TO` è nel file `.ai-context/propagated/<plan-alias>-<tid>.md` (lo verifica `tais advance`, §7.1.6)?
 - [ ] Il task successivo è eseguibile leggendo SOLO il proprio testo delimitato?
 - [ ] Se il task successivo era uno stub/placeholder, è stato espanso secondo l'Anatomia Obbligatoria (§7.1.2)?
 
@@ -359,9 +359,21 @@ extract-next-task.py <Piano.md> --diagnose | --list | --next-after X
 - **stderr:** righe `[TAI-DIAG] <ERROR|WARNING> <codice> (riga N): <messaggio>` seguite da una riga `ACTION`. Gli ERROR (E01-E11) sono anomalie strutturali: tag malformati, `tid` duplicati o non crescenti, tag non chiusi, `tai-state.json` assente o non valido. I WARNING (W01-W04) segnalano la fase legacy o transitoria.
 - **Exit code:** `0` payload prodotto (anche con warning), `2` errori di diagnostica, `1` uso scorretto o piano non trovato.
 
-`startup-llm-session.py` (v2.6) invoca l'estrattore con `--state .ai-context/tai-state.json`, accetta exit `0` e `2`, scrive sempre stderr in `ToLlm.txt` e accoda a `info_next_task.md` un blocco `TAI-DIAGNOSTICS`. Il blocco non fa parte del piano: i parser di Extra Startup Files e `OverrideChangeLogPath` leggono solo il corpo del task. In presenza di ERROR il piano va corretto in modalità plan-updater.
+`startup-llm-session.py` (v2.7) invoca l'estrattore con `--state .ai-context/tai-state.json`, accetta exit `0` e `2`, scrive sempre stderr in `ToLlm.txt` e accoda a `info_next_task.md` un blocco `TAI-DIAGNOSTICS`. Il blocco non fa parte del piano: i parser di Extra Startup Files e `OverrideChangeLogPath` leggono solo il corpo del task. In presenza di ERROR il piano va corretto in modalità plan-updater.
 
 Prima dell'estrazione un gate sullo stato salta il task quando `tid` è `end` (WARNING N01) o, per il plan-executor con piano a tag `<task>`, quando `tid` è vuoto o assente dal piano (ERROR N02): `info_next_task.md` riporta allora `TID: end` o `TID: (nessuno)` con il motivo e l'`ACTION` (§12.4).
+
+#### 7.1.6 Propagazione automatica dei valori tra task (TDM 1.5)
+
+Il piano non viene modificato per propagare: `PROPAGATE TO <tid>[, <tid>...]: <cosa>` resta una dichiarazione (più dichiarazioni sulla stessa riga sono ammesse; `tid` = interi separati da `.`). I valori reali, prodotti dall'esecuzione, stanno in file tracciati su Git.
+
+- **File:** `.ai-context/propagated/<plan-alias>-<tid>.md`, uno per piano e tid d'origine, mai in append. `<plan-alias>` è l'`Alias` di `## Active Plan` in `SOLUTION_GOVERNANCE.md` in kebab-case (`ZebraVerde` → `zebra-verde`, esempio `zebra-verde-5.6.md`). Prima riga `tid: <tid>` (opzionale `plan: <plan-alias>`), poi una o più sezioni `## TO <tid>[, <tid>...]` con righe `- <valore o decisione scritto per esteso>`: valori reali, non previsti.
+- **Chiusura e guardia:** l'esecutore scrive il file, lo include nello ZIP di chiusura e nel `git add`. `tais advance` (anche `--dry-run`), dopo i controlli esistenti e prima di toccare lo stato, richiede una sezione non vuota per ogni destinazione dichiarata ancora aperta; altrimenti exit 2 (`S09`), stato intatto, e l'`ACTION` indica il file esatto e le destinazioni mancanti. Destinazioni assenti dal piano o già chiuse: solo WARNING `S10`. Nessuna retroattività sui task chiusi prima della 1.5.
+- **Iniezione:** `startup-llm-session.py` inserisce in `info_next_task.md`, subito dopo `TID:`, il blocco `##### Ereditato dai task chiusi`: per ogni file `<plan-alias>-*.md` (ordine numerico del tid d'origine, file di altri piani ignorati) le sezioni che includono il tid corrente o un antenato (`5.10` raggiunge `5.10.1`, non `5.1`), ciascuna preceduta da `Da <tid-origine>:`. Nessun blocco se non c'è nulla. Il blocco è contesto vincolante e non entra nel corpo letto dai parser di Extra Startup Files e `OverrideChangeLogPath`.
+- **Libreria:** `.turbo-ai/artifacts/propagated.py` (v1.0), caricata da `tai-state.py` e `startup-llm-session.py` con `importlib`.
+- **Pulizia:** facoltativa, `git rm` dei file `<plan-alias>-*.md` alla chiusura formale del piano.
+
+Decisioni e motivo: `.ai-context/spec/tdm-1.5-propagazione.md`.
 
 ---
 
@@ -377,7 +389,9 @@ FASE 2: Analisi delle Lacune e Questionario di Chiarimento (LLM)
 FASE 3: Generazione del Piano Autocontenuto (LLM secondo §7.1)
               │
               ▼
-FASE 4: Chiusura Task e Propagazione (ricorrente ad ogni task)
+FASE 4: Chiusura Task e Propagazione (ricorrente ad ogni task):
+        valori reali in .ai-context/propagated/<plan-alias>-<tid>.md,
+        guardia di `tais advance`, blocco ereditato nel task destinatario (§7.1.6)
 ```
 
 ---
@@ -602,7 +616,7 @@ Lo scrive solo `tai-state.py` (direttamente o tramite `switch-skill.py`): scritt
 
 Comandi disponibili: `show`, `validate`, `set`, `advance`, `enter-role`, `restore`, `tag`, `check-commit`.
 
-Exit code: `0` ok; `1` uso scorretto; `2` comando rifiutato o stato non valido, con righe `[TAI-DIAG] ERROR Sxx` su stderr e, quando la via d'uscita è un cambio di ruolo, una riga `ACTION`. Codici: `S01` stato assente, illeggibile o non valido; `S04` comando non ammesso nello stato corrente; `S05` `solution-id` o alias mancanti; `S06` piano attivo mancante o inutilizzabile; `S07` errore git; `S08` oggetto del commit senza il tag atteso. Un rifiuto lascia sempre lo stato intatto.
+Exit code: `0` ok; `1` uso scorretto; `2` comando rifiutato o stato non valido, con righe `[TAI-DIAG] ERROR Sxx` su stderr e, quando la via d'uscita è un cambio di ruolo, una riga `ACTION`. Codici: `S01` stato assente, illeggibile o non valido; `S04` comando non ammesso nello stato corrente; `S05` `solution-id` o alias mancanti; `S06` piano attivo mancante o inutilizzabile; `S07` errore git; `S08` oggetto del commit senza il tag atteso; `S09` valori di `PROPAGATE TO` mancanti (§7.1.6; `S10` è solo un WARNING per destinazioni inesistenti o già chiuse). Un rifiuto lascia sempre lo stato intatto.
 
 ### 12.2 Ruoli
 
@@ -651,12 +665,12 @@ Le skill di piano (`plan-common`, `plan-definer`, `plan-updater`, `plan-executor
 
 ### 12.4 Avvio sessione e osservabilità `[TAI-OUTCOME]`
 
-`aaa-startup-llm-session.cmd` (v1.6) verifica stato e canale (`startup-llm-session.py --check-state`, exit 3 se mancano o non sono validi: richiama `switch-skill.cmd`), ruota la history, avvia i watcher e lancia `startup-llm-session.py` (v2.6), che:
+`aaa-startup-llm-session.cmd` (v1.6) verifica stato e canale (`startup-llm-session.py --check-state`, exit 3 se mancano o non sono validi: richiama `switch-skill.cmd`), ruota la history, avvia i watcher e lancia `startup-llm-session.py` (v2.7), che:
 
 1. scrive `info_git.txt`;
 2. legge lo stato (schema non valido: diagnostica `S01`);
 3. materializza `turbo-core` del canale e la skill del ruolo (più l'indice dei plug-in o il plug-in selezionato per `documenter`) in `.ai-context/info_start_session/info_skill_<nome>.md`, con gli include espansi, a ogni avvio. Ruolo non risolvibile: WARNING `S02` e solo il core. Include non espandibile: errore `S03` e avvio interrotto;
-4. applica il gate sul task (§7.1.5; con `bug-hunter-killer` che sospende un `tid` valido non scatta un falso `N02`) e, se non scatta, estrae il task corrente con `extract-next-task.py --state`, scrivendo `info_next_task.md` con l'eventuale blocco `TAI-DIAGNOSTICS`;
+4. applica il gate sul task (§7.1.5; con `bug-hunter-killer` che sospende un `tid` valido non scatta un falso `N02`) e, se non scatta, estrae il task corrente con `extract-next-task.py --state`, scrivendo `info_next_task.md` con, subito dopo la riga `TID:`, l'eventuale blocco `##### Ereditato dai task chiusi` (§7.1.6) e in coda l'eventuale blocco `TAI-DIAGNOSTICS`;
 5. scrive `info_Changelog.md` con l'ultima sezione del changelog;
 6. compone il manifest e invoca ContextBundler. Il manifest contiene la governance, `info_git.txt`, `info_Changelog.md`, `info_next_task.md`, le skill materializzate (core, poi ruolo), il piano attivo per plan-definer e plan-updater, l'handoff `.ai-context/temp/for-plan-updater.md` per plan-updater se esiste, e gli Extra Startup Files del task.
 
@@ -665,8 +679,8 @@ Le skill di piano (`plan-common`, `plan-definer`, `plan-updater`, `plan-executor
 ### 12.5 Ciclo del `tid` e task M.0
 
 - **Estrazione:** il task corrente è il `tid` dello stato; `extract-next-task.py` lo isola dal piano (§7.1.5).
-- **Chiusura (dopo verifica positiva):** lo ZIP di chiusura esegue `tais advance` e si ferma se l'exit code non è 0; poi `git add` dello scope verificato più `.ai-context/tai-state.json` (e `.ai-context/doc-notes/<COMPLETED_TID>.md` quando `Doc impact: note`); infine stampa per l'utente `git commit -m "<COMMIT_TAG> - <descrizione>"` e `.\tais check-commit --tid <COMPLETED_TID>`.
-- **`advance`:** richiede un ruolo con task (`plan-executor`, `documenter`, ecc.) e un `tid` da completare; legge piano attivo e alias da `SOLUTION_GOVERNANCE.md` (sezione `Active Plan`, campi `File` e `Alias`), stampa `COMPLETED_TID`, `NEXT_TID`, `COMMIT_TAG` (e `OPTIONS` quando il successivo è `end`) e scrive il nuovo `tid` nello stato. Il tag usa sempre il tid completato. `--dry-run` non scrive. Rifiuta (exit 2, stato intatto) con piano con errori, piano legacy `<next_task>`, `tid` assente dal piano, `solution-id` o alias mancanti.
+- **Chiusura (dopo verifica positiva):** lo ZIP di chiusura esegue `tais advance` e si ferma se l'exit code non è 0; poi `git add` dello scope verificato più `.ai-context/tai-state.json` (e `.ai-context/doc-notes/<COMPLETED_TID>.md` quando `Doc impact: note`, e `.ai-context/propagated/<plan-alias>-<COMPLETED_TID>.md` quando il task dichiara `PROPAGATE TO`); infine stampa per l'utente `git commit -m "<COMMIT_TAG> - <descrizione>"` e `.\tais check-commit --tid <COMPLETED_TID>`.
+- **`advance`:** richiede un ruolo con task (`plan-executor`, `documenter`, ecc.) e un `tid` da completare; legge piano attivo e alias da `SOLUTION_GOVERNANCE.md` (sezione `Active Plan`, campi `File` e `Alias`), stampa `COMPLETED_TID`, `NEXT_TID`, `COMMIT_TAG` (e `OPTIONS` quando il successivo è `end`) e scrive il nuovo `tid` nello stato. Il tag usa sempre il tid completato. `--dry-run` non scrive. Rifiuta (exit 2, stato intatto) con piano con errori, piano legacy `<next_task>`, `tid` assente dal piano, `solution-id` o alias mancanti, o valori di `PROPAGATE TO` mancanti (`S09`, §7.1.6).
 - **`end`:** il piano non ha altri task; il ruolo attivo propone il cambio di ruolo tra quelli elencati in §12.2.
 - **Sospensione per bug urgente:** vedi la sottosezione «Bug urgente: sospensione e rientro» sotto.
 - **Deviazione dal task:** l'executor si ferma, consegna l'handoff `.ai-context/temp/for-plan-updater.md` (layout fisso) e chiede `.\tais set --role plan-updater --role-recover plan-executor`. Il plan-updater modifica il piano con `plan-apply.py`, che al termine stampa il comando di ripristino dello stato (ruolo da `role-recover`, di default `plan-executor`): se il `tid` corrente `X` non è ancora stato eseguito (`## Done` assente o `none`), `plan-updater` può modificarlo direttamente mantenendo `--tid X` al rientro (salvo inserimento di nuovi task `X.1`… dopo `X`); se invece `X` ha lavoro già completato resta protetto e i nuovi task vengono inseriti come `X.1`… (più `X.n` di completamento se `Remaining` non è `none`).

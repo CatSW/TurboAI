@@ -1,7 +1,7 @@
 ---
 title: documenter
-version: 1.0.0
-updated: 2026-12-12
+version: 1.0.1
+updated: 2026-12-19
 audience: LLM
 mode: Role documenter
 ---
@@ -18,4 +18,4 @@ mode: Role documenter
 
 - When invoked with a plug-in (`documenter:<plug-in>`): apply the base rules above plus the loaded plug-in guidelines to document the target area covered by the active `tid`.
 - When invoked without a plug-in (`documenter`): inspect the materialized plug-in index in `.ai-context/info_start_session/info_documenter_plugins.md` (if present) and present the available plug-ins to the user so they can choose which `documenter:<plug-in>` to activate (`enter-role documenter:<plug-in>`).
-- Execution on a `tid`: verify the documented scope, run `tai-state.py advance` when completing the task, and manage return via `role-recover` / `restore` or explicit `enter-role` depending on the next task's role and scope.
+- Execution on a `tid`: verify the documented scope, run `.turbo-ai/artifacts/tai-state.py advance` (`Path(__file__).resolve().parent.parent / "artifacts" / "tai-state.py"`) when completing the task, and manage return via `role-recover` / `restore` or explicit `enter-role` depending on the next task's role and scope.

@@ -2,8 +2,8 @@
 title: turbo-core-b
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 3.0.2
-updated: 2026-12-11
+version: 3.1.0
+updated: 2026-12-19
 audience: LLM
 mode: Channel B
 ---
@@ -82,7 +82,7 @@ No explicit user request (bundle/files only): do not ask what to do.
 1. Read the startup bundle, `SOLUTION_GOVERNANCE.md` and included skill before asking for anything else.
 2. If `ls.txt` is already included, do not request it again.
 3. Compare `tai-state.json`, `info_next_task.md`, `info_git.txt`, governance, known baseline and current scope.
-4. If `info_next_task.md` contains a `TAI-DIAGNOSTICS` block, report it first and follow the indicated action.
+4. If `info_next_task.md` contains a `TAI-DIAGNOSTICS` block, report it first and follow the indicated action. Its `##### Ereditato dai task chiusi` block, if present, is binding task context.
 5. Material contradiction or missing decision: flag file, issue, impact and required choice.
 6. Clear state: proceed without confirmation.
 7. Missing but recoverable context: request only the minimum exact paths or targeted search.
@@ -126,6 +126,8 @@ Operational `.cmd` wrappers use CRLF and establish code page 65001 plus the Pyth
 
 Deliver multi-file work as one `FromLlm-<description>.zip` with no container directory. Paths mirror the solution root. Preserve original application filenames.
 
+A task declaring `PROPAGATE TO` also delivers `.ai-context/propagated/<plan-alias>-<tid>.md` in its closing ZIP (plan-executor §3); `<plan-alias>` = `Alias` under `## Active Plan` of `SOLUTION_GOVERNANCE.md` in kebab-case (ZebraVerde -> zebra-verde).
+
 The ZIP may contain at most one operational script, placed exactly at:
 - `.turbo-ai/temp/FromLlm-<description>.py`, preferred; or
 - `.turbo-ai/temp/FromLlm-<description>.ps1`, compatibility only.
@@ -168,7 +170,8 @@ Do not blame the user for channel-imposed names or altered rendering. For attach
 
 - State: `.ai-context/tai-state.json`.
 - Active role: the skill loaded after this core.
-- Role change: the LLM proposes it; the user executes it with `tai-state.py`.
+- State commands for the user are `.\tais <cmd>` (from `.turbo-ai`); scripts in `.turbo-ai/temp/` call `.turbo-ai/artifacts/tai-state.py` (`Path(__file__).resolve().parent.parent / "artifacts" / "tai-state.py"`); never edit `tai-state.json`.
+- Role change: the LLM proposes it; the user executes it with `.\tais enter-role <role>` (or `.\tais restore`).
 
 ## 10. Token discipline
 

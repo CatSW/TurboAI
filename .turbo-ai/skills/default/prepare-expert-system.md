@@ -1,7 +1,7 @@
 ---
 title: prepare-expert-system
-version: 1.1.0
-updated: 2026-12-12
+version: 1.1.1
+updated: 2026-12-19
 audience: LLM
 mode: Role prepare-expert-system
 ---
@@ -31,5 +31,5 @@ mode: Role prepare-expert-system
 ## 3. On-demand reading & boundaries
 
 - Read docs and code selectively based on what the user asks to map, explain, or prepare.
-- Keep prior milestone decisions intact: do not edit `.ai-context/SOLUTION_GOVERNANCE.md` during task transitions; do not run `tai-state.py advance` (reserved for `plan-executor`); do not alter `plan-executor` or `plan-updater` rules.
+- Keep prior milestone decisions intact: do not edit `.ai-context/SOLUTION_GOVERNANCE.md` during task transitions; do not run `.turbo-ai/artifacts/tai-state.py advance` (reserved for `plan-executor`); do not alter `plan-executor` or `plan-updater` rules.
 - When `Doc impact: note` applies to a task, prepare `.ai-context/doc-notes/<tid>.md` (max 15 lines, first line `tid: <tid>`).

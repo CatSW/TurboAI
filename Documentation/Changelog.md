@@ -5,7 +5,7 @@ author: IK0VCK
 type: changelog
 product: Turbo-AI Tools
 license: MIT
-updated: 2026-12-18
+updated: 2026-12-19
 ---
 # Changelog TurboAI
 
@@ -15,6 +15,8 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 
 ### Changed
 
+- [5.6.1] Propagazione automatica dei valori tra task (TDM 1.5): `PROPAGATE TO` resta dichiarazione nel piano e i valori reali stanno in `.ai-context/propagated/<plan-alias>-<tid>.md`; `tai-state.py` v2.1 rifiuta `advance` (S09) senza i valori, `startup-llm-session.py` v2.7 li inserisce in `info_next_task.md` sotto `##### Ereditato dai task chiusi`; nuova libreria `propagated.py` v1.0 e test `ToolsTests/UnitTests/Propagated/test_propagated.py`; allineate le skill di piano e `turbo-core` B, AB e C e il TDM (`.turbo-ai/docs/TurboAI.md`, `.ai-context/spec/tdm-1.5-propagazione.md`)
+- [5.6.1] Percorsi espliciti `.turbo-ai/artifacts/tai-state.py` e `.turbo-ai/artifacts/extract-next-task.py` nelle skill dei canali `B`, `AB`, `C` e `default` (`plan-executor`, `plan-common`, `documenter`, `expert-system`, `prepare-expert-system`): gli script in `.turbo-ai/temp/` cercavano `tai-state.py` nella root di `.turbo-ai/`
 - [5.5.2] Skill Canale C (`turbo-core.md` v2.3.0): rilevamento del canale per capacità (§0, solo Gemini) con avviso se la sessione potrebbe operare come Canale A o B, e marker `filename` per AI Studio (§6.7) negli artefatti: generatore, context-request e istruzione utente
 - [5.5.1] Auto-rename dei download di AI Studio: `aistudio-rename.py` e `from-llm-watcher.py` v1.6 rinominano `ai_studio_code[ (n)].py|txt|md` dal marker indicato dal modello e avviano il flusso esistente
 - [fatto tramite google aistudio] **Skill Canale C (`turbo-core-c.md` v2.2.0)**:

@@ -1,7 +1,7 @@
 ---
 title: expert-system
-version: 1.1.0
-updated: 2026-12-12
+version: 1.1.1
+updated: 2026-12-19
 audience: LLM
 mode: Role expert-system
 ---
@@ -12,7 +12,7 @@ mode: Role expert-system
 
 - Perform targeted reverse-engineering on real code and align the architectural map at plan/milestone closure or on demand.
 - Do not perform full-repository dumps or speculative reads; use targeted discovery or a focused `context-request-*.md` when recoverable source context is missing.
-- Keep prior milestone decisions intact: do not edit `.ai-context/SOLUTION_GOVERNANCE.md` during task transitions; do not run `tai-state.py advance` (reserved for `plan-executor`).
+- Keep prior milestone decisions intact: do not edit `.ai-context/SOLUTION_GOVERNANCE.md` during task transitions; do not run `.turbo-ai/artifacts/tai-state.py advance` (reserved for `plan-executor`).
 
 ## 2. Reverse-engineering & architectural map workflow
 

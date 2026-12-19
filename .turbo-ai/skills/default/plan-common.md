@@ -2,8 +2,8 @@
 title: plan-common
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.4.0
-updated: 2026-12-17
+version: 1.5.0
+updated: 2026-12-19
 audience: LLM
 mode: Shared module (included by plan-definer and plan-updater)
 ---
@@ -28,7 +28,7 @@ Body fields, in order:
 - Risk `R1`-`R4` · Dependencies (explicit, acyclic) · `Doc impact: none|note` (mandatory). `note`: the closing ZIP carries `.ai-context/doc-notes/<tid>.md` (executor §3; layout in Doc notes).
 - `Role: documenter:<plugin>` only in documentation tasks: one plug-in per task. Such a task lists under Extra Startup Files the explicit doc-note paths of the tids it covers (no wildcards).
 - Target Paths / Actions: exact paths relative to TurboAiWorkingRoot, concrete create/modify/test actions. Never invent paths: if the layout is unknown, plan a discovery step (`list-files.cmd` -> `ls.txt` -> context-request).
-- Acceptance criteria: objective closing conditions, plus `PROPAGATE TO <tid>: <value>` where a later task depends on the outcome.
+- Acceptance criteria: objective closing conditions, plus `PROPAGATE TO <tid>[, <tid>...]: <what to carry>` where a later task depends on a value produced by execution (tid: integers joined by `.`; several declarations per line allowed).
 - Out of scope; Rollback (when relevant); Delivery only if it deviates from core §6.
 - `##### Extra Startup Files`: core §3.2: exact paths relative to `TurboAiWorkingRoot`, no wildcards, nothing under `old.catsw-utility/`, never automatic startup files (`SOLUTION_GOVERNANCE.md`, `.ai-context/info_start_session/info_*`, the active role skill).
 
@@ -51,18 +51,19 @@ Body fields, in order:
 
 ## State and commands
 
-- User-facing commands are `.\tais <cmd>`, run from `.turbo-ai` (`show`, `validate`, `set`, `advance`, `enter-role`, `restore`, `tag`, `check-commit`). Delivery scripts call `tai-state.py`. Never write `tai-state.json`: propose the command, the user runs it.
+- User-facing commands are `.\tais <cmd>`, run from `.turbo-ai` (`show`, `validate`, `set`, `advance`, `enter-role`, `restore`, `tag`, `check-commit`). Delivery scripts in `.turbo-ai/temp/` call `.turbo-ai/artifacts/tai-state.py` (`Path(__file__).resolve().parent.parent / "artifacts" / "tai-state.py"`). Never write `tai-state.json`: propose the command, the user runs it.
 - `bug-hunter-killer` suspension: `.\tais enter-role bug-hunter-killer` saves the role in `role-recover` and the current `tid` in `tid-recover` (kept if already set; `tid` unchanged). `.\tais restore` sets `role` from `role-recover` and `tid` from `tid-recover`, emptying both; entering plan-executor with `tid` `end`, empty or absent from the plan is refused (S04).
-- `tid-recover` changes only through `tai-state.py` commands, never by hand: the command printed by `plan-apply.py` clears it on return to plan-executor, or moves it to the new `tid` when returning to `bug-hunter-killer`.
+- `advance` refuses (S09, state untouched) a task declaring `PROPAGATE TO` without `.ai-context/propagated/<plan-alias>-<tid>.md` holding a non-empty `## TO <dest>` section for every open declared destination; unknown or closed destinations only warn. `<plan-alias>` = `Alias` under `## Active Plan` of `SOLUTION_GOVERNANCE.md` in kebab-case (ZebraVerde -> zebra-verde).
+- `tid-recover` changes only through `.turbo-ai/artifacts/tai-state.py` commands, never by hand: the command printed by `plan-apply.py` clears it on return to plan-executor, or moves it to the new `tid` when returning to `bug-hunter-killer`.
 
 ## Granularity
 
 - Closed-book: a task runs in a clean session from `info_next_task.md`, governance and its attached files alone.
 - Sized for one free-tier session, so the user can rotate models between tasks.
 - Dense text, no introductory chapters.
-- Every decision, path or key fixed by a task is restated in full in each later task it affects (no implicit leakage).
+- Decisions known when the plan is written are written in full in every task that uses them. Values produced by execution are declared with `PROPAGATE TO` and never copied into later tasks: the executor writes them to `.ai-context/propagated/<plan-alias>-<tid>.md`; the start context lists them under `##### Ereditato dai task chiusi` for the destination and its sub-tasks (no implicit leakage).
 - Plans keep documentation and changelog current per governance.
 
 ## Validation
 
-A plan or edit is delivered only if the candidate passes the structural diagnostics of `extract-next-task.py` (0 errors) and `--list` shows the expected `tid` order. `plan-apply.py` runs them, aborts on errors leaving the plan untouched, and prints the result: report its full output. Manual check: `extract-next-task.py <plan> --diagnose --state .ai-context/tai-state.json`.
+A plan or edit is delivered only if the candidate passes the structural diagnostics of `extract-next-task.py` (0 errors) and `--list` shows the expected `tid` order. `plan-apply.py` runs them, aborts on errors leaving the plan untouched, and prints the result: report its full output. Manual check: `.turbo-ai/artifacts/extract-next-task.py <plan> --diagnose --state .ai-context/tai-state.json`.

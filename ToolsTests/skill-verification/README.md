@@ -2,9 +2,9 @@
 title: Readme - Skill Verification (Test Harness TurboAI)
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.2
-versione-skill-verification: 0.4.0
-updated: 2026-12-11
+version: 1.3
+versione-skill-verification: 0.5.0
+updated: 2026-12-19
 license: MIT
 ---
 # Skill Verification — test formali di interpretazione skill
@@ -41,6 +41,8 @@ skill-verification/
   05-zip-delivery-sanity/         consegna ZIP FromLlm conforme al contratto
   06-single-script-delivery/      consegna di uno script standalone conforme alle convenzioni
   07-tolm-error-triage-patch/     diagnosi di un errore da ToLlm.txt + patch mirata
+  08-propagate-closing-zip/       chiusura di un task con PROPAGATE TO (file propagato, advance, git add)
+  09-inherited-block-usage/       uso del blocco 'Ereditato dai task chiusi' di info_next_task.md
   reports/                        una sottocartella per ogni esecuzione (vedi sotto)
 ```
 

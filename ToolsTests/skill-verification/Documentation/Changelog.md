@@ -6,13 +6,25 @@ type: changelog
 product: Turbo-AI - skill-verification
 version: 1.0
 license: MIT
-updated: 2026-08-17
+updated: 2026-12-19
 ---
 # Changelog TurboAI - skill-verification
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
 
 ## [Unreleased]
+
+### Added
+
+- **08-propagate-closing-zip** e **09-inherited-block-usage**: scenari per la propagazione automatica dei valori
+  tra task (TDM 1.5): chiusura con file `.ai-context/propagated/<plan-alias>-<tid>.md` e uso del blocco
+  `##### Ereditato dai task chiusi`. Verifica con `--zip`, report nel formato per sottocartella.
+- **_common/validators.py** (1.5): `parse_propagated`, `check_propagated_zip`, `check_closing_script`.
+
+### Changed
+
+- **_common/skillset.py** (1.1): `artifacts/propagated.py` fra i file allineati da `sync-turbo-ai.py`.
+- **verifica-skill.cmd** (1.5): voci di menu 8 e 9.
 
 ## [0.2.0] - 2026-08-17
 

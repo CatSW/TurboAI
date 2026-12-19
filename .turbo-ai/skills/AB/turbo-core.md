@@ -2,8 +2,8 @@
 title: turbo-core-ab
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 3.0.0
-updated: 2026-12-10
+version: 3.1.0
+updated: 2026-12-19
 audience: LLM
 mode: Channel A + B
 ---
@@ -30,4 +30,5 @@ Channel B after Channel A:
 - reviews Channel A's dirty state and report;
 - performs targeted recovery instead of rerunning a completed expensive task;
 - applies changelog/documentation updates;
+- writes `.ai-context/propagated/<plan-alias>-<tid>.md` from Channel A's report when the task declares `PROPAGATE TO` (Channel A never writes it);
 - advances the task per plan-executor §3, verifies closure and controls the commit boundary.

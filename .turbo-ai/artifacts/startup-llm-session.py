@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 2.6
+# Version 2.7
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "2.6"
+VERSION = "2.7"
 
 
 def configure_utf8_stdio() -> None:
@@ -513,6 +513,31 @@ def _startup_task_gate(state_path: Path, plan_path: Path, artefacts_root: Path):
         return None
 
 
+_TID_LINE_RE = re.compile(r"^TID:[ \t]*(\S+)[ \t]*$")
+
+
+def apply_inherited_block(
+    body: str,
+    repo_root: Path,
+    plan_src: Path,
+    artefacts_root: Path,
+    propagated_dir: Path | None = None,
+) -> str:
+    """Insert the `##### Ereditato dai task chiusi` block (values written by closed tasks via
+    PROPAGATE TO, files `<plan-alias>-*.md` of the current plan only) right after the `TID:` line.
+    Unchanged when the task is not a plain tid or nothing applies."""
+    m = _TID_LINE_RE.match(body.split("\n", 1)[0])
+    if not m:
+        return body
+    prop = _load_sibling("propagated", "propagated.py", artefacts_root)
+    tid = m.group(1)
+    if not prop.TID_RE.match(tid):
+        return body
+    alias = prop.resolve_plan_alias(plan_src, None, root=repo_root)
+    pdir = Path(propagated_dir) if propagated_dir else Path(repo_root) / ".ai-context" / "propagated"
+    return prop.inject_block(body, prop.collect_for(tid, pdir, alias))
+
+
 class StateError(Exception):
     """Stato assente o channel mancante/non valido (exit 3: serve switch-skill)."""
 
@@ -997,6 +1022,14 @@ def main() -> int:
                 result.stderr.rstrip("\n") + "\n" + state_diag_text + session_skills.diag_text
             )
             body = next_task_text.rstrip("\n") + "\n"
+            try:
+                inherited_body = apply_inherited_block(body, repo_root, plan_src, artefacts_root)
+            except Exception as exc:
+                log(f"ATTENZIONE: blocco 'Ereditato dai task chiusi' non calcolato: {exc}")
+            else:
+                if inherited_body != body:
+                    log("Ereditato dai task chiusi: blocco inserito in info_next_task.md")
+                body = inherited_body
             if diag_block:
                 body += "\n" + diag_block
             info_next_task_path.write_text(header + body, encoding="utf-8")

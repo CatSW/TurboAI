@@ -1,0 +1,4 @@
+# git log -1 --oneline
+# 9c03d5e [TAI-AcquaBlu-2.4] - Backoff dei tentativi
+# git status --short
+# (nessuna modifica)
