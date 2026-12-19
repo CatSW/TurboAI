@@ -1574,6 +1574,57 @@ Rollback: elimina i file creati.
 - .turbo-ai/artifacts/move-to-history.py
 </task>
 
+### [Extra-Milestone] Propagazione automatica dei valori tra task (TDM 1.5)
+<task tid="5.6.1">
+[Extra-Milestone] Propagazione automatica dei valori tra task (TDM 1.5)
+Nota di perimetro: task estemporaneo extra-milestone (intervento correttivo sul framework TurboAI emerso durante M5, fuori dal perimetro del tool TAIGUI).
+Objective: i valori dichiarati con `PROPAGATE TO` viaggiano da un task al successivo senza modificare il piano: l'esecutore li scrive in `.ai-context/propagated/<plan-alias>-<tid>.md` nello ZIP di chiusura; `tai-state.py advance` rifiuta l'avanzamento se mancano; il contesto di avvio del task destinatario li riporta in testa filtrando per piano corrente; le skill di tutti i canali (B, AB, C) e di `default/` lo descrivono e lo applicano; il TDM passa da 1.4 a 1.5.
+Risk: R3. Dependencies: none. Doc impact: none
+Conv.: `.py` e `.md` LF, UTF-8 senza BOM; i `.py` con intestazione copyright/licenza/Version come gli altri di `.turbo-ai/artifacts/`, solo libreria standard, stdout UTF-8, path derivati dalla posizione dello script; skill in inglese, zero prosa esplicativa (token discipline), con `version` e `updated` incrementati nel front matter di ogni skill modificata; `Documentation/Changelog.md` in LF sotto `## [Unreleased]` (da non confondere con `Tools/TAIGUI/TAIGUI/Documentation/Changelog.md`). I test lavorano solo su directory temporanee e COPIE di piano e stato, mai sui file veri.
+Decisioni già prese con l'utente (non rimetterle in discussione):
+- Il piano non viene modificato per propagare: `PROPAGATE TO <tid>: <cosa>` resta nel piano come dichiarazione (cosa portare), i valori reali stanno in `.ai-context/propagated/<plan-alias>-<tid-origine>.md` (es. `zebra-verde-5.6.md`), tracciati su Git. Questo sostituisce la regola "riscrivere per esteso nel testo del task successivo" per i valori prodotti dall'esecuzione; le decisioni note al momento della scrittura del piano restano scritte per esteso nei task che le usano.
+- Formato del file `.ai-context/propagated/<plan-alias>-<tid>.md`: prima riga `tid: <tid>` (opzionalmente `plan: <plan-alias>`); poi una o più sezioni `## TO <tid>[, <tid>...]` seguite da righe `- <valore o decisione scritto per esteso>`. Valori reali, non previsti. Un solo file per `<plan-alias>-<tid>`, mai in append. Il file `.ai-context/propagated/5.6.md` (da rinominare in `<plan-alias>-5.6.md`) è il primo esempio e va tenuto come modello.
+- Dichiarazione nel piano: `PROPAGATE TO <tid>[, <tid>...]:` seguita dal testo; più dichiarazioni sulla stessa riga sono ammesse; `tid` = interi separati da `.`.
+- Il blocco ereditato è raggiunto anche dai sotto-task del destinatario (`5.10` vale per `5.10.1`): un tid destinatario vale per ogni tid che lo ha come prefisso per componenti, limitatamente ai file del `<plan-alias>` corrente (evitando collisioni tra piani diversi con gli stessi `tid`).
+Actions:
+1. Discovery: leggi i file in Extra e riporta in ESITO: dove viene definito e letto l'alias del piano corrente (front matter del piano, file di stato o nome file piano); quale script genera `.ai-context/info_start_session/info_next_task.md` e dove inserire il blocco; dove `advance` di `tai-state.py` ottiene il testo del task corrente e come esce con errore (exit 2 e ACTION); come i tre canali consegnano lo ZIP di chiusura (`turbo-core.md` di B, AB, C; per C il generatore del §6); dove stanno i test esistenti di questi script (convenzione sotto `ToolsTests/UnitTests/`) e se esiste la suite `ToolsTests/skill-verification` (acquisisci i file mancanti con context-request).
+2. Crea `.turbo-ai/artifacts/propagated.py` (v1.0, importabile): `resolve_plan_alias(plan_path, state)` (risolve lo slug/alias del piano attivo), `propagated_filename(plan_alias, tid)` (`<plan-alias>-<tid>.md`), `parse_declarations(task_text)` (destinazioni e testo, anche più per riga), `parse_file(path)` (sezioni per destinazione), `missing_destinations(task_text, file_path)` (destinazioni dichiarate senza sezione o con sezione vuota) e `collect_for(tid, propagated_dir, plan_alias)` (blocco da iniettare filtrato su `<plan-alias>-*.md`). Caricamento da `tai-state.py` ed `extract-next-task.py` con lo stesso schema di `aistudio-rename.py` (`importlib` dal file accanto allo script).
+3. `tai-state.py advance`: dopo i controlli esistenti e prima di modificare lo stato, se il task corrente dichiara `PROPAGATE TO`, richiede `.ai-context/propagated/<plan-alias>-<tid>.md` con una sezione non vuota per ogni destinazione dichiarata; altrimenti exit 2, stato intatto, nessun `git add`, ACTION che indica il file esatto da scrivere e le destinazioni mancanti. Destinazioni inesistenti nel piano o già chiuse: solo avviso, non bloccano. Nessuna retroattività per i task chiusi prima di questo.
+4. Iniezione: lo script individuato al punto 1 inserisce in `info_next_task.md`, subito dopo l'intestazione `TID:` e prima del testo del task, il blocco `##### Ereditato dai task chiusi`: per ogni file `<plan-alias>-*.md` di `.ai-context/propagated/` (in ordine di tid di origine, ignorando file di altri piani) le sezioni `## TO ...` che includono il tid corrente o un suo antenato, ciascuna preceduta da `Da <tid-origine>:`. Nessun blocco se non c'è nulla. `--diagnose` e `--list` non cambiano.
+5. Test in `ToolsTests/UnitTests/Propagated/test_propagated.py` (convenzione scoperta al punto 1): dichiarazioni multiple per riga, liste di tid, nessuna dichiarazione; sezione assente, vuota, completa; `advance` bloccato (exit 2, stato intatto) e consentito, su copie; iniezione con match diretto, per antenato, nessun blocco, isolamento tra `<plan-alias>` diversi (file di altro piano con stesso `tid` ignorati) e ordine per tid di origine. Esegui anche le suite esistenti di `plan-apply.py` e dello stato (regressione) e `extract-next-task.py --diagnose` (0 errori).
+6. Skill, tutte con `version` e `updated` incrementati: `.turbo-ai/skills/default/plan-executor.md` (alla chiusura di un task che dichiara `PROPAGATE TO` scrivere `.ai-context/propagated/<plan-alias>-<tid>.md` con i valori reali, includerlo nello ZIP di chiusura e nel `git add`; `advance` rifiuta senza; l'ESITO continua a riportare i valori; pulizia opzionale con `git rm` dei file `<plan-alias>-*.md` solo alla chiusura formale del piano), `default/plan-common.md` (criteri di accettazione, sezione Granularity "no implicit leakage" riformulata, comandi di stato), `default/plan-definer.md` e `default/plan-updater.md` (dichiarare `PROPAGATE TO` per valori che emergono dall'esecuzione, non copiarli nei task successivi; nel Blast-Radius Check cercare anche `rg -n "TO <tid>" .ai-context/propagated/<plan-alias>-*` quando si cambia o rimuove un tid destinatario), `default/bug-hunter-killer.md` (se una correzione cambia un valore già propagato, aggiornare `.ai-context/propagated/<plan-alias>-<tid>.md`), e `B/turbo-core.md`, `AB/turbo-core.md`, `C/turbo-core.md` (contratto dello ZIP di chiusura con `.ai-context/propagated/<plan-alias>-<tid>.md`; per il Canale C il generatore lo scrive come gli altri file; il blocco "Ereditato dai task chiusi" di `info_next_task.md` è contesto vincolante). Cerca altre occorrenze con `rg -n -i "propagat|restated in full|riscritt|no implicit leakage" .turbo-ai/skills .turbo-ai/aux-skills` e allineale.
+7. TDM 1.5: in `.turbo-ai/docs/TurboAI.md` aggiorna la regola "Propagazione Esplicita" (righe 297-298 e 319), la checklist §7.1.3, il diagramma FASE 4 e la nota sulla forma normativa; aggiungi una sottosezione che descrive formato `<plan-alias>-<tid>.md`, guardia di `advance` e iniezione; porta a 1.5 ogni riferimento alla versione corrente del TDM (`rg -n "TDM" .turbo-ai/docs/TurboAI.md`). Crea `.ai-context/spec/tdm-1.5-propagazione.md` (massimo 40 righe, come `tdm-1.4-numerazione-m0.md`) con formato, regole e motivazione.
+8. Scenari di verifica: se esiste la suite `ToolsTests/skill-verification`, aggiungi scenari secondo le sue convenzioni per: esecutore che chiude un task con `PROPAGATE TO` (scrive `.ai-context/propagated/<plan-alias>-<tid>.md` nel formato, lo include nello ZIP e nel `git add`) ed esecutore che riceve `info_next_task.md` con il blocco ereditato e lo usa; riporta in ESITO se non sono eseguibili qui.
+9. Backfill: rinomina `.ai-context/propagated/5.6.md` in `.ai-context/propagated/<plan-alias>-5.6.md` e, per ogni altro task già chiuso con `PROPAGATE TO` verso task ancora aperti (in particolare 5.3 verso 5.7 e 5.9; 5.4 verso 5.9, 5.10, 5.11, 5.12; 5.5 verso 5.8, 5.10, 5.12, 5.13), crea `.ai-context/propagated/<plan-alias>-<tid>.md` ricavando i valori dal codice reale e dalle doc-note (`.ai-context/doc-notes/`) con context-request, senza inventarli; riporta in ESITO quali valori il testo dei task destinatari già contiene (non duplicarli) e quali destinazioni sono già chiuse (omettile).
+10. `Documentation/Changelog.md` (TurboAI, sotto `## [Unreleased]`, LF): voce breve per la propagazione automatica e TDM 1.5; verifica `versione-turbo-ai` in `.turbo-ai/Readme.md` con `.ai-context/SOLUTION_GOVERNANCE.md` come in 5.2.1. Non toccare il front matter del piano.
+Acceptance criteria:
+- Test nuovi e di regressione PASS; `extract-next-task.py <piano> --diagnose` con 0 errori.
+- Con una copia dello stato su `5.10`, `info_next_task.md` contiene il blocco con i valori di `.ai-context/propagated/<plan-alias>-5.6.md` e ignora eventuali file di altri piani con lo stesso `tid`; su `5.10.1` (copia) idem.
+- Su copia, `advance` esce con 2 e stato intatto quando manca `.ai-context/propagated/<plan-alias>-<tid>.md` o una destinazione; con file completo procede.
+- Ogni skill modificata ha `version` e `updated` incrementati; `rg -n -i "restated in full in each later task|riscritto per esteso nel testo del task successivo" .turbo-ai` non mostra regole contraddittorie residue; `rg -n "TDM.{0,12}1\.4" .turbo-ai/docs/TurboAI.md` mostra solo riferimenti storici.
+- Changelog con la voce sotto `## [Unreleased]` (LF); `versione-turbo-ai` coerente.
+- PROPAGATE TO 5.16: la voce di 5.6.1 sotto `## [Unreleased]` e TDM 1.5 confluiscono in `## [1.6.0]`; l'azione 1 di 5.16 ("Il TDM resta 1.4 salvo che il documento indichi altro") va letta come TDM 1.5.
+Out of scope: codice di `Tools/TAIGUI/`, `SOLUTION_GOVERNANCE.md`, ContextBundler, modifica del testo di task già nel piano, retroattività della guardia sui task chiusi.
+Rollback: `git restore` dei file modificati; elimina `propagated.py`, la cartella di test, `.ai-context/propagated/` e la spec `tdm-1.5-propagazione.md`.
+##### Extra Startup Files
+- .turbo-ai/artifacts/tai-state.py
+- .turbo-ai/artifacts/extract-next-task.py
+- .turbo-ai/artifacts/startup-llm-session.py
+- .turbo-ai/skills/default/plan-executor.md
+- .turbo-ai/skills/default/plan-common.md
+- .turbo-ai/skills/default/plan-definer.md
+- .turbo-ai/skills/default/plan-updater.md
+- .turbo-ai/skills/default/bug-hunter-killer.md
+- .turbo-ai/skills/B/turbo-core.md
+- .turbo-ai/skills/AB/turbo-core.md
+- .turbo-ai/skills/C/turbo-core.md
+- .turbo-ai/docs/TurboAI.md
+- .ai-context/spec/tdm-1.4-numerazione-m0.md
+- .ai-context/propagated/5.6.md
+- Documentation/Changelog.md
+- .turbo-ai/Readme.md
+</task>
+
 ### Controlli del prompt, rilevamento dello streaming e macchina a stati
 <task tid="5.7">
 Controlli del prompt, rilevamento dello streaming e macchina a stati

@@ -7,7 +7,7 @@ product: Turbo-AI Tools
 solution: TAIGUI
 project: TAIGUI
 license: MIT
-updated: 2026-12-17
+updated: 2026-12-19
 ---
 # Changelog TAIGUI
 
@@ -17,6 +17,8 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 
 ### Added
 
+- `ContextOutWatcher` e `ToLlmWatcher` (Core): eventi `ContextOutReady` e `ToLlmUpdated` dopo la stabilità del file (2 s, come `from-llm-watcher.py`); `ToLlmResult` (`Unknown`, `Ok`, `Failed`) dalla riga `RISULTATO:` di `plan-apply.py` (5.6).
+- `IWatcherProbe` (Core) e `WmiWatcherProbe` (shell, WMI con ripiego su PowerShell) per sapere se `from-llm-watcher.py` è in esecuzione (5.6).
 - Gate dei download: la shell intercetta i download della chat, classifica gli artefatti e li instrada (context-request in automatico, ZIP e script in attesa di conferma, tetto 25 MB, solo host del profilo attivo).
 - Nuovo selftest: `--selftest download --downloads <cartella temporanea>`.
 - Upload di file locali in un `<input type="file">` tramite `DOM.setFileInputFiles` (`Uploader`): sequenza `nodeId`, con fallback a `DOM.enable` e a `objectId`, e verifica dal DOM.
