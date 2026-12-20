@@ -1,5 +1,7 @@
 // © 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
+using System.Collections.Specialized;
 using System.IO;
+using System.Media;
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
@@ -12,10 +14,21 @@ public partial class MainWindow : Window
 {
     private const int SelfTestTimeoutSeconds = 20;
     private const int NamedSelfTestTimeoutSeconds = 90;
+    private static readonly TimeSpan WatcherProbeInterval = TimeSpan.FromSeconds(15);
 
     private readonly bool _selfTestStart;
     private readonly ShellOptions? _shell;
     private readonly DispatcherTimer? _selfTestTimer;
+
+    // Side panel services. Not created for named selftests: those own their DownloadInterceptor.
+    private PanelViewModel? _panel;
+    private ProviderProfileLoader? _profiles;
+    private TaiStateMonitor? _stateMonitor;
+    private DispatcherTimer? _probeTimer;
+    private CancellationTokenSource? _probeCts;
+    private DownloadInterceptor? _interceptor;
+    private Uri? _startUrl;
+    private bool _probing;
 
     internal MainWindow(StartupOptions options)
     {
@@ -34,6 +47,11 @@ public partial class MainWindow : Window
         Browser.CoreWebView2InitializationCompleted += OnCoreWebView2InitializationCompleted;
         Loaded += OnLoaded;
 
+        if (_shell is not null && _shell.SelfTest is null)
+        {
+            InitializePanel(_shell);
+        }
+
         if (_selfTestStart)
         {
             _selfTestTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(SelfTestTimeoutSeconds) };
@@ -47,6 +65,134 @@ public partial class MainWindow : Window
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             AppInfo.Name,
             "WebView2");
+
+    /// <summary>
+    /// Registration point of the side panel: the <see cref="PanelViewModel"/> is the DataContext, and profiles,
+    /// TurboAI state, watcher probe and (once WebView2 is ready) the download interceptor feed it.
+    /// Later tasks that produce turn events call <c>_panel.Attach(turnStateMachine)</c> here.
+    /// </summary>
+    private void InitializePanel(ShellOptions shell)
+    {
+        _panel = new PanelViewModel(
+            approve: artifact => RequireInterceptor().Approve(artifact),
+            reject: artifact => RequireInterceptor().Reject(artifact),
+            watcherProbe: new WmiWatcherProbe(),
+            post: PostToUi);
+        DataContext = _panel;
+
+        _panel.SelectedProfileChanged += OnSelectedProfileChanged;
+        _panel.AwaitingUserDecisionEntered += OnAwaitingUserDecisionEntered;
+        _panel.Log.CollectionChanged += OnLogChanged;
+
+        _profiles = ProviderProfileLoader.Create(shell);
+        _panel.ApplyProfiles(_profiles.Load());
+        _profiles.ProfilesChanged += (_, e) => _panel.ApplyProfiles(e.Result);
+        _profiles.StartWatching();
+
+        _stateMonitor = new TaiStateMonitor(shell.StatePath);
+        _panel.ApplyState(_stateMonitor.ReadNow());
+        _stateMonitor.StateChanged += (_, e) => _panel.ApplyState(e.Result);
+        _stateMonitor.Start();
+
+        _probeCts = new CancellationTokenSource();
+        _probeTimer = new DispatcherTimer { Interval = WatcherProbeInterval };
+        _probeTimer.Tick += OnProbeTick;
+        _probeTimer.Start();
+        OnProbeTick(null, EventArgs.Empty);
+    }
+
+    private DownloadInterceptor RequireInterceptor() =>
+        _interceptor ?? throw new InvalidOperationException("Intercettore dei download non attivo.");
+
+    private void PostToUi(Action action)
+    {
+        if (Dispatcher.CheckAccess())
+        {
+            action();
+        }
+        else
+        {
+            Dispatcher.BeginInvoke(action);
+        }
+    }
+
+    private async void OnProbeTick(object? sender, EventArgs e)
+    {
+        if (_panel is null || _probeCts is null || _probing)
+        {
+            return;
+        }
+
+        _probing = true;
+        try
+        {
+            await _panel.RefreshWatcherAsync(_probeCts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // Window closing.
+        }
+        catch (Exception ex)
+        {
+            // async void: nothing must escape. WmiWatcherProbe reports its failures as WatcherProbeException,
+            // which the view-model already turns into "non verificabile".
+            _panel.AddLog("watcher", "sonda non riuscita: " + ex.Message);
+        }
+        finally
+        {
+            _probing = false;
+        }
+    }
+
+    private void OnSelectedProfileChanged(object? sender, SelectedProfileChangedEventArgs e)
+    {
+        if (_interceptor is not null)
+        {
+            _interceptor.ActiveProfile = e.Profile;
+        }
+
+        if (e.Navigate && e.Profile is not null)
+        {
+            NavigateTo(e.Profile.ChatUrl);
+        }
+    }
+
+    private void NavigateTo(Uri url)
+    {
+        if (Browser.CoreWebView2 is { } core)
+        {
+            core.Navigate(url.AbsoluteUri);
+        }
+        else
+        {
+            // WebView2 is still starting: go there as soon as it is ready.
+            _startUrl = url;
+        }
+    }
+
+    private void OnAwaitingUserDecisionEntered(object? sender, EventArgs e)
+    {
+        SystemSounds.Exclamation.Play();
+        WindowAlert.Flash(this);
+    }
+
+    private void OnLogChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.Action != NotifyCollectionChangedAction.Add || LogList.Items.Count == 0)
+        {
+            return;
+        }
+
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(ScrollLogToEnd));
+    }
+
+    private void ScrollLogToEnd()
+    {
+        if (LogList.Items.Count > 0)
+        {
+            LogList.ScrollIntoView(LogList.Items[LogList.Items.Count - 1]);
+        }
+    }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
@@ -83,7 +229,8 @@ public partial class MainWindow : Window
 
         if (e.IsSuccess)
         {
-            Browser.CoreWebView2.Navigate("about:blank");
+            AttachDownloadInterceptor();
+            Browser.CoreWebView2.Navigate(_startUrl?.AbsoluteUri ?? "about:blank");
         }
         else if (!_selfTestStart)
         {
@@ -99,6 +246,24 @@ public partial class MainWindow : Window
         {
             Application.Current.Shutdown(e.IsSuccess ? 0 : 1);
         }
+    }
+
+    private void AttachDownloadInterceptor()
+    {
+        if (_panel is null || _shell is null)
+        {
+            return;
+        }
+
+        PanelViewModel panel = _panel;
+        _interceptor = new DownloadInterceptor(Browser.CoreWebView2, _shell)
+        {
+            ActiveProfile = panel.SelectedProfile,
+        };
+        _interceptor.ArtifactPending += (_, artifact) => panel.AddPending(artifact);
+        _interceptor.ArtifactRejected += (_, rejection) =>
+            panel.AddLog("download", $"{rejection.FileName} rifiutato: {rejection.Reason}");
+        panel.AddLog("shell", "WebView2 pronto");
     }
 
     private async void RunNamedSelfTestAsync(ShellOptions shell)
@@ -124,5 +289,17 @@ public partial class MainWindow : Window
     {
         _selfTestTimer?.Stop();
         Application.Current.Shutdown(1);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _probeTimer?.Stop();
+        _probeCts?.Cancel();
+        _probeCts?.Dispose();
+        _profiles?.Dispose();
+        _stateMonitor?.Dispose();
+        _interceptor?.Dispose();
+
+        base.OnClosed(e);
     }
 }

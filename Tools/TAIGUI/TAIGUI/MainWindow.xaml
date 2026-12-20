@@ -1,3 +1,4 @@
+<!-- © 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved. -->
 <Window x:Class="TAIGUI.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -5,24 +6,235 @@
         Title="TAIGUI"
         Width="1200"
         Height="800">
-    <Grid>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="320" />
-        </Grid.ColumnDefinitions>
+    <Window.Resources>
+        <Style x:Key="SectionHeader" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,12,0,4" />
+        </Style>
+    </Window.Resources>
 
-        <wv2:WebView2 x:Name="Browser" Grid.Column="0" />
+    <!-- Cornice di allerta: 6 px, ambra quando il turno e' in AwaitingUserDecision. -->
+    <Border x:Name="WindowFrame" BorderThickness="6">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Setter Property="BorderBrush" Value="#FFE0E0E0" />
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsAwaitingUserDecision}" Value="True">
+                        <Setter Property="BorderBrush" Value="#FFFFB000" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
 
-        <Border Grid.Column="1"
-                Background="#FFF7F7F7"
-                BorderBrush="#FFCCCCCC"
-                BorderThickness="1,0,0,0">
-            <TextBlock Text="TAIGUI"
-                       Margin="0,16,0,0"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Top"
-                       FontSize="18"
-                       FontWeight="SemiBold" />
-        </Border>
-    </Grid>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="320" />
+            </Grid.ColumnDefinitions>
+
+            <wv2:WebView2 x:Name="Browser" Grid.Column="0" />
+
+            <Border x:Name="SidePanel"
+                    Grid.Column="1"
+                    Background="#FFF7F7F7"
+                    BorderBrush="#FFCCCCCC"
+                    BorderThickness="1,0,0,0">
+                <Grid Margin="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Banner testuale dell'allerta (visibile solo in AwaitingUserDecision). -->
+                    <Border x:Name="AlertBanner"
+                            Grid.Row="0"
+                            Background="#FFFFB000"
+                            Padding="8,6"
+                            Margin="0,0,0,8">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsAwaitingUserDecision}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="{Binding AlertText}"
+                                   FontWeight="Bold"
+                                   Foreground="#FF1A1A1A"
+                                   TextWrapping="Wrap" />
+                    </Border>
+
+                    <StackPanel Grid.Row="1">
+                        <TextBlock Text="Provider" Style="{StaticResource SectionHeader}" Margin="0,0,0,4" />
+                        <ComboBox x:Name="ProfileCombo"
+                                  ItemsSource="{Binding Profiles}"
+                                  SelectedItem="{Binding SelectedProfile, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding ProviderName}" />
+                                        <TextBlock Text="{Binding FileName}" FontSize="11" Foreground="#FF777777" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="2">
+                        <TextBlock Text="TurboAI" Style="{StaticResource SectionHeader}" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="60" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Canale" Foreground="#FF777777" />
+                            <TextBlock x:Name="StateChannelText" Grid.Row="0" Grid.Column="1" Text="{Binding StateChannel}" />
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Ruolo" Foreground="#FF777777" />
+                            <TextBlock x:Name="StateRoleText" Grid.Row="1" Grid.Column="1" Text="{Binding StateRole}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Task" Foreground="#FF777777" />
+                            <TextBlock x:Name="StateTidText" Grid.Row="2" Grid.Column="1" Text="{Binding StateTid}" TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                        <TextBlock x:Name="StateStatusText"
+                                   Text="{Binding StateStatusText}"
+                                   Foreground="#FFB00020"
+                                   TextWrapping="Wrap"
+                                   Margin="0,4,0,0">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding StateStatusText}" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock x:Name="WatcherIndicator"
+                                   Text="{Binding WatcherText}"
+                                   FontWeight="SemiBold"
+                                   Margin="0,6,0,0">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="#FF777777" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding WatcherStatus}" Value="Running">
+                                            <Setter Property="Foreground" Value="#FF2E7D32" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding WatcherStatus}" Value="Stopped">
+                                            <Setter Property="Foreground" Value="#FFB00020" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="3">
+                        <TextBlock Text="Modalità" Style="{StaticResource SectionHeader}" />
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="ModeOneClickRadio"
+                                         Content="1-Click"
+                                         GroupName="ApprovalMode"
+                                         IsChecked="{Binding IsOneClickMode, Mode=OneWay}"
+                                         Margin="0,0,16,0" />
+                            <RadioButton x:Name="ModeAutopilotRadio"
+                                         Content="Full Autopilot"
+                                         GroupName="ApprovalMode"
+                                         IsChecked="{Binding IsAutopilotMode, Mode=OneWay}"
+                                         IsEnabled="{Binding IsAutopilotAvailable, Mode=OneWay}"
+                                         ToolTip="{Binding AutopilotTooltip}"
+                                         ToolTipService.ShowOnDisabled="True" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="4">
+                        <TextBlock Text="In attesa di approvazione" Style="{StaticResource SectionHeader}" />
+                        <TextBlock x:Name="PendingEmptyText"
+                                   Text="Nessun artefatto in attesa"
+                                   Foreground="#FF777777">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding PendingCount}" Value="0">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl x:Name="PendingList" ItemsSource="{Binding Pending}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="#FFCCCCCC"
+                                                BorderThickness="1"
+                                                Background="White"
+                                                Padding="6"
+                                                Margin="0,0,0,6">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Name}"
+                                                           FontWeight="SemiBold"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           ToolTip="{Binding Name}" />
+                                                <TextBlock Text="{Binding Summary}" Foreground="#FF777777" />
+                                                <ScrollViewer MaxHeight="80" VerticalScrollBarVisibility="Auto">
+                                                    <ItemsControl ItemsSource="{Binding Entries}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock Text="{Binding}"
+                                                                           FontFamily="Consolas"
+                                                                           FontSize="11"
+                                                                           TextTrimming="CharacterEllipsis" />
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </ScrollViewer>
+                                                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                                    <Button Content="Approva ed Esegui"
+                                                            Command="{Binding ApproveCommand}"
+                                                            Padding="8,3"
+                                                            Margin="0,0,6,0" />
+                                                    <Button Content="Rifiuta"
+                                                            Command="{Binding RejectCommand}"
+                                                            Padding="8,3" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </StackPanel>
+
+                    <TextBlock Grid.Row="5" Text="Log" Style="{StaticResource SectionHeader}" />
+                    <ListBox x:Name="LogList"
+                             Grid.Row="6"
+                             ItemsSource="{Binding Log}"
+                             FontFamily="Consolas"
+                             FontSize="11"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Display}" TextWrapping="Wrap" />
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
 </Window>

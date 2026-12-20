@@ -7,7 +7,7 @@ product: Turbo-AI Tools
 solution: TAIGUI
 project: TAIGUI
 license: MIT
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 # Changelog TAIGUI
 
@@ -15,8 +15,16 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+### Changed
+
+- [5.8] L'avvio normale con `--root` non valida mostra un messaggio ed esce con codice 2
+
 ### Added
 
+- [5.8] Pannello laterale della shell (320 px accanto al browser): selettore del provider con ricarica a caldo dei profili ed errori di validazione nel log, riga di stato di TurboAI (canale, ruolo, task) letta in sola lettura da `tai-state.json`, indicatore del watcher aggiornato ogni 15 secondi, interruttore 1-Click / Full Autopilot (quest'ultimo disabilitato)
+- [5.8] Sezione "In attesa di approvazione" con nome, tipo, dimensione e voci dello ZIP, e pulsanti "Approva ed Esegui" e "Rifiuta"
+- [5.8] Log scorrevole degli ultimi 500 eventi con orario e fonte
+- [5.8] Allerta "In attesa di risposta utente": suono, cornice ambra di 6 px con banda testuale e lampeggio nella barra delle applicazioni
 - Macchina a stati del turno di chat (`TurnStateMachine`): stati `Idle`, `Streaming`, `AwaitingUserDecision` e `AutomationDegraded`. Conferma la fine della risposta con debounce, attende gli artefatti per un periodo di tolleranza e, se non ne arrivano, passa in attesa della decisione dell'utente.
 - `DomBridge`: script iniettato nella pagina del provider che segnala inizio e fine dello streaming e l'invio dell'utente; accetta messaggi solo dagli host consentiti del profilo.
 - `PromptDriver`: scrive e invia il prompt tramite i selettori del profilo, con timeout per passo e segnalazione dello stato degradato.

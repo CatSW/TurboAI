@@ -16,9 +16,15 @@ public partial class App : Application
         var options = StartupOptions.Parse(e.Args);
 
         // Named selftests (--selftest <name>) use the ShellOptions contract; errors go to stderr, never to a dialog.
+        // A normal start with an unusable --root also reports to the user, except in --selftest-start.
         if (options.ShellError is not null)
         {
             Console.Error.WriteLine(options.ShellError);
+            if (options.ShowErrorDialog && !options.SelfTestStart)
+            {
+                MessageBox.Show(options.ShellError, AppInfo.Name, MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+
             Shutdown(ExitBadArguments);
             return;
         }
@@ -57,8 +63,11 @@ internal sealed record StartupOptions(
     string? Root,
     bool SelfTestStart,
     ShellOptions? Shell = null,
-    string? ShellError = null)
+    string? ShellError = null,
+    bool ShowErrorDialog = false)
 {
+    private const string SelfTestStartOption = "--selftest-start";
+
     public static StartupOptions Parse(string[] args)
     {
         string? root = null;
@@ -72,7 +81,7 @@ internal sealed record StartupOptions(
                 case "--root" when i + 1 < args.Length:
                     root = args[++i];
                     break;
-                case "--selftest-start":
+                case SelfTestStartOption:
                     selfTestStart = true;
                     break;
                 case var arg when string.Equals(arg, "--selftest", StringComparison.OrdinalIgnoreCase):
@@ -90,6 +99,19 @@ internal sealed record StartupOptions(
                 : new StartupOptions(normalizedRoot, selfTestStart, null, error);
         }
 
-        return new StartupOptions(normalizedRoot, selfTestStart);
+        if (normalizedRoot is null)
+        {
+            return new StartupOptions(null, selfTestStart);
+        }
+
+        // The side panel needs the folders derived by ShellOptions (profiles, TurboAI state, pending downloads).
+        // --selftest-start is a flag of this executable only, unknown to ShellOptions.
+        string[] shellArgs = args
+            .Where(arg => !string.Equals(arg, SelfTestStartOption, StringComparison.Ordinal))
+            .ToArray();
+
+        return ShellOptions.TryParse(shellArgs, out ShellOptions? panelShell, out string? panelError)
+            ? new StartupOptions(panelShell.Root, selfTestStart, panelShell)
+            : new StartupOptions(normalizedRoot, selfTestStart, null, panelError, ShowErrorDialog: true);
     }
 }
