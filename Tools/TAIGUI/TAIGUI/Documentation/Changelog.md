@@ -17,6 +17,10 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 
 ### Added
 
+- Macchina a stati del turno di chat (`TurnStateMachine`): stati `Idle`, `Streaming`, `AwaitingUserDecision` e `AutomationDegraded`. Conferma la fine della risposta con debounce, attende gli artefatti per un periodo di tolleranza e, se non ne arrivano, passa in attesa della decisione dell'utente.
+- `DomBridge`: script iniettato nella pagina del provider che segnala inizio e fine dello streaming e l'invio dell'utente; accetta messaggi solo dagli host consentiti del profilo.
+- `PromptDriver`: scrive e invia il prompt tramite i selettori del profilo, con timeout per passo e segnalazione dello stato degradato.
+
 - `ContextOutWatcher` e `ToLlmWatcher` (Core): eventi `ContextOutReady` e `ToLlmUpdated` dopo la stabilità del file (2 s, come `from-llm-watcher.py`); `ToLlmResult` (`Unknown`, `Ok`, `Failed`) dalla riga `RISULTATO:` di `plan-apply.py` (5.6).
 - `IWatcherProbe` (Core) e `WmiWatcherProbe` (shell, WMI con ripiego su PowerShell) per sapere se `from-llm-watcher.py` è in esecuzione (5.6).
 - Gate dei download: la shell intercetta i download della chat, classifica gli artefatti e li instrada (context-request in automatico, ZIP e script in attesa di conferma, tetto 25 MB, solo host del profilo attivo).
