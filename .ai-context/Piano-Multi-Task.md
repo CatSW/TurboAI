@@ -1700,11 +1700,69 @@ Delivery: nessuna verifica automatica del DOM reale; lo script di verifica compi
 - Documentation/bozze-idee/ZebraVerde/architettura_shell_net_10_webview2_evoluzione_tecnica_turboai.md
 </task>
 
+### Uploader: verifica dell'upload per evento
+<task tid="5.9.1">
+Uploader: verifica dell'upload per evento
+Objective: `Uploader.UploadAsync` riconosce il successo anche quando la pagina azzera l'input dopo `change` e non carica mai lo stesso file più di una volta.
+Risk: R2. Dependencies: 5.9. Doc impact: none
+Conv. M5: `.cs` CRLF con riga di copyright `© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.`; codice sotto `Tools/TAIGUI/`; shell `net11.0-windows`; test xunit.v3. Per `Tools/TAIGUI/TAIGUI/Documentation/Changelog.md` fornisci all'utente il solo delta sintetico (Keep a Changelog 1.1.0, sotto `## [Unreleased]`) senza leggere né allegare il file.
+Problema (da 5.9): `VerifyAsync` legge `files.length` subito dopo la chiamata CDP; claude.ai azzera l'input nel gestore `change`, quindi falso negativo, tutte e 4 le varianti (`nodeId`, `nodeId+DOM.enable`, `objectId`, `objectId+DOM.enable`) vengono eseguite, il file è allegato 4 volte e l'esito è `Success=false`. Osservato con un ascoltatore `change` in cattura: 4 eventi, `files.length` 1 in ciascuno. Modello di verifica corretta: `InstallChangeListenerAsync` e `ReadUploadEvidenceAsync` in `Tools/TAIGUI/TAIGUI/ProfileTrial.cs`.
+Actions:
+1. Prima di ogni variante installa `window.addEventListener("change", ..., true)` che registra `files.length` e nome del primo file al momento dell'evento; azzera il registro a ogni chiamata.
+2. Dopo la chiamata CDP attendi fino a 3 s (polling 250 ms): è successo un evento registrato con `count == 1` e nome atteso, oppure `input.files` popolato con quel file.
+3. Passa alla variante successiva solo se la chiamata CDP fallisce con errore. Se CDP accetta la chiamata ma non c'è evidenza, fermati con `Success=false` ed esito "incerto": ritentare può duplicare l'allegato.
+4. Mantieni `UploadResult` e `Attempts`, indicando quale evidenza ha dato il successo.
+5. Estendi `--selftest upload` con un secondo caso in cui la pagina di prova azzera l'input nel gestore `change` (un solo evento `change`, successo); il primo caso resta valido. Individua il sorgente del selftest con `rg -n "selftest" Tools/TAIGUI/TAIGUI` e chiedilo con context-request.
+6. Fornisci il delta sintetico del changelog (`Fixed`: verifica dell'upload per evento, niente allegati duplicati).
+Acceptance criteria:
+- Build senza avvisi, test PASS, `--selftest upload` exit 0 nei due casi.
+- Nel caso con input azzerato: `Success=true` e un solo evento `change`.
+Out of scope: altri provider, `PromptDriver` e `DomBridge`, rimozione delle varianti CDP, prova su claude.ai (5.9.2).
+Rollback: ripristina `Uploader.cs` e il selftest.
+##### Extra Startup Files
+- Tools/TAIGUI/TAIGUI/Uploader.cs
+- Tools/TAIGUI/TAIGUI/ProfileTrial.cs
+</task>
+
+### Completamento della calibrazione: prove sul DOM reale e chiusura
+<task tid="5.9.2">
+Completamento della calibrazione: prove sul DOM reale e chiusura
+Objective: upload, invio, streaming e download funzionano sul profilo Claude con evidenza, con `Uploader` corretto, e il lavoro di 5.9 è chiuso.
+Risk: R2. Dependencies: 5.9, 5.9.1. Doc impact: note
+Conv. M5: `.cs` CRLF con riga di copyright `© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.`; codice sotto `Tools/TAIGUI/`; shell `net11.0-windows`; test xunit.v3. Per `Tools/TAIGUI/TAIGUI/Documentation/Changelog.md` fornisci all'utente il solo delta sintetico (Keep a Changelog 1.1.0, sotto `## [Unreleased]`) senza leggere né allegare il file. `.json`, `.md` LF. Compito svolto con l'utente: i selettori si ricavano dal DOM reale, non si inventano.
+Done (da 5.9, integrale):
+Passo 1 (provider e termini d'uso): provider Claude (https://claude.ai/chat), termini d'uso verificati dall'utente.
+Passo 2: nel pannello laterale i comandi "Sonda DOM" (salva in `%LOCALAPPDATA%\TAIGUI\probe\<profilo>-<yyyyMMdd-HHmmss>.json` e copia il percorso negli appunti), "DevTools" e "Prova profilo". File: `TAIGUI.Core/DomProbeScript.cs`, `TAIGUI/DomProbe.cs`, `TAIGUI/ProfileTrial.cs`, `TAIGUI/MainWindow.xaml(.cs)`, test `TAIGUI.Tests/DomProbeScriptTests.cs`. La sonda raccoglie input file, campi di testo, pulsanti, link `download`/`blob:`, pulsanti stop e indizi di streaming, con selettore proposto, numero di corrispondenze, fragilita' e visibilita'; non legge mai il testo digitato; email sostituite da `<email>`, query string tolte dagli URL.
+Passo 4 (profilo): `%LOCALAPPDATA%\TAIGUI\providers\claude.json` (schema v1, `chatUrl` https://claude.ai/new, `allowedHosts` claude.ai) con: input `div[data-testid="chat-input"]`; invio `button[data-testid="chat-input-send"]` (disabilitato e invisibile a input vuoto); file `input[data-testid="file-upload"]`; streaming `[data-testid="assistant-message"][data-is-streaming="true"]` (osservato a `true` durante la risposta, `completedIndicatorSelector` null); `downloadDetection.selectors` `[data-testid="file-card-open"]` (card del file nella risposta), `attributePatterns` vuoto. Copia in `Tools/TAIGUI/TAIGUI/providers/` non fatta (scelta dell'utente aperta).
+Evidenze funzionali sul DOM reale (log di "Prova profilo"): selettori `input=1, send=1, fileInput=1, streaming=0` a riposo; invio con `PromptDriver` riuscito (`invio rilevato (user-submit)`); streaming rilevato dal `DomBridge` (`iniziato` 22:27:24, `finito` 22:27:28, e di nuovo sull'invio manuale delle 22:28:26); upload effettivo a livello di pagina (vedi Problem).
+Selettori da NON usare su Claude: `aria-label` (localizzati e con titoli di chat o nome utente), id generati `_r_xx_` e `base-ui-_r_...`, id dell'input file (`chat-input-file-upload-onpage`/`-bottom`), il pulsante "Scarica <file>" (nessun `data-testid`, `aria-label` dinamico, id generato). Pulsante stop stabile osservato: `button[data-testid="chat-input-stop"]` (lo schema v1 non ha un campo per lo stop). Altri segnali di streaming: `article[data-perf-row-streaming="true"]`, `#dock[data-busy="true"]`.
+Verifica: build senza avvisi, 327 test verdi.
+Remaining (da 5.9, integrale; "5.9.2" è questo task):
+Tutto confluisce in `5.9.2` (dopo `5.9.1`): (1) evidenza del download (premere "Scarica" nella card del file, verificare l'artefatto in attesa del pannello, non ancora provato); (2) evidenza dell'upload ripetuta con `Uploader` corretto: un solo allegato e `Success=true`; (3) passi finali del contratto: nota di documentazione, delta del changelog, valori da propagare a 5.10, 5.11, 5.12, `advance` e commit di chiusura.
+Stato ereditato: commit `partial` di 5.9 con i sei file dello scope: yes. Uncommitted files: none.
+Actions:
+1. L'utente rilancia "Prova profilo" su Claude (profilo già installato): attesi un solo allegato, `Success=true`, invio riuscito, streaming `iniziato` e `finito`.
+2. Prova del download: far creare un file a Claude, premere "Scarica" nella shell, verificare che compaia tra gli artefatti in attesa (`DownloadInterceptor`).
+3. Chiedi se copiare il profilo anche in `Tools/TAIGUI/TAIGUI/providers/`.
+4. Doc-note `.ai-context/doc-notes/5.9.2.md`: come si calibra un profilo (sonda, "DevTools", "Prova profilo"), dove stanno i file, cosa fare quando un provider cambia la UI.
+5. Delta sintetico del changelog con "Sonda DOM", "DevTools", "Prova profilo" e il profilo Claude calibrato.
+6. Scrivi `.ai-context/propagated/zebra-verde-5.9.2.md`, poi `advance` e commit di chiusura.
+Acceptance criteria:
+- Upload, invio, streaming e download funzionano con evidenza nel ToLlm e nel log del pannello.
+- I selettori non contengono classi generate né testi localizzati fragili, oppure il limite è annotato in ESITO.
+- PROPAGATE TO 5.10, 5.11, 5.12: nome del profilo (`claude.json`) e provider, selettori stabili e da evitare, pulsante stop, comportamento di `Uploader` dopo 5.9.1.
+- Delta sintetico fornito all'utente senza allegare il file.
+Out of scope: altri provider, collegamento dei comandi al flusso automatico.
+Rollback: elimina il profilo creato.
+Delivery: nessuna verifica automatica del DOM reale; l'esito dell'interazione è riportato dall'utente.
+</task>
+
 ### Canale read-only automatico con degrado controllato
 <task tid="5.10">
 Canale read-only automatico con degrado controllato
 Objective: un `context-request` emesso dal chat viene scaricato, elaborato dal watcher esistente e il `context-out` risultante è caricato in chat e inviato, senza intervento; se un passo DOM fallisce la shell degrada senza bloccarsi.
-Risk: R2. Dependencies: 5.4, 5.5, 5.6, 5.7, 5.8, 5.9. Doc impact: note
+Risk: R2. Dependencies: 5.4, 5.5, 5.6, 5.7, 5.8, 5.9.2. Doc impact: note
+Nota 5.9.1: `Uploader.UploadAsync` verifica l'esito tramite evento `change` (la pagina può azzerare l'input) e cambia variante solo su errore CDP; un esito incerto è `Success=false` e non va ritentato. Sostituisce quanto detto sulla verifica nell'esito dello spike 5.4.
 Conv. M5: `.cs` CRLF con riga di copyright `© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.`; codice sotto `Tools/TAIGUI/`; Core `net11.0`, shell `net11.0-windows`; test xunit.v3. Il `context-out` vive in `<root>/.turbo-ai` e viene archiviato all'arrivo del file successivo: va caricato subito. Il formato dei bundle ha righe `<<<FILE path="..." bytes=... sha256=...>>>`. Per `Tools/TAIGUI/TAIGUI/Documentation/Changelog.md` fornisci all'utente il solo delta sintetico (Keep a Changelog 1.1.0, sotto `## [Unreleased]`) senza leggere né allegare il file.
 Esito spike 5.4 (GO, verificato): `Uploader.UploadAsync(string cssSelector, string absolutePath)` (`Tools/TAIGUI/TAIGUI/Uploader.cs`) popola un `<input type="file">` con `DOM.setFileInputFiles` via `CallDevToolsProtocolMethodAsync`. Variante funzionante: `nodeId` (`DOM.getDocument`, `DOM.querySelector`, `DOM.setFileInputFiles`); `DOM.enable` non serve; fallback già presenti nell'`Uploader`: `nodeId`+`DOM.enable`, `objectId`, `objectId`+`DOM.enable`. Limiti: nessun problema verificato fino a 25 MiB (26214400 byte), oltre non verificato; CDP riceve solo il path, non il contenuto. Il path deve essere assoluto e il file esistente, altrimenti `UploadAsync` lancia eccezione; restituisce un `UploadResult` con la variante usata e il log dei tentativi. L'evento `change` della pagina scatta da solo dopo `setFileInputFiles` ed è asincrono: per verificarlo serve un breve polling (3 s nel selftest).
 Actions:
@@ -1729,7 +1787,8 @@ Rollback: elimina i file creati.
 <task tid="5.11">
 Iniezione delle aux-skills dal pannello
 Objective: il pannello elenca le micro-skill di `.turbo-ai/aux-skills` e ne carica una scelta nella chat con un click, al posto della copia manuale in Downloads di `aux-skills.cmd`.
-Risk: R1. Dependencies: 5.4, 5.8, 5.9. Doc impact: note
+Risk: R1. Dependencies: 5.4, 5.8, 5.9.2. Doc impact: note
+Nota 5.9.1: `Uploader.UploadAsync` verifica l'esito tramite evento `change` (la pagina può azzerare l'input) e cambia variante solo su errore CDP; un esito incerto è `Success=false` e non va ritentato. Sostituisce quanto detto sulla verifica nell'esito dello spike 5.4.
 Conv. M5: `.cs` e `.xaml` CRLF con riga di copyright `© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.`; codice sotto `Tools/TAIGUI/`; shell `net11.0-windows`; test xunit.v3. `.turbo-ai/aux-skills.cmd` resta invariato (serve anche senza shell). Per `Tools/TAIGUI/TAIGUI/Documentation/Changelog.md` fornisci all'utente il solo delta sintetico (Keep a Changelog 1.1.0, sotto `## [Unreleased]`) senza leggere né allegare il file.
 Esito spike 5.4 (GO, verificato): `Uploader.UploadAsync(string cssSelector, string absolutePath)` (`Tools/TAIGUI/TAIGUI/Uploader.cs`) popola un `<input type="file">` con `DOM.setFileInputFiles` via `CallDevToolsProtocolMethodAsync`. Variante funzionante: `nodeId` (`DOM.getDocument`, `DOM.querySelector`, `DOM.setFileInputFiles`); `DOM.enable` non serve; fallback già presenti nell'`Uploader`: `nodeId`+`DOM.enable`, `objectId`, `objectId`+`DOM.enable`. Limiti: nessun problema verificato fino a 25 MiB (26214400 byte), oltre non verificato; CDP riceve solo il path, non il contenuto. Il path deve essere assoluto e il file esistente, altrimenti `UploadAsync` lancia eccezione; restituisce un `UploadResult` con la variante usata e il log dei tentativi. L'evento `change` della pagina scatta da solo dopo `setFileInputFiles` ed è asincrono: per verificarlo serve un breve polling (3 s nel selftest).
 Actions:
@@ -1752,6 +1811,7 @@ Rollback: elimina i file creati e il menu.
 Canale write con approvazione 1-Click e ritorno di ToLlm
 Objective: dopo "Approva ed Esegui" lo ZIP entra in Downloads, il watcher Python lo applica, e il ToLlm risultante viene caricato in chat e inviato.
 Risk: R3. Dependencies: 5.10. Doc impact: note
+Nota 5.9.1: `Uploader.UploadAsync` verifica l'esito tramite evento `change` (la pagina può azzerare l'input) e cambia variante solo su errore CDP; un esito incerto è `Success=false` e non va ritentato. Sostituisce quanto detto sulla verifica nell'esito dello spike 5.4.
 Conv. M5: `.cs` CRLF con riga di copyright `© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.`; codice sotto `Tools/TAIGUI/`; Core `net11.0`, shell `net11.0-windows`; test xunit.v3. La shell NON estrae ZIP, NON esegue script e NON invoca ContextBundler: il contratto FromLlm (ZIP `FromLlm-*.zip` senza cartella contenitore, un solo script in `.turbo-ai/temp`, validazione e archiviazione in `.turbo-ai/history`) resta di `process-from-llm.py` e `process-zip-and-scripts-from-llm.py`. Per `Tools/TAIGUI/TAIGUI/Documentation/Changelog.md` fornisci all'utente il solo delta sintetico (Keep a Changelog 1.1.0, sotto `## [Unreleased]`) senza leggere né allegare il file.
 Esito spike 5.4 (GO, verificato): `Uploader.UploadAsync(string cssSelector, string absolutePath)` (`Tools/TAIGUI/TAIGUI/Uploader.cs`) popola un `<input type="file">` con `DOM.setFileInputFiles` via `CallDevToolsProtocolMethodAsync`. Variante funzionante: `nodeId` (`DOM.getDocument`, `DOM.querySelector`, `DOM.setFileInputFiles`); `DOM.enable` non serve; fallback già presenti nell'`Uploader`: `nodeId`+`DOM.enable`, `objectId`, `objectId`+`DOM.enable`. Limiti: nessun problema verificato fino a 25 MiB (26214400 byte), oltre non verificato; CDP riceve solo il path, non il contenuto. Il path deve essere assoluto e il file esistente, altrimenti `UploadAsync` lancia eccezione; restituisce un `UploadResult` con la variante usata e il log dei tentativi. L'evento `change` della pagina scatta da solo dopo `setFileInputFiles` ed è asincrono: per verificarlo serve un breve polling (3 s nel selftest).
 Actions:
@@ -1839,7 +1899,7 @@ Delivery: dopo `advance`, se il ruolo non è tornato a `plan-executor`, lo ZIP s
 - .ai-context/doc-notes/5.1.md
 - .ai-context/doc-notes/5.3.md
 - .ai-context/doc-notes/5.5.md
-- .ai-context/doc-notes/5.9.md
+- .ai-context/doc-notes/5.9.2.md
 - .ai-context/doc-notes/5.10.md
 - .ai-context/doc-notes/5.11.md
 - .ai-context/doc-notes/5.12.md

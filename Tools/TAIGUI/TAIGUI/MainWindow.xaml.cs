@@ -29,6 +29,9 @@ public partial class MainWindow : Window
     private DownloadInterceptor? _interceptor;
     private Uri? _startUrl;
     private bool _probing;
+    private bool _probeRunning;
+    private ProfileTrial? _trial;
+    private bool _trialRunning;
 
     internal MainWindow(StartupOptions options)
     {
@@ -194,6 +197,94 @@ public partial class MainWindow : Window
         }
     }
 
+    private void EnableCalibrationCommands()
+    {
+        // The commands need the side panel (log, selected profile): not available in the named selftests.
+        bool available = _panel is not null;
+        ProbeButton.IsEnabled = available;
+        DevToolsButton.IsEnabled = available;
+        TestProfileButton.IsEnabled = available;
+    }
+
+    private async void OnProbeClick(object sender, RoutedEventArgs e)
+    {
+        if (_panel is null || Browser.CoreWebView2 is not { } core || _probeRunning)
+        {
+            return;
+        }
+
+        _probeRunning = true;
+        ProbeButton.IsEnabled = false;
+        try
+        {
+            string profileName = _panel.SelectedProfile?.ProviderName ?? string.Empty;
+            DomProbeResult result = await DomProbe.RunAsync(core, profileName, DateTimeOffset.Now);
+            _panel.AddLog("sonda", $"{result.Summary} -> {result.FilePath}");
+
+            try
+            {
+                Clipboard.SetText(result.FilePath);
+                _panel.AddLog("sonda", "percorso copiato negli appunti");
+            }
+            catch (System.Runtime.InteropServices.ExternalException ex)
+            {
+                // The clipboard can be locked by another process for a moment.
+                _panel.AddLog("sonda", "percorso non copiato negli appunti: " + ex.Message);
+            }
+        }
+        catch (Exception ex)
+        {
+            // async void: nothing must escape.
+            _panel.AddLog("sonda", "non riuscita: " + ex.Message);
+        }
+        finally
+        {
+            _probeRunning = false;
+            ProbeButton.IsEnabled = true;
+        }
+    }
+
+    private void OnDevToolsClick(object sender, RoutedEventArgs e)
+    {
+        if (Browser.CoreWebView2 is { } core)
+        {
+            core.OpenDevToolsWindow();
+            _panel?.AddLog("devtools", "finestra DevTools aperta");
+        }
+    }
+
+    private async void OnTestProfileClick(object sender, RoutedEventArgs e)
+    {
+        if (_panel is not { } panel || Browser.CoreWebView2 is not { } core || _trialRunning)
+        {
+            return;
+        }
+
+        if (panel.SelectedProfile is not { } profile)
+        {
+            panel.AddLog("prova", "seleziona prima un profilo");
+            return;
+        }
+
+        _trialRunning = true;
+        TestProfileButton.IsEnabled = false;
+        try
+        {
+            _trial ??= new ProfileTrial(core, message => panel.AddLog("prova", message));
+            await _trial.RunAsync(profile);
+        }
+        catch (Exception ex)
+        {
+            // async void: nothing must escape.
+            panel.AddLog("prova", "non riuscita: " + ex.Message);
+        }
+        finally
+        {
+            _trialRunning = false;
+            TestProfileButton.IsEnabled = true;
+        }
+    }
+
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         // Senza Source impostato il controllo non si inizializza da solo: l'avvio e' esplicito.
@@ -229,6 +320,7 @@ public partial class MainWindow : Window
 
         if (e.IsSuccess)
         {
+            EnableCalibrationCommands();
             AttachDownloadInterceptor();
             Browser.CoreWebView2.Navigate(_startUrl?.AbsoluteUri ?? "about:blank");
         }
@@ -299,6 +391,7 @@ public partial class MainWindow : Window
         _profiles?.Dispose();
         _stateMonitor?.Dispose();
         _interceptor?.Dispose();
+        _trial?.Dispose();
 
         base.OnClosed(e);
     }

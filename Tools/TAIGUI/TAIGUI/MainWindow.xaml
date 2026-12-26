@@ -86,6 +86,28 @@
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
+                        <TextBlock Text="Calibrazione" Style="{StaticResource SectionHeader}" />
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="ProbeButton"
+                                    Content="Sonda DOM"
+                                    Click="OnProbeClick"
+                                    IsEnabled="False"
+                                    ToolTip="Salva gli elementi candidati della pagina corrente in %LOCALAPPDATA%\TAIGUI\probe"
+                                    Padding="8,3"
+                                    Margin="0,0,6,0" />
+                            <Button x:Name="DevToolsButton"
+                                    Content="DevTools"
+                                    Click="OnDevToolsClick"
+                                    IsEnabled="False"
+                                    Padding="8,3"
+                                    Margin="0,0,6,0" />
+                            <Button x:Name="TestProfileButton"
+                                    Content="Prova profilo"
+                                    Click="OnTestProfileClick"
+                                    IsEnabled="False"
+                                    ToolTip="Conta gli elementi dei selettori, carica un file di prova e invia il testo automatico del profilo selezionato"
+                                    Padding="8,3" />
+                        </StackPanel>
                     </StackPanel>
 
                     <StackPanel Grid.Row="2">
