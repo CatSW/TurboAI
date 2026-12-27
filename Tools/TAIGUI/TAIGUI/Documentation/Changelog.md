@@ -7,13 +7,15 @@ product: Turbo-AI Tools
 solution: TAIGUI
 project: TAIGUI
 license: MIT
-updated: 2026-12-20
+updated: 2026-12-27
 ---
 # Changelog TAIGUI
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
 
 ## [Unreleased]
+
+> ATTENZIONE: TAIGUI e relativa milestone M5 sono stati sospesi e congelati perchè potrebbero violare i contratti con possibile ban profilo! Tali limiti sono pensati contro crawler ed usi intensivi non contro questo tool che sarebbe utile solo sul free-tier dove i limiti di token non consentirebbero un abuso reale. Però per come sono state scritte le regole si potrebbe incorrere nel ban.
 
 ### Fixed
 
@@ -49,3 +51,7 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 ---  
 
 [@IK0VCK]: https://github.com/IK0VCK
+
+### Deprecated
+
+- **Sviluppo di TAIGUI interrotto**: annullato il resto della milestone M5. I termini consumer di Anthropic vietano l'accesso automatizzato a claude.ai (salvo API key o permesso esplicito); i termini Google vietano l'accesso automatizzato contrario al robots.txt, che per AI Studio esclude `/app` e `/prompts/`. Senza automazione il valore residuo non giustifica altro sviluppo. Il codice resta in `Tools/TAIGUI/` non mantenuto: non usare upload, compilazione, invio o lettura DOM automatici sulle chat web.

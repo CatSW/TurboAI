@@ -13,21 +13,27 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+> ATTENZIONE: TAIGUI e relativa milestone ZebraVerde-M5 sono stati sospesi e congelati perchè potrebbero violare i contratti con possibile ban profilo! Tali limiti sono pensati contro crawler ed usi intensivi non contro questo tool che sarebbe utile solo sul free-tier dove i limiti di token non consentirebbero un abuso reale. Però per come sono state scritte le regole si potrebbe incorrere nel ban.
+
 ### Changed
 
-- [5.6.1] Propagazione automatica dei valori tra task (TDM 1.5): `PROPAGATE TO` resta dichiarazione nel piano e i valori reali stanno in `.ai-context/propagated/<plan-alias>-<tid>.md`; `tai-state.py` v2.1 rifiuta `advance` (S09) senza i valori, `startup-llm-session.py` v2.7 li inserisce in `info_next_task.md` sotto `##### Ereditato dai task chiusi`; nuova libreria `propagated.py` v1.0 e test `ToolsTests/UnitTests/Propagated/test_propagated.py`; allineate le skill di piano e `turbo-core` B, AB e C e il TDM (`.turbo-ai/docs/TurboAI.md`, `.ai-context/spec/tdm-1.5-propagazione.md`)
-- [5.6.1] Percorsi espliciti `.turbo-ai/artifacts/tai-state.py` e `.turbo-ai/artifacts/extract-next-task.py` nelle skill dei canali `B`, `AB`, `C` e `default` (`plan-executor`, `plan-common`, `documenter`, `expert-system`, `prepare-expert-system`): gli script in `.turbo-ai/temp/` cercavano `tai-state.py` nella root di `.turbo-ai/`
-- [5.5.2] Skill Canale C (`turbo-core.md` v2.3.0): rilevamento del canale per capacità (§0, solo Gemini) con avviso se la sessione potrebbe operare come Canale A o B, e marker `filename` per AI Studio (§6.7) negli artefatti: generatore, context-request e istruzione utente
-- [5.5.1] Auto-rename dei download di AI Studio: `aistudio-rename.py` e `from-llm-watcher.py` v1.6 rinominano `ai_studio_code[ (n)].py|txt|md` dal marker indicato dal modello e avviano il flusso esistente
+- [ZebraVerde-5.6.1] Propagazione automatica dei valori tra task (TDM 1.5): `PROPAGATE TO` resta dichiarazione nel piano e i valori reali stanno in `.ai-context/propagated/<plan-alias>-<tid>.md`; `tai-state.py` v2.1 rifiuta `advance` (S09) senza i valori, `startup-llm-session.py` v2.7 li inserisce in `info_next_task.md` sotto `##### Ereditato dai task chiusi`; nuova libreria `propagated.py` v1.0 e test `ToolsTests/UnitTests/Propagated/test_propagated.py`; allineate le skill di piano e `turbo-core` B, AB e C e il TDM (`.turbo-ai/docs/TurboAI.md`, `.ai-context/spec/tdm-1.5-propagazione.md`)
+- [ZebraVerde-5.6.1] Percorsi espliciti `.turbo-ai/artifacts/tai-state.py` e `.turbo-ai/artifacts/extract-next-task.py` nelle skill dei canali `B`, `AB`, `C` e `default` (`plan-executor`, `plan-common`, `documenter`, `expert-system`, `prepare-expert-system`): gli script in `.turbo-ai/temp/` cercavano `tai-state.py` nella root di `.turbo-ai/`
+- [ZebraVerde-5.5.2] Skill Canale C (`turbo-core.md` v2.3.0): rilevamento del canale per capacità (§0, solo Gemini) con avviso se la sessione potrebbe operare come Canale A o B, e marker `filename` per AI Studio (§6.7) negli artefatti: generatore, context-request e istruzione utente
+- [ZebraVerde-5.5.1] Auto-rename dei download di AI Studio: `aistudio-rename.py` e `from-llm-watcher.py` v1.6 rinominano `ai_studio_code[ (n)].py|txt|md` dal marker indicato dal modello e avviano il flusso esistente
 - [fatto tramite google aistudio] **Skill Canale C (`turbo-core-c.md` v2.2.0)**:
   - Allineate introduzione, § 6.1, § 6.2 e § 6.5 al comportamento reale della catena automatica end-to-end attivata da `FromC-<description>.py` in `Downloads` fino a `Downloads\ToLlm.txt`, eliminando le istruzioni obsolete sull'esecuzione manuale di `genera-zip.cmd` (ora indicato solo come fallback).
   - Reso standard nel template § 6.2 / § 6.4 il rilevamento dinamico della directory corrente (`cwd.name == ".turbo-ai"`) per scrivere sempre `context-out-<description>.md` dentro `.turbo-ai`.
 - [5.2.2] Modificabilità diretta del `tid` corrente non ancora eseguito da parte di `plan-updater` e `plan-apply.py` v1.3 (anche con handoff se `Done` è assente/`none`), mantenendo `--tid X` al rientro senza nuovi task dopo `X`; allineate le skill di piano (`plan-updater` v1.4.0, `plan-executor` v1.5.0, `plan-common` v1.4.0), i test unitari (`ToolsTests/UnitTests/PlanRoles/test_plan_roles.py`) e il TDM (`.turbo-ai/docs/TurboAI.md`)
-- [5.2.1] Rettifica formato `<<<FILE path="..." bytes="..." sha256="...">>>` in `.turbo-ai/skills/C/turbo-core.md` (v2.1.0) per compatibilità con `ContextBundler` e `GeneraZip`, e allineamento delle regole comuni rispetto al Canale B
+- [ZebraVerde-5.2.1] Rettifica formato `<<<FILE path="..." bytes="..." sha256="...">>>` in `.turbo-ai/skills/C/turbo-core.md` (v2.1.0) per compatibilità con `ContextBundler` e `GeneraZip`, e allineamento delle regole comuni rispetto al Canale B
 
 ### Fixed
 
 - Ordine modifiche -> cambio di stato (`.\tais set` / `enter-role` / `restore`) -> commit singolo con i file modificati e `.ai-context/tai-state.json` (senza `git commit --amend`): `plan-apply.py` v1.4 stampa in `PROSSIMO PASSO` il comando di stato seguito da `git add` dei file esatti e `git commit` con tag sul `tid` dell'handoff (o `tid` corrente senza handoff), senza eseguire `git`; allineate `turbo-core` (`B` v3.1.1, `C` v2.4.1, inclusa da `AB`), `plan-updater` v1.6.0, `plan-executor` v1.6.1 (§5 deviazione e §6 M.0; chiusura normale con `advance` invariata), `bug-hunter-killer` v1.2.1, `plan-definer` v1.3.1 e `ToolsTests/UnitTests/PlanRoles/test_plan_roles.py`
+
+### Deprecated
+
+- **Sviluppo di TAIGUI interrotto**: annullato il resto della milestone M5. I termini consumer di Anthropic vietano l'accesso automatizzato a claude.ai (salvo API key o permesso esplicito); i termini Google vietano l'accesso automatizzato contrario al robots.txt, che per AI Studio esclude `/app` e `/prompts/`. Senza automazione il valore residuo non giustifica altro sviluppo. Il codice resta in `Tools/TAIGUI/` non mantenuto: non usare upload, compilazione, invio o lettura DOM automatici sulle chat web.
 
 ## [1.5.0] - 2026-12-12
 

@@ -2,11 +2,11 @@
 title: Piano Multi-Task — TurboAI: ZebraVerde 
 solution: TurboAI
 solution_id: TAI
-release_target: TurboAI 1.4.0
-workflow: TDM 1.6
+release_target: TurboAI 1.5.1
+workflow: TDM 1.5
 project_alias: ZebraVerde
 status: IN_PROGRESS
-updated: 2026-12-13
+updated: 2026-12-27
 ---
 
 # Piano Multi-Task — TurboAI: ZebraVerde 
@@ -1977,6 +1977,4 @@ Intestazione: M6 — Caso di Studio `ContextBundler` (.NET 11 Native AOT / C# 15
   - Verifica byte-for-byte / decodifica Base64, tabelle comparative e aggiornamento documentazione / `Documentation/Changelog.md`.
 - **Allineamento TDM:** prevedere un task finale di verifica/allineamento di `TurboAI.md` (con incremento versione se vengono introdotte nuove opzioni/vincoli metodologici nel bundling o nel benchmark).
 
-##### Extra Startup Files
-- .ai-context/spec/tdm-1.4-numerazione-m0.md
 </task>
