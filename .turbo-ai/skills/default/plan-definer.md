@@ -1,6 +1,6 @@
 ---
 title: plan-definer
-version: 1.3.1
+version: 1.4.0
 updated: 2026-12-27
 audience: LLM
 mode: Role plan-definer
@@ -22,7 +22,7 @@ mode: Role plan-definer
 3. Write the plan: detail only the active milestone (`M1`) as atomic, ready-to-run tasks `1.1`, `1.2`... (no `1.0`), each with `Doc impact: none|note`; keep `M2`..`Mn` as short drafts (`[BOZZA ...]`), each with its task `M.0` holding the full draft verbatim (plan-common, Task M.0). The draft is refined by the executor on `M.0` at the milestone change.
 4. When defining tasks or drafts that alter boundaries, dependencies, contracts or implementation state, include contextual architectural-map co-evolution and the resulting context dependencies (`Extra Startup Files` / context-requests), keeping `SOLUTION_GOVERNANCE.md` minimal and untouched for task transitions.
 5. Values that only emerge from execution: declare `PROPAGATE TO <tid>[, <tid>...]: <what>` in the producing task's acceptance criteria; never copy them into later tasks (plan-common, Granularity).
-6. For documentation tasks, declare a single plug-in (`Role: documenter:<plug-in>`) right after the documented part, and list the `doc-notes` of the covered tasks under `##### Extra Startup Files`.
+6. For documentation tasks, declare a single plug-in (`Role: documenter:<plug-in>`) right after the documented part, list the exact `.ai-context/doc-notes/<Alias>-<tid>.md` paths (`<Alias>` = exact `Alias` under `## Active Plan` in `.ai-context/SOLUTION_GOVERNANCE.md`; one file per `(Alias, tid)`, never append) of the covered tasks under `##### Extra Startup Files` (no wildcards), and include moving only those consumed input notes into `.ai-context/doc-notes/processed/` on closure.
 
 ## Delivery and closure
 

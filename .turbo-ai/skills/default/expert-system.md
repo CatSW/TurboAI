@@ -1,7 +1,7 @@
 ---
 title: expert-system
-version: 1.1.1
-updated: 2026-12-19
+version: 1.2.0
+updated: 2026-12-27
 audience: LLM
 mode: Role expert-system
 ---
@@ -29,5 +29,5 @@ mode: Role expert-system
 ## 3. Boundaries & handoff
 
 - `expert-system` is a no-task role (`role-recover` supported via `enter-role` / `restore`).
-- When `Doc impact: note` applies to a task, prepare `.ai-context/doc-notes/<tid>.md` (max 15 lines, first line `tid: <tid>`).
+- When `Doc impact: note` applies to a task, prepare `.ai-context/doc-notes/<Alias>-<tid>.md` (`<Alias>` = exact `Alias` under `## Active Plan` in `.ai-context/SOLUTION_GOVERNANCE.md`, e.g. `ZebraVerde-6.2.md`), one file per `(Alias, tid)`, never append, max 15 lines (first line `tid: <tid>`, then `## Cosa cambia`, `## Per chi`, `## File e comandi toccati`, `## Decisioni e motivo`, `## Documenti da aggiornare`); documentation tasks list exact paths under `##### Extra Startup Files` and move consumed input notes to `.ai-context/doc-notes/processed/` on closure (without moving a note produced for the current task).
 - Never alter `plan-executor` or `plan-updater` rules.

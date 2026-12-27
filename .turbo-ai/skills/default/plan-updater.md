@@ -1,6 +1,6 @@
 ---
 title: plan-updater
-version: 1.6.0
+version: 1.7.0
 updated: 2026-12-27
 audience: LLM
 mode: Role plan-updater
@@ -23,7 +23,7 @@ mode: Role plan-updater
 - Handoff from `M.0` (last component of the handoff `tid` = 0): insert the new tasks `M.1`...`M.n` right after `M.0`, in the handoff order, and change the milestone heading from `[BOZZA ...]` to `[DETTAGLIATA]`. No completion task (`Remaining` = `none`). `M.0` stays untouched. Each task restates in full the decisions of earlier milestones it must respect.
 - Never renumber, delete or reword closed tasks (`tid < X`), nor `X` itself when it already has completed work (including `M.0`); an unexecuted current task `X` (no handoff, or handoff with `Done` absent/`none`) may be edited directly. Blast-radius check: for each inserted or changed task, scan the later tasks affected by its decisions, paths or keys: decisions known now are written in full in them; values emerging from execution are declared with `PROPAGATE TO <tid>: <what>`, never copied. When a destination tid is changed or removed, also run `rg -n "TO <tid>" .ai-context/propagated/<plan-alias>-*` and report the files to realign. Note problems already covered by later tasks, so the executor opens no duplicates.
 - Whenever inserted or changed tasks alter boundaries, dependencies, contracts or implementation state, include contextual architectural-map co-evolution and the resulting context dependencies (`Extra Startup Files` / context-requests), keeping `SOLUTION_GOVERNANCE.md` minimal and untouched for task transitions.
-- Documentation tasks must declare a single plug-in (`Role: documenter:<plug-in>`) right after the documented part and list the `doc-notes` of the covered tasks under `##### Extra Startup Files`.
+- Documentation tasks must declare a single plug-in (`Role: documenter:<plug-in>`) right after the documented part, list the exact `.ai-context/doc-notes/<Alias>-<tid>.md` paths (`<Alias>` = exact `Alias` under `## Active Plan` in `.ai-context/SOLUTION_GOVERNANCE.md`; one file per `(Alias, tid)`, never append) of the covered tasks under `##### Extra Startup Files` (no wildcards), and include moving only those consumed input notes into `.ai-context/doc-notes/processed/` on closure.
 - Legacy `<next_task>` plan: request `.turbo-ai/aux-skills/plan-legacy-to-task.md` via context-request and apply its rules 1-5 (tags only). Its rule 6 is superseded: set the state with `.\tais set --tid <former current tid>`, never rewrite the file.
 - Structural errors (duplicate or unordered `tid`, unclosed tags): fix exactly what TAI-DIAGNOSTICS lists.
 - The plan already reflects the handoff (crash after a partial apply): send an empty `edits` list; the tool only validates, removes the handoff and prints the command.

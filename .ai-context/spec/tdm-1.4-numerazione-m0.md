@@ -28,7 +28,7 @@ Stato: decisioni fissate dal proprietario il 2026-12-12 durante ZebraVerde. Valg
 ## D4 Note di documentazione
 
 - Ogni task dichiara nel corpo `Doc impact: none` oppure `Doc impact: note`.
-- Con `note`, lo ZIP di chiusura del task include `.ai-context/doc-notes/<tid>.md`, un file per tid (mai append), e il `git add` lo comprende.
+- Con `note`, lo ZIP di chiusura del task include `.ai-context/doc-notes/<Alias>-<tid>.md` (dove `<Alias>` è il valore esatto di `Alias` sotto `## Active Plan` in `.ai-context/SOLUTION_GOVERNANCE.md`, es. `ZebraVerde-6.2.md`), un file per coppia `(Alias, tid)` (mai append), e il `git add` lo comprende.
 - Formato, massimo 15 righe:
   - prima riga `tid: <tid>`
   - `## Cosa cambia`
@@ -36,7 +36,8 @@ Stato: decisioni fissate dal proprietario il 2026-12-12 durante ZebraVerde. Valg
   - `## File e comandi toccati`
   - `## Decisioni e motivo`
   - `## Documenti da aggiornare`
-- Le note sono il contesto dei task di documentazione: quel task elenca i file note dei tid che copre sotto `##### Extra Startup Files` (path espliciti, niente wildcard).
+- Le note sono il contesto dei task di documentazione: quel task elenca i path esatti `.ai-context/doc-notes/<Alias>-<tid>.md` dei tid che copre sotto `##### Extra Startup Files` (niente wildcard).
+- Ciclo post-uso: al termine del task di documentazione che le consuma, il ruolo `documenter` sposta i soli file `<Alias>-<tid>.md` letti come input in `.ai-context/doc-notes/processed/` (includendo lo spostamento in Git, senza spostare un'eventuale nota appena prodotta per il task corrente).
 
 ## D5 Comando tais (task 2.12)
 

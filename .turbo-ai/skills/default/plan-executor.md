@@ -1,6 +1,6 @@
 ---
 title: plan-executor
-version: 1.6.1
+version: 1.7.0
 updated: 2026-12-27
 audience: LLM
 mode: Role plan-executor
@@ -26,7 +26,7 @@ Do not commit until verification is positive. Commit boundaries and messages fol
 Task transitions do not touch `SOLUTION_GOVERNANCE.md`.
 
 On task completion, only after positive verification (§2):
-- deliver a closing ZIP whose script runs `.turbo-ai/artifacts/tai-state.py advance` (stop on non-zero exit), then `git add` of the verified scope plus `.ai-context/tai-state.json` (plus `.ai-context/doc-notes/<COMPLETED_TID>.md` when `Doc impact: note`, plus `.ai-context/propagated/<plan-alias>-<COMPLETED_TID>.md` when the task declares `PROPAGATE TO`), then prints for the user `git commit -m "<COMMIT_TAG> - <short description>"` followed by `.\tais check-commit --tid <COMPLETED_TID>`;
+- deliver a closing ZIP whose script runs `.turbo-ai/artifacts/tai-state.py advance` (stop on non-zero exit), then `git add` of the verified scope plus `.ai-context/tai-state.json` (plus `.ai-context/doc-notes/<Alias>-<COMPLETED_TID>.md` when `Doc impact: note`, plus the move of consumed input doc-notes into `.ai-context/doc-notes/processed/` when closing a documentation task, plus `.ai-context/propagated/<plan-alias>-<COMPLETED_TID>.md` when the task declares `PROPAGATE TO`), then prints for the user `git commit -m "<COMMIT_TAG> - <short description>"` followed by `.\tais check-commit --tid <COMPLETED_TID>`;
 - task declaring `PROPAGATE TO <tid>[, <tid>...]`: before closing write `.ai-context/propagated/<plan-alias>-<tid>.md` with the real values (first line `tid: <tid>`, then `## TO <tid>[, <tid>...]` followed by `- <value written in full>` lines; one file per task, never append), put it in the closing ZIP and in `git add`; `advance` exits 2 (S09) without a non-empty section for every declared destination still open (unknown or closed ones only warn); keep reporting the values in the ESITO; `<plan-alias>` = `Alias` under `## Active Plan` of `SOLUTION_GOVERNANCE.md` in kebab-case (ZebraVerde -> zebra-verde); optional `git rm` of the plan's `<plan-alias>-*.md` only at formal plan closure;
 - `COMPLETED_TID`, `NEXT_TID`, `COMMIT_TAG` are the lines printed by `advance`; the tag always uses the completed tid, the state already holds the next one;
 - `advance` exit 2 (plan errors, legacy plan, tid not in plan, missing `solution-id` or alias, S09 missing propagated values): state untouched, no `git add`, no commit; follow the printed ACTION;
@@ -44,7 +44,7 @@ Product documentation and changelogs must remain free of AI, prompt and agentic 
 
 When changelog work is required, preserve all historical releases and add only the new Keep a Changelog delta. Do not overwrite unrelated project changelogs.
 
-Doc notes: with `Doc impact: note` the closing ZIP includes `.ai-context/doc-notes/<tid>.md`, one file per tid, never append, max 15 lines: first line `tid: <tid>`, then `## Cosa cambia`, `## Per chi` (user, developer or both), `## File e comandi toccati`, `## Decisioni e motivo`, `## Documenti da aggiornare`. Notes are the context of documentation tasks, which list them under Extra Startup Files.
+Doc notes: with `Doc impact: note` the closing ZIP includes `.ai-context/doc-notes/<Alias>-<tid>.md` (`<Alias>` = exact `Alias` under `## Active Plan` in `.ai-context/SOLUTION_GOVERNANCE.md`, e.g. `ZebraVerde-6.2.md`), one file per `(Alias, tid)`, never append, max 15 lines: first line `tid: <tid>`, then `## Cosa cambia`, `## Per chi` (user, developer or both), `## File e comandi toccati`, `## Decisioni e motivo`, `## Documenti da aggiornare`. Notes are the context of documentation tasks, which list exact `.ai-context/doc-notes/<Alias>-<tid>.md` paths under `##### Extra Startup Files`; after consuming them, the documentation task moves only those input notes into `.ai-context/doc-notes/processed/` (included in Git, without moving a note newly produced for the current task).
 
 ## 5. Deviation from the task
 

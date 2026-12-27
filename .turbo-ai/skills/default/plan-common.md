@@ -2,8 +2,8 @@
 title: plan-common
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.5.0
-updated: 2026-12-19
+version: 1.6.0
+updated: 2026-12-27
 audience: LLM
 mode: Shared module (included by plan-definer and plan-updater)
 ---
@@ -25,8 +25,8 @@ mode: Shared module (included by plan-definer and plan-updater)
 
 Body fields, in order:
 - Title; Objective (verifiable).
-- Risk `R1`-`R4` · Dependencies (explicit, acyclic) · `Doc impact: none|note` (mandatory). `note`: the closing ZIP carries `.ai-context/doc-notes/<tid>.md` (executor §3; layout in Doc notes).
-- `Role: documenter:<plugin>` only in documentation tasks: one plug-in per task. Such a task lists under Extra Startup Files the explicit doc-note paths of the tids it covers (no wildcards).
+- Risk `R1`-`R4` · Dependencies (explicit, acyclic) · `Doc impact: none|note` (mandatory). `note`: the closing ZIP carries `.ai-context/doc-notes/<Alias>-<tid>.md` (executor §3; layout in Doc notes).
+- `Role: documenter:<plugin>` only in documentation tasks: one plug-in per task. Such a task lists under `##### Extra Startup Files` the explicit `.ai-context/doc-notes/<Alias>-<tid>.md` paths of the tids it covers (no wildcards) and moves only those consumed input notes to `.ai-context/doc-notes/processed/` on closure.
 - Target Paths / Actions: exact paths relative to TurboAiWorkingRoot, concrete create/modify/test actions. Never invent paths: if the layout is unknown, plan a discovery step (`list-files.cmd` -> `ls.txt` -> context-request).
 - Acceptance criteria: objective closing conditions, plus `PROPAGATE TO <tid>[, <tid>...]: <what to carry>` where a later task depends on a value produced by execution (tid: integers joined by `.`; several declarations per line allowed).
 - Out of scope; Rollback (when relevant); Delivery only if it deviates from core §6.
@@ -46,8 +46,9 @@ Body fields, in order:
 
 ## Doc notes
 
-- `Doc impact: note` → `.ai-context/doc-notes/<tid>.md`: one file per tid, never append, max 15 lines.
+- `Doc impact: note` → `.ai-context/doc-notes/<Alias>-<tid>.md` (`<Alias>` = exact `Alias` under `## Active Plan` in `.ai-context/SOLUTION_GOVERNANCE.md`, e.g. `ZebraVerde-6.2.md`): one file per `(Alias, tid)`, never append, max 15 lines.
 - Layout: first line `tid: <tid>`, then `## Cosa cambia`, `## Per chi` (user, developer or both), `## File e comandi toccati`, `## Decisioni e motivo`, `## Documenti da aggiornare`.
+- Documentation tasks list the exact `.ai-context/doc-notes/<Alias>-<tid>.md` paths under `##### Extra Startup Files` and, on closure, move only the consumed input notes into `.ai-context/doc-notes/processed/` (included in Git, without moving a note produced for the current task).
 
 ## State and commands
 
