@@ -1940,7 +1940,7 @@ Rollback: `git restore` dei file modificati.
 
 ---
 
-## M6 — Banco di prova e messa a punto della macchina a stati multiruolo [BOZZA]
+## M6 — Banco di prova e messa a punto della macchina a stati multiruolo [DETTAGLIATA]
 
 **Obiettivi e specifiche raccolte:**
 - **Obiettivo e rilascio in due tranche (`TurboAI 1.5.1` -> `TurboAI 1.5.2`):** nell'uso attuale (chat manuale, senza `TAIGUI`) dare valore concreto e misurato ai ruoli operativi, usando il codice attuale di `ContextBundler` (`.NET 10`, senza upgrade a `.NET 11` / `C# 15`) come caso di studio.
@@ -2024,6 +2024,686 @@ Intestazione: M6 — Banco di prova e messa a punto della macchina a stati multi
 - .ai-context/propagated/zebra-verde-5.5.2.md
 - .ai-context/propagated/zebra-verde-5.6.1.md
 - .ai-context/ZebraVerde/TAIGUI-M5-sospensione-e-propagated.md
+</task>
+
+### Allineamento M5 minimale per TurboAI
+<task tid="6.1">
+6.1 - Allineamento M5 minimale per TurboAI
+
+Objective: allineare `.turbo-ai/docs/TurboAI.md`, `.turbo-ai/README.md` e `Documentation/Changelog.md` per i soli interventi TurboAI chiusi in M5 (`5.2.1`, `5.2.2`, `5.5.1`, `5.5.2`, `5.6.1` e fix ordine modifiche→stato→commit singolo), senza riscrivere né duplicare ciò che è già riportato su TAIGUI / ZebraVerde-M5.
+Risk: R1 · Dependencies: 6.0 · Doc impact: none
+
+Target Paths:
+- .turbo-ai/docs/TurboAI.md
+- .turbo-ai/README.md
+- Documentation/Changelog.md
+
+Actions:
+1. Aggiornare `.turbo-ai/docs/TurboAI.md`:
+   - verificare `TDM-version: 1.5` nel frontmatter e coerenza con `.ai-context/spec/tdm-1.5-propagazione.md` e §7.1.6;
+   - aggiornare §2.1, §3.1 e §3.2 sostituendo il flusso manuale obsoleto con la catena automatica del watcher da `FromC-<descrizione>.py` fino a `Downloads/ToLlm.txt` (`genera-zip.cmd` solo come fallback) e integrando il contenuto di `.ai-context/doc-notes/5.5.1.md` (`aistudio-rename.py`, marker `filename` per txt/md/py, whitelist `FromC-*.py` e `context-request-*.md`);
+   - aggiornare §12 integrando le novità M5 lato TurboAI (modificabilità diretta del `tid` corrente non ancora eseguito in `plan-updater`/`plan-apply.py` v1.3, ordine modifiche→cambio stato `.\tais`→commit singolo in `plan-apply.py` v1.4, riferimento a TDM 1.5).
+2. Aggiornare `.turbo-ai/README.md` §6 allineando il flusso watcher Canale C (`genera-zip.cmd` come fallback) e `updated`; mantenere `versione-turbo-ai: 1.5.1-alpha` fino al task di taglio `1.5.1`.
+3. Verificare `Documentation/Changelog.md` sotto `## [Unreleased]`: preservare integralmente l'avviso su TAIGUI, la sezione `Deprecated` e le voci esistenti, completando solo eventuali dettagli mancanti sugli interventi TurboAI di M5 (lasciando `## [Unreleased]` aperto fino al taglio `1.5.1`, superando il riferimento storico a `1.6.0` presente nei file propagati di `5.5.2`/`5.6.1`).
+
+Acceptance criteria:
+- `TurboAI.md`, `.turbo-ai/README.md` e `Documentation/Changelog.md` riflettono esattamente lo stato dei soli task TurboAI chiusi in M5 senza duplicare o riscrivere le note TAIGUI.
+- Nessun riferimento ad hash di commit nei file tracciati; ordine chiusura: modifiche -> `.\tais advance` -> commit singolo -> `.\tais check-commit --tid 6.1`.
+
+Out of scope:
+- Taglio di `## [1.5.1]` e cambio di `versione-turbo-ai` a `1.5.1`; modifica di skill o script Python; verifica ToS di terzi o esclusione open-source di `Tools/TAIGUI`.
+
+##### Extra Startup Files
+- .ai-context/doc-notes/5.5.1.md
+- .ai-context/propagated/zebra-verde-5.5.2.md
+- .ai-context/propagated/zebra-verde-5.6.1.md
+- .turbo-ai/docs/TurboAI.md
+- .turbo-ai/README.md
+- Documentation/Changelog.md
+</task>
+
+### Affinamento documenter, struttura fissa e ciclo doc-notes
+<task tid="6.2">
+6.2 - Affinamento documenter, struttura fissa e ciclo doc-notes
+
+Objective: codificare nella skill `documenter` la struttura fissa della documentazione (`00-Indice-Documentazione.md`, `Changelog.md`, `nn-<Argomento>.md`), introdurre la convenzione `doc-notes` con prefisso alias (`<Alias>-<tid>.md`, es. `ZebraVerde-5.5.md`, da `## Active Plan` → `Alias` in `.ai-context/SOLUTION_GOVERNANCE.md`) e ciclo post-uso (spostamento in `.ai-context/doc-notes/processed/`), allineare le skill/spec e bonificare le 19 note già presenti in `.ai-context/doc-notes/`.
+Risk: R2 · Dependencies: 6.1 · Doc impact: note
+
+Target Paths:
+- .turbo-ai/skills/default/documenter.md
+- .turbo-ai/skills/default/plan-common.md
+- .turbo-ai/skills/default/plan-executor.md
+- .turbo-ai/skills/default/plan-definer.md
+- .turbo-ai/skills/default/plan-updater.md
+- .turbo-ai/skills/default/expert-system.md
+- .turbo-ai/skills/default/prepare-expert-system.md
+- .turbo-ai/aux-skills/documenters/bug-hunter-killer.md
+- .ai-context/spec/tdm-1.4-numerazione-m0.md
+- .ai-context/doc-notes/processed/
+
+Actions:
+1. Aggiornare `.turbo-ai/skills/default/documenter.md` definendo la struttura base fissa in `Documentation/` (`00-Indice-Documentazione.md` + `Changelog.md` + `n` documenti numerati `nn-<Argomento>.md`), il divieto di duplicare indici paralleli e la regola post-uso delle doc-notes: al termine del task di documentazione che le consuma, il ruolo `documenter` sposta i soli file `<Alias>-<tid>.md` letti come input in `.ai-context/doc-notes/processed/` (includendo l'operazione in Git, senza spostare un'eventuale nota appena prodotta per il task corrente).
+2. Aggiornare la convenzione `doc-notes` in `plan-common.md`, `plan-executor.md` (§3 e §4, richiedendo `plan-executor.md` via `context-request` se necessario), `plan-definer.md`, `plan-updater.md`, `expert-system.md`, `prepare-expert-system.md`, `aux-skills/documenters/bug-hunter-killer.md` e `tdm-1.4-numerazione-m0.md` (D4):
+   - formato nome: `.ai-context/doc-notes/<Alias>-<tid>.md` (dove `<Alias>` è il valore esatto di `Alias` sotto `## Active Plan` in `SOLUTION_GOVERNANCE.md`, es. `ZebraVerde-6.2.md`);
+   - layout invariato: max 15 righe, prima riga `tid: <tid>`, sezioni `## Cosa cambia`, `## Per chi`, `## File e comandi toccati`, `## Decisioni e motivo`, `## Documenti da aggiornare`;
+   - mai append, un file per `(Alias, tid)`; in `##### Extra Startup Files` dei task di documentazione vanno elencati i path esatti `.ai-context/doc-notes/<Alias>-<tid>.md`.
+3. Bonificare i 19 file preesistenti in `.ai-context/doc-notes/`: spostare `2.11.md`, `2.12.md`, `3.1.md`–`3.7.md`, `4.1.md`–`4.6.md`, `5.1.md`, `5.3.md`, `5.5.md`, `5.5.1.md` (già consumati in M2–M4, archiviati in M5 o integrati in `6.1`) dentro `.ai-context/doc-notes/processed/` rinominandoli con il prefisso `ZebraVerde-` (es. `ZebraVerde-2.11.md` ... `ZebraVerde-5.5.1.md`), lasciando `.ai-context/doc-notes/` pulita.
+4. Produrre per questo task la nota `.ai-context/doc-notes/ZebraVerde-6.2.md` secondo la nuova convenzione e includerla nello ZIP di chiusura e in `git add`.
+
+Acceptance criteria:
+- Tutte le skill elencate e `tdm-1.4-numerazione-m0.md` riportano `.ai-context/doc-notes/<Alias>-<tid>.md` e la regola di spostamento post-uso in `.ai-context/doc-notes/processed/`.
+- `.ai-context/doc-notes/` contiene esclusivamente `processed/` (con i 19 file rinominati `ZebraVerde-*.md`) e `ZebraVerde-6.2.md`.
+- PROPAGATE TO 6.8, 6.18: convenzione esatta `doc-notes` (`<Alias>-<tid>.md`, spostamento in `processed/` dopo consolidamento) e struttura fissa `00-Indice-Documentazione.md` + `Changelog.md` + `nn-<Argomento>.md`.
+
+Out of scope:
+- Modifiche a `tai-state.py`, `startup-llm-session.py` o `plan-apply.py`; creazione di nuovi plug-in in `.turbo-ai/aux-skills/documenters/`.
+
+Rollback: ripristino dei file spostati con `git mv` / `git checkout` prima del commit.
+
+##### Extra Startup Files
+- .turbo-ai/skills/default/documenter.md
+- .turbo-ai/skills/default/plan-common.md
+- .turbo-ai/skills/default/plan-updater.md
+- .turbo-ai/skills/default/plan-definer.md
+- .turbo-ai/skills/default/expert-system.md
+- .turbo-ai/skills/default/prepare-expert-system.md
+- .turbo-ai/aux-skills/documenters/bug-hunter-killer.md
+</task>
+
+### Passaggi fra ruoli e proposta prepare-expert-system a tid end
+<task tid="6.3">
+6.3 - Passaggi fra ruoli e proposta prepare-expert-system a tid end
+
+Objective: verificare e allineare i passaggi fra ruoli (`enter-role`, `restore`, `plan-updater`, `bug-hunter-killer`, `documenter`, `prepare-expert-system`, `expert-system`) e garantire che a fine piano (`tid: end` e diagnostiche `N01`/`N02` in `tai-state.py`, `startup-llm-session.py` e skill) venga proposto `prepare-expert-system` al posto di `expert-system`.
+Risk: R2 · Dependencies: 6.2 · Doc impact: note
+
+Target Paths:
+- .turbo-ai/artifacts/tai-state.py
+- .turbo-ai/artifacts/startup-llm-session.py
+- .turbo-ai/skills/default/documenter.md
+- .turbo-ai/skills/default/prepare-expert-system.md
+- .turbo-ai/skills/default/expert-system.md
+- .turbo-ai/skills/default/bug-hunter-killer.md
+- .turbo-ai/skills/default/plan-executor.md
+- ToolsTests/tai-state/test_tai_state.py
+- ToolsTests/UnitTests/StartupSkills/test_startup_skills.py
+
+Actions:
+1. Allineare `.turbo-ai/artifacts/tai-state.py`:
+   - aggiornare `NO_TASK_ROLES` / `NO_TASK_OPTIONS` sostituendo `expert-system` con `prepare-expert-system` (`plan-updater | plan-definer | prepare-expert-system`) in `advance` (`NEXT_TID: end` → `OPTIONS:`) e nei messaggi `ACTION` di `guard_executor` / `advance`;
+   - mantenere `expert-system` valido in `BASE_ROLES` e raggiungibile via `enter-role prepare-expert-system` (`role-recover` = `expert-system`) + `restore` o `enter-role expert-system`;
+   - verificare `enter-role` e `restore` per tutti i ruoli (`bug-hunter-killer` con `tid-recover`, `documenter:<plug-in>` con eventuale `--recover`, `plan-updater` con `role-recover`, `prepare-expert-system`), assicurando assenza di stati incoerenti.
+2. Allineare `.turbo-ai/artifacts/startup-llm-session.py`: aggiornare `NO_TASK_OPTIONS` in `task_gate` (`N01` e `N02`) a `plan-updater | plan-definer | prepare-expert-system`.
+3. Verificare e allineare le transizioni di ruolo in `documenter.md`, `prepare-expert-system.md`, `expert-system.md`, `bug-hunter-killer.md` e `plan-executor.md` (richiedere `plan-executor.md` via `context-request` se necessario modificarlo) chiarendo: ingresso e rientro con `.\tais enter-role` / `.\tais restore`, ordine modifiche→cambio stato→commit singolo e uso di `prepare-expert-system` a fine piano (`NEXT_TID: end`).
+4. Aggiornare e far passare `ToolsTests/tai-state/test_tai_state.py`, `ToolsTests/UnitTests/StartupSkills/test_startup_skills.py` e i test collegati in `ToolsTests/`.
+5. Creare `.ai-context/doc-notes/ZebraVerde-6.3.md` (convenzione `<Alias>-<tid>.md`, max 15 righe).
+
+Acceptance criteria:
+- `tai-state.py advance` verso `end` e `startup-llm-session.py` (`N01`/`N02`) stampano `plan-updater | plan-definer | prepare-expert-system`.
+- Tutti i passaggi fra ruoli documentati nelle skill coincidono con il comportamento verificato di `tai-state.py` e `plan-apply.py`.
+- Tutti i test Python in `ToolsTests/` passano con exit code 0.
+
+Out of scope:
+- Parametro `--message` di `plan-apply.py`; modifiche a `ContextBundler`; modifiche ai plug-in in `aux-skills/documenters/`.
+
+##### Extra Startup Files
+- .turbo-ai/artifacts/tai-state.py
+- .turbo-ai/artifacts/startup-llm-session.py
+- .turbo-ai/skills/default/documenter.md
+- .turbo-ai/skills/default/prepare-expert-system.md
+- .turbo-ai/skills/default/expert-system.md
+- .turbo-ai/skills/default/bug-hunter-killer.md
+- ToolsTests/tai-state/test_tai_state.py
+- ToolsTests/UnitTests/StartupSkills/test_startup_skills.py
+</task>
+
+### Parametro --message in plan-apply e template plan-updater
+<task tid="6.4">
+6.4 - Parametro --message in plan-apply e template plan-updater
+
+Objective: aggiungere il parametro opzionale `--message` (`-m`) in `.turbo-ai/artifacts/plan-apply.py` e aggiornare `.turbo-ai/skills/default/plan-updater.md` affinché il template dello script valorizzi sempre `--message`, facendo stampare in `ToLlm.txt` il comando `git commit -m "<COMMIT_TAG> - <descrizione>"` pronto senza il segnaposto `<descrizione>`.
+Risk: R2 · Dependencies: 6.2 · Doc impact: note
+
+Target Paths:
+- .turbo-ai/artifacts/plan-apply.py
+- .turbo-ai/skills/default/plan-updater.md
+- .turbo-ai/skills/default/plan-definer.md
+- ToolsTests/UnitTests/PlanRoles/test_plan_roles.py
+
+Actions:
+1. Aggiornare `.turbo-ai/artifacts/plan-apply.py` (v1.5):
+   - aggiungere l'opzione `--message` / `-m` in `build_parser()`;
+   - sanificare eventuali newline/spazi superflui e gestire l'escape sicuro per il comando `git commit -m "..."` stampato in `PROSSIMO PASSO` (sostituendo `<descrizione>` con il testo passato; mantenendo il fallback `<descrizione>` solo se `--message` è omesso o vuoto);
+   - preservare l'ordine modifiche→`.\tais set`→`git add`→`git commit` e il comportamento su `tid-recover` e `--no-restore`.
+2. Aggiornare `.turbo-ai/skills/default/plan-updater.md` (e verificare `.turbo-ai/skills/default/plan-definer.md`) includendo `--message` nel template Python e istruendo l'LLM a valorizzarlo sempre con una descrizione sintetica della modifica al piano.
+3. Aggiungere casi di test per `--message` (valorizzato, omesso/vuoto, caratteri speciali) in `ToolsTests/UnitTests/PlanRoles/test_plan_roles.py` e rieseguire i test.
+4. Creare `.ai-context/doc-notes/ZebraVerde-6.4.md` (convenzione `<Alias>-<tid>.md`, max 15 righe).
+
+Acceptance criteria:
+- `plan-apply.py --message "Aggiornamento M6"` stampa in stdout e `ToLlm.txt` il comando `git commit` completo senza `<descrizione>`.
+- `plan-apply.py` senza `--message` mantiene il comportamento retrocompatibile (`<descrizione>`).
+- `ToolsTests/UnitTests/PlanRoles/test_plan_roles.py` passa integralmente.
+
+Out of scope:
+- Esecuzione automatica di `git` da parte di `plan-apply.py`; modifica di `tai-state.py`.
+
+##### Extra Startup Files
+- .turbo-ai/artifacts/plan-apply.py
+- .turbo-ai/skills/default/plan-updater.md
+- .turbo-ai/skills/default/plan-definer.md
+- ToolsTests/UnitTests/PlanRoles/test_plan_roles.py
+</task>
+
+### Uso mirato di rg e range ContextBundler su file grandi nelle skill
+<task tid="6.5">
+6.5 - Uso mirato di rg e range ContextBundler su file grandi nelle skill
+
+Objective: aggiornare le skill operative di canale e di ruolo affinché guidino esplicitamente l'LLM a usare `rg -n` per individuare simboli/righe e la sintassi a range di `ContextBundler` (`path/file:start-end[,start2-end2]`) nelle `context-request-*.md` su file grandi, evitando la lettura di interi file voluminosi.
+Risk: R1 · Dependencies: 6.2, 6.3, 6.4 · Doc impact: note
+
+Target Paths:
+- .turbo-ai/skills/B/turbo-core.md
+- .turbo-ai/skills/C/turbo-core.md
+- .turbo-ai/skills/default/documenter.md
+- .turbo-ai/skills/default/prepare-expert-system.md
+- .turbo-ai/skills/default/expert-system.md
+- .turbo-ai/skills/default/bug-hunter-killer.md
+- .turbo-ai/skills/default/plan-executor.md
+
+Actions:
+1. Verificare in `Tools/ContextBundler/ContextBundler/Services/EntryParser.cs` e `Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md` l'esatta sintassi dei range supportata (`path/file.ext:120-180,340-410`).
+2. Aggiornare `.turbo-ai/skills/B/turbo-core.md` (inclusa automaticamente anche da `AB/turbo-core.md`) e `.turbo-ai/skills/C/turbo-core.md` (§3 / §3.1 / §7, richiedendo i `turbo-core.md` non inclusi automaticamente tramite `context-request` se necessario) specificando che prima di chiedere file grandi o numerosi occorre usare `rg -n` per localizzare righe/simboli e poi richiedere solo le porzioni mirate tramite `path:start-end` in `context-request-*.md`.
+3. Allineare allo stesso principio (in forma densa a basso costo token) `documenter.md`, `prepare-expert-system.md`, `expert-system.md`, `bug-hunter-killer.md` e `plan-executor.md`.
+4. Verificare che le skill mantengano la compattezza (nessuna prosa superflua) e rieseguire `ToolsTests/UnitTests/StartupSkills/test_startup_skills.py`.
+5. Creare `.ai-context/doc-notes/ZebraVerde-6.5.md` (convenzione `<Alias>-<tid>.md`, max 15 righe).
+
+Acceptance criteria:
+- `B/turbo-core.md`, `C/turbo-core.md` (e per inclusione `AB/turbo-core.md`) e le skill di ruolo operative indicano esplicitamente la sequenza `rg -n` -> `context-request` con range `:start-end` su file grandi.
+- `ToolsTests/UnitTests/StartupSkills/test_startup_skills.py` passa; incremento byte delle skill contenuto al minimo essenziale.
+
+Out of scope:
+- Modifiche al codice C# di `ContextBundler` o upgrade a `.NET 11`.
+
+##### Extra Startup Files
+- Tools/ContextBundler/ContextBundler/Services/EntryParser.cs
+- Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md
+- .turbo-ai/skills/default/documenter.md
+- .turbo-ai/skills/default/prepare-expert-system.md
+- .turbo-ai/skills/default/expert-system.md
+- .turbo-ai/skills/default/bug-hunter-killer.md
+- ToolsTests/UnitTests/StartupSkills/test_startup_skills.py
+</task>
+
+### Prova prepare-expert-system su ContextBundler e ingaggio documenter
+<task tid="6.6">
+6.6 - Prova prepare-expert-system su ContextBundler e ingaggio documenter
+
+Objective: testare sul codice reale di `ContextBundler` (`.NET 10`) il ruolo `prepare-expert-system`, verificare e codificare nella skill se/quando debba proporre l'ingaggio di `documenter` per documentazione mancante o incompleta, e produrre un documento sintetico ad uso esclusivo del sistema esperto leggendo miratamente `Documentation/` e porzioni via `rg`/range.
+Risk: R2 · Dependencies: 6.5 · Doc impact: note
+
+Target Paths:
+- .turbo-ai/skills/default/prepare-expert-system.md
+- Tools/ContextBundler/.ai-context/EXPERT_KB.md
+
+Actions:
+1. Attivare/simulare la verifica nel flusso di `prepare-expert-system` su `Tools/ContextBundler/` (senza modificare codice C# né fare upgrade a `.NET 11`):
+   - partire da `Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md`, `01-Guida-CLI.md`, `Changelog.md` e da `ContextBundler.csproj` / `Program.cs` (porzioni via `rg -n` e range `:start-end` in `context-request` senza mai chiedere interi dump);
+   - valutare la copertura documentale attuale di `ContextBundler` (mancano architettura, flussi file, sicurezza, specifiche).
+2. Definire in `.turbo-ai/skills/default/prepare-expert-system.md` la regola di ingaggio `documenter`: quando `Documentation/` è assente o incompleta rispetto alle aree necessarie, `prepare-expert-system` segnala i gap specifici e propone all'utente di attivare `.\tais enter-role documenter:<plug-in> --recover prepare-expert-system` (o pianificare i task `documenter` mancanti) prima o in alternativa al reverse-engineering diretto; applicare il criterio di uscita tenendo solo ciò che rende in rapporto al costo token.
+3. Produrre il documento sintetico ad uso esclusivo del sistema esperto in `Tools/ContextBundler/.ai-context/EXPERT_KB.md` (< 180 righe, conforme alle 5 sezioni obbligatorie e alle regole multi-project/.NET di `prepare-expert-system.md`, con puntatori esatti a `Documentation/00-Indice-Documentazione.md` e ai simboli/righe chiave per rispondere rapidamente senza reverse engineering integrale).
+4. Creare `.ai-context/doc-notes/ZebraVerde-6.6.md` (convenzione `<Alias>-<tid>.md`, max 15 righe).
+
+Acceptance criteria:
+- `Tools/ContextBundler/.ai-context/EXPERT_KB.md` esiste, rispetta il budget (< 180 righe) e consente di orientarsi su CLI, range, scanner, Base64, AOT `.NET 10` e test senza leggere l'intera solution.
+- `.turbo-ai/skills/default/prepare-expert-system.md` esplicita la regola di ingaggio `documenter` su gap documentali e risulta snellita rispetto al valore reso.
+- PROPAGATE TO 6.7, 6.8: path esatto del documento sintetico esclusivo (`Tools/ContextBundler/.ai-context/EXPERT_KB.md`), gap documentali rilevati su `ContextBundler` e regola di ingaggio `documenter` introdotta in `prepare-expert-system.md`.
+
+Out of scope:
+- Modifiche al codice C# di `ContextBundler` o upgrade a `.NET 11`; scrittura dei documenti in `Tools/ContextBundler/ContextBundler/Documentation/` (demandati ai plug-in `documenter` in Tranche 2).
+
+##### Extra Startup Files
+- .turbo-ai/skills/default/prepare-expert-system.md
+- Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md
+- Tools/ContextBundler/ContextBundler/Documentation/01-Guida-CLI.md
+- Tools/ContextBundler/ContextBundler/Documentation/Changelog.md
+- Tools/ContextBundler/ContextBundler/ContextBundler.csproj
+</task>
+
+### Verifica expert-system su ContextBundler e snellimento ruoli
+<task tid="6.7">
+6.7 - Verifica expert-system su ContextBundler e snellimento ruoli
+
+Objective: verificare il funzionamento di `expert-system` appoggiandosi al documento sintetico esclusivo `Tools/ContextBundler/.ai-context/EXPERT_KB.md` (consultando `Documentation/` via `00-Indice-Documentazione.md` e porzioni via `rg`/range solo dove necessario) e applicare il criterio di uscita su `expert-system.md` e `documenter.md`.
+Risk: R1 · Dependencies: 6.6 · Doc impact: note
+
+Target Paths:
+- .turbo-ai/skills/default/expert-system.md
+- .turbo-ai/skills/default/documenter.md
+- Tools/ContextBundler/.ai-context/EXPERT_KB.md
+- ToolsTests/UnitTests/StartupSkills/test_startup_skills.py
+
+Actions:
+1. Eseguire una verifica controllata del flusso `expert-system` su `ContextBundler` rispondendo ad almeno 3 domande tecniche concrete (es. flusso `--base64` e `TURBOAI_CONTEXTBUNDLER_OUTPUT_BASE64`, parsing dei range `:start-end`, `SessionDirectiveBuilder` vs `appsettings.json`) partendo da `Tools/ContextBundler/.ai-context/EXPERT_KB.md` e confermando solo i punti mancanti tramite letture mirate (`rg`/range).
+2. Aggiornare `Tools/ContextBundler/.ai-context/EXPERT_KB.md` solo per eventuali imprecisioni emerse durante la verifica.
+3. Applicare il criterio di uscita ("tenere, semplificare o togliere ciò che costa più di quanto rende") su `.turbo-ai/skills/default/expert-system.md` e `.turbo-ai/skills/default/documenter.md`, assicurando il raccordo esplicito con il documento sintetico esclusivo prodotto da `prepare-expert-system` e con i limiti su file grandi (`rg` + range).
+4. Far passare `ToolsTests/UnitTests/StartupSkills/test_startup_skills.py` e l'intera suite in `ToolsTests/`.
+5. Creare `.ai-context/doc-notes/ZebraVerde-6.7.md` (convenzione `<Alias>-<tid>.md`, max 15 righe).
+
+Acceptance criteria:
+- Le verifiche su `ContextBundler` confermano l'efficacia del documento sintetico esclusivo senza dump della solution.
+- `expert-system.md` e `documenter.md` risultano snellite e coerenti con `prepare-expert-system.md`; `ToolsTests/` passa.
+- PROPAGATE TO 6.8: riepilogo degli affinamenti applicati a `expert-system.md`, `prepare-expert-system.md` e `documenter.md` per consolidamento in Changelog e TDM `1.5.1`.
+
+Out of scope:
+- Modifiche a codice C# o upgrade `.NET 11`; compilazione/pubblicazione di `ContextBundler.exe`.
+
+##### Extra Startup Files
+- .turbo-ai/skills/default/expert-system.md
+- .turbo-ai/skills/default/documenter.md
+- .turbo-ai/skills/default/prepare-expert-system.md
+- Tools/ContextBundler/.ai-context/EXPERT_KB.md
+- Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md
+- ToolsTests/UnitTests/StartupSkills/test_startup_skills.py
+</task>
+
+### Taglio e pubblicazione TurboAI 1.5.1
+<task tid="6.8">
+6.8 - Taglio e pubblicazione TurboAI 1.5.1
+
+Objective: chiudere la Tranche 1 di M6 pubblicando `TurboAI 1.5.1`: consolidare `Documentation/Changelog.md` sotto `## [1.5.1]`, aggiornare `versione-turbo-ai: 1.5.1` in `.turbo-ai/README.md`, allineare `.turbo-ai/docs/TurboAI.md` alle modifiche di `6.2`–`6.7` e archiviare in `.ai-context/doc-notes/processed/` le note consumate.
+Risk: R1 · Dependencies: 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7 · Doc impact: none
+
+Target Paths:
+- Documentation/Changelog.md
+- .turbo-ai/README.md
+- .turbo-ai/docs/TurboAI.md
+- .ai-context/doc-notes/processed/
+
+Actions:
+1. Aggiornare `Documentation/Changelog.md`:
+   - creare la sezione `## [1.5.1] - <YYYY-MM-DD>` (data odierna di rilascio) consolidando le voci `5.2.1`..`5.6.1`, fix commit singolo e i cambiamenti di `6.1`–`6.7` (struttura `documenter`, `doc-notes` `<Alias>-<tid>.md` + `processed/`, `tid: end` -> `prepare-expert-system`, `plan-apply.py --message`, `rg` + range `ContextBundler`, ingaggio `documenter` e KB sintetica esclusiva su `ContextBundler`);
+   - preservare senza riscritture né duplicazioni l'avviso e la sezione `Deprecated` su TAIGUI così come impostati dall'utente; aprire un `## [Unreleased]` pulito pronto per la Tranche 2.
+2. Aggiornare `.turbo-ai/README.md` impostando `versione-turbo-ai: 1.5.1` (rimuovendo `-alpha`) e aggiornando `updated` e le eventuali note d'uso su `plan-apply.py` / `doc-notes` se impattanti l'utente.
+3. Aggiornare `.turbo-ai/docs/TurboAI.md` (sezioni §7.1 / §11 / §12) per riflettere il delta della Tranche 1 (`<Alias>-<tid>.md` + `processed/`, `tid: end` → `prepare-expert-system`, `--message` in `plan-apply.py`, `rg` + range `:start-end`, regola di ingaggio `documenter` da `prepare-expert-system` e documento sintetico esclusivo).
+4. Spostare le note consumate `.ai-context/doc-notes/ZebraVerde-6.2.md`–`ZebraVerde-6.7.md` in `.ai-context/doc-notes/processed/` dopo aver verificato che tutti i punti siano stati consolidati.
+5. Eseguire tutti i test Python in `ToolsTests/` prima della chiusura.
+
+Acceptance criteria:
+- `Documentation/Changelog.md` ha la sezione `## [1.5.1]` completa e `## [Unreleased]` privo delle voci già rilasciate; `.turbo-ai/README.md` riporta `versione-turbo-ai: 1.5.1`.
+- `.turbo-ai/docs/TurboAI.md` è coerente con codice e skill alla `1.5.1`; `.ai-context/doc-notes/` non contiene note pendenti della Tranche 1.
+- Tutti i test Python in `ToolsTests/` passano.
+
+Out of scope:
+- Taglio `1.5.2`; nuovi plug-in `documenter`; modifiche a `tail-watch.py` o `ContextBundler`.
+
+##### Extra Startup Files
+- Documentation/Changelog.md
+- .turbo-ai/README.md
+- .turbo-ai/docs/TurboAI.md
+- .ai-context/doc-notes/ZebraVerde-6.2.md
+- .ai-context/doc-notes/ZebraVerde-6.3.md
+- .ai-context/doc-notes/ZebraVerde-6.4.md
+- .ai-context/doc-notes/ZebraVerde-6.5.md
+- .ai-context/doc-notes/ZebraVerde-6.6.md
+- .ai-context/doc-notes/ZebraVerde-6.7.md
+</task>
+
+### Plug-in tecnici documenter: database, file-flows, architecture, security
+<task tid="6.9">
+6.9 - Plug-in tecnici documenter (database, file-flows, architecture, security)
+
+Objective: completare i plug-in tecnici di `documenter` in `.turbo-ai/aux-skills/documenters/` estendendo `database.md` e creando `file-flows.md`, `architecture.md` e `security.md` con tracciabilità codice↔operazione e nomi file conformi alla struttura `nn-<Argomento>.md`, impostando `versione-turbo-ai: 1.5.2-alpha` in `.turbo-ai/README.md`.
+Risk: R1 · Dependencies: 6.8 · Doc impact: note
+
+Target Paths:
+- .turbo-ai/aux-skills/documenters/database.md
+- .turbo-ai/aux-skills/documenters/file-flows.md
+- .turbo-ai/aux-skills/documenters/architecture.md
+- .turbo-ai/aux-skills/documenters/security.md
+- .turbo-ai/README.md
+- ToolsTests/UnitTests/StartupSkills/test_startup_skills.py
+
+Actions:
+1. Verificare ed estendere `.turbo-ai/aux-skills/documenters/database.md` affinché produca `nn-Database.md` e richieda la tracciabilità esplicita di ogni operazione DB (`Lettura`, `Inserimento`, `Modifica`, `Cancellazione`) indicando oggetto DB / query / stored procedure e **File / Classe / Metodo** lato codice (e marcando esplicitamente "nessun layer DB" se la solution non usa database, senza inventare nulla).
+2. Creare i plug-in mancanti in `.turbo-ai/aux-skills/documenters/` (ciascuno con frontmatter `description:` per l'indice dinamico di `startup-llm-session.py` e richiamo alle regole base non indebolibili di `documenter.md`):
+   - `file-flows.md`: output `nn-Flussi-File.md`, tracciabilità `File / Classe / Metodo ↔ Operazione` (lettura, scrittura, trasformazione, encoding/BOM, gestione errori);
+   - `architecture.md`: output `nn-Architettura.md`, moduli/progetti, confini, dipendenze, entry point e flussi principali;
+   - `security.md`: output `nn-Sicurezza.md`, tracciabilità `File / Classe / Metodo ↔ Controllo/Rischio` (validazione input, path traversal, segreti/credenziali, permessi, dipendenze).
+3. Verificare la discovery dinamica tramite `ToolsTests/UnitTests/StartupSkills/test_startup_skills.py` (aggiungendo copertura se necessario) e impostare `versione-turbo-ai: 1.5.2-alpha` in `.turbo-ai/README.md` per l'apertura della Tranche 2.
+4. Creare `.ai-context/doc-notes/ZebraVerde-6.9.md` (convenzione `<Alias>-<tid>.md`, max 15 righe).
+
+Acceptance criteria:
+- Tutti e quattro i plug-in (`database.md`, `file-flows.md`, `architecture.md`, `security.md`) esistono in `.turbo-ai/aux-skills/documenters/`, hanno `description:` nel frontmatter e impongono la tracciabilità al codice reale e i nomi `nn-<Argomento>.md`.
+- `ToolsTests/UnitTests/StartupSkills/test_startup_skills.py` passa; `.turbo-ai/README.md` riporta `versione-turbo-ai: 1.5.2-alpha`.
+
+Out of scope:
+- Plug-in per specifiche funzionali/tecniche (`6.10`); esecuzione dei plug-in su `ContextBundler` (`6.11`–`6.15`).
+
+##### Extra Startup Files
+- .turbo-ai/aux-skills/documenters/database.md
+- .turbo-ai/aux-skills/documenters/bug-hunter-killer.md
+- .turbo-ai/skills/default/documenter.md
+- .turbo-ai/README.md
+- ToolsTests/UnitTests/StartupSkills/test_startup_skills.py
+</task>
+
+### Plug-in documenter per specifiche legacy/porting
+<task tid="6.10">
+6.10 - Plug-in documenter per specifiche legacy e porting
+
+Objective: creare i due plug-in separati `functional-specs.md` e `technical-specs.md` in `.turbo-ai/aux-skills/documenters/` (un solo plug-in per task) per estrarre da solution esistenti o legacy le specifiche in minimo due documenti dentro `Documentation/Specifiche/` insieme a tutti gli allegati referenziati, collegati da `00-Indice-Documentazione.md`.
+Risk: R1 · Dependencies: 6.9 · Doc impact: note
+
+Target Paths:
+- .turbo-ai/aux-skills/documenters/functional-specs.md
+- .turbo-ai/aux-skills/documenters/technical-specs.md
+- .turbo-ai/skills/default/documenter.md
+- ToolsTests/UnitTests/StartupSkills/test_startup_skills.py
+
+Actions:
+1. Creare `.turbo-ai/aux-skills/documenters/functional-specs.md` (con `description:` in frontmatter):
+   - produce `Documentation/Specifiche/01-Specifiche-Funzionali.md` più eventuali allegati referenziati dentro `Documentation/Specifiche/` (es. contratti input/output, regole di dominio, codifiche/diagnostiche, tracciati);
+   - estrae ciò che il sistema deve fare in modo indipendente da stack/linguaggio/librerie, così da fungere da contratto invariante in caso di porting su nuova tecnologia;
+   - collega `Documentation/Specifiche/01-Specifiche-Funzionali.md` (e gli allegati) da `Documentation/00-Indice-Documentazione.md`.
+2. Creare `.turbo-ai/aux-skills/documenters/technical-specs.md` (con `description:` in frontmatter):
+   - produce `Documentation/Specifiche/02-Specifiche-Tecniche.md` più eventuali allegati referenziati dentro `Documentation/Specifiche/`;
+   - documenta scelte implementative, runtime, formati/librerie, vincoli di piattaforma e debito tecnico distinguendo esplicitamente ciò che è **modificabile durante un porting** dai vincoli invarianti delle specifiche funzionali;
+   - collega `Documentation/Specifiche/02-Specifiche-Tecniche.md` (e gli allegati) da `Documentation/00-Indice-Documentazione.md`.
+3. Aggiornare `.turbo-ai/skills/default/documenter.md` riconoscendo la sottocartella standard `Documentation/Specifiche/` (minimo due documenti + allegati referenziati, tutti linkati in `00-Indice-Documentazione.md`).
+4. Verificare la discovery in `ToolsTests/UnitTests/StartupSkills/test_startup_skills.py` e creare `.ai-context/doc-notes/ZebraVerde-6.10.md`.
+
+Acceptance criteria:
+- `functional-specs.md` e `technical-specs.md` esistono in `.turbo-ai/aux-skills/documenters/`, separati per rispettare un solo plug-in per task, e impongono l'output in `Documentation/Specifiche/` (minimo 2 documenti + allegati referenziati) collegato da `00-Indice-Documentazione.md`.
+- `ToolsTests/UnitTests/StartupSkills/test_startup_skills.py` passa.
+
+Out of scope:
+- Applicazione pratica dei plug-in su `ContextBundler` (`6.11`–`6.15`).
+
+##### Extra Startup Files
+- .turbo-ai/skills/default/documenter.md
+- .turbo-ai/aux-skills/documenters/architecture.md
+- ToolsTests/UnitTests/StartupSkills/test_startup_skills.py
+</task>
+
+### Documentazione ContextBundler: Architettura
+<task tid="6.11">
+6.11 - Documentazione ContextBundler: Architettura
+
+Objective: applicare sul campo il plug-in `documenter:architecture` su `Tools/ContextBundler/` (`.NET 10`) producendo `02-Architettura.md` e aggiornando `00-Indice-Documentazione.md`.
+Risk: R1 · Dependencies: 6.10 · Doc impact: note
+Role: documenter:architecture
+
+Target Paths:
+- Tools/ContextBundler/ContextBundler/Documentation/02-Architettura.md
+- Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md
+
+Actions:
+1. Attivare il ruolo `documenter:architecture` prima della sessione (`.\tais enter-role documenter:architecture --recover plan-executor`; nessuna doc-note pregressa da archiviare perché `ContextBundler` è codice preesistente) e usare `rg -n` + range `:start-end` per leggere i soli frammenti necessari dei sorgenti in `Tools/ContextBundler/ContextBundler/` (`Program.cs`, `Cli/`, `Constants/`, `Models/`, `Services/`).
+2. Produrre `Tools/ContextBundler/ContextBundler/Documentation/02-Architettura.md` descrivendo struttura solution/progetti (`.NET 10`, `PublishAot`, `Directory.Build.props`, `ContextBundler.Tests`), moduli, dipendenze, pipeline di generazione bundle e boundary pubblici/interni.
+3. Aggiornare `Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md` aggiungendo il collegamento a `./02-Architettura.md`.
+4. Creare `.ai-context/doc-notes/ZebraVerde-6.11.md` (max 15 righe), chiudere con `.\tais advance` (e `.\tais restore` oppure `.\tais enter-role documenter:file-flows --recover plan-executor` per `6.12`), quindi commit singolo.
+
+Acceptance criteria:
+- `Tools/ContextBundler/ContextBundler/Documentation/02-Architettura.md` esiste, rispetta la struttura `nn-<Argomento>.md` e non contiene riferimenti ad AI/prompt/workflow agentico; `00-Indice-Documentazione.md` lo collega.
+
+Out of scope:
+- Modifiche al codice C# di `ContextBundler`; documentare flussi file, sicurezza o specifiche (task `6.12`–`6.15`).
+
+##### Extra Startup Files
+- Tools/ContextBundler/.ai-context/EXPERT_KB.md
+- Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md
+- Tools/ContextBundler/ContextBundler/Documentation/01-Guida-CLI.md
+- Tools/ContextBundler/ContextBundler/ContextBundler.csproj
+- Tools/ContextBundler/Directory.Build.props
+</task>
+
+### Documentazione ContextBundler: Flussi File
+<task tid="6.12">
+6.12 - Documentazione ContextBundler: Flussi File
+
+Objective: applicare il plug-in `documenter:file-flows` su `Tools/ContextBundler/` producendo `03-Flussi-File.md` con tracciabilità `File / Classe / Metodo ↔ Operazione` e aggiornando `00-Indice-Documentazione.md`.
+Risk: R1 · Dependencies: 6.11 · Doc impact: note
+Role: documenter:file-flows
+
+Target Paths:
+- Tools/ContextBundler/ContextBundler/Documentation/03-Flussi-File.md
+- Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md
+
+Actions:
+1. Operare nel ruolo `documenter:file-flows` (`.\tais enter-role documenter:file-flows --recover plan-executor`; nessuna doc-note pregressa da archiviare) e ispezionare tramite `rg -n` + range `:start-end` i servizi I/O reali di `Tools/ContextBundler/ContextBundler/` (`SmartAssFileResolver.cs`, `EntryParser.cs`, `BundleGenerator.cs`, `BundleHeaderBuilder.cs`, `FileBlockBuilder.cs`, `EncodingDiagnostics.cs`, `FileTypeClassifier.cs`, `SessionDirectiveConfig.cs`, `Program.cs`).
+2. Produrre `Tools/ContextBundler/ContextBundler/Documentation/03-Flussi-File.md` mappando ogni operazione su file/stream (ricerca manifest, parsing path/range, rilevamento BOM/encoding/newline, scrittura bundle/Base64/stdout) con la relativa colonna **File / Classe / Metodo**.
+3. Aggiornare `Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md` con il link a `./03-Flussi-File.md`.
+4. Creare `.ai-context/doc-notes/ZebraVerde-6.12.md` e chiudere con `.\tais advance` + commit singolo.
+
+Acceptance criteria:
+- `03-Flussi-File.md` traccia ogni operazione I/O a `File / Classe / Metodo` verificati sul codice reale, senza riferimenti agentici, ed è collegato in `00-Indice-Documentazione.md`.
+
+Out of scope:
+- Modifiche al codice C#; sicurezza o specifiche (`6.13`–`6.15`).
+
+##### Extra Startup Files
+- Tools/ContextBundler/.ai-context/EXPERT_KB.md
+- Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md
+- Tools/ContextBundler/ContextBundler/Documentation/02-Architettura.md
+</task>
+
+### Documentazione ContextBundler: Sicurezza
+<task tid="6.13">
+6.13 - Documentazione ContextBundler: Sicurezza
+
+Objective: applicare il plug-in `documenter:security` su `Tools/ContextBundler/` producendo `04-Sicurezza.md` con tracciabilità al codice reale e aggiornando `00-Indice-Documentazione.md`.
+Risk: R1 · Dependencies: 6.12 · Doc impact: note
+Role: documenter:security
+
+Target Paths:
+- Tools/ContextBundler/ContextBundler/Documentation/04-Sicurezza.md
+- Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md
+
+Actions:
+1. Operare nel ruolo `documenter:security` (`.\tais enter-role documenter:security --recover plan-executor`; nessuna doc-note pregressa da archiviare) e ispezionare tramite `rg -n` + range `:start-end` i controlli di sicurezza in `Tools/ContextBundler/ContextBundler/` (`SecretScanner.cs`, `LiteralControlSequenceScanner.cs`, `EntryParser.cs`, `SmartAssFileResolver.cs`, `JsonValidator.cs`, `MarkdownFenceScanner.cs`, `Program.cs`).
+2. Produrre `Tools/ContextBundler/ContextBundler/Documentation/04-Sicurezza.md` documentando con tracciabilità `File / Classe / Metodo`: validazione path e prevenzione traversal, scansione segreti, rilevamento sequenze di controllo letterali, integrità encoding/BOM, esecuzione processi esterni (`GitInfoProvider.cs`) e superficie dipendenze.
+3. Aggiornare `Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md` con il link a `./04-Sicurezza.md`.
+4. Creare `.ai-context/doc-notes/ZebraVerde-6.13.md` e chiudere con `.\tais advance` + commit singolo.
+
+Acceptance criteria:
+- `04-Sicurezza.md` riporta solo controlli verificati con esatta tracciabilità al codice, senza riferimenti agentici, ed è collegato in `00-Indice-Documentazione.md`.
+
+Out of scope:
+- Modifiche al codice C#; estrazione specifiche (`6.14`–`6.15`).
+
+##### Extra Startup Files
+- Tools/ContextBundler/.ai-context/EXPERT_KB.md
+- Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md
+- Tools/ContextBundler/ContextBundler/Documentation/02-Architettura.md
+</task>
+
+### Documentazione ContextBundler: Specifiche Funzionali
+<task tid="6.14">
+6.14 - Documentazione ContextBundler: Specifiche Funzionali
+
+Objective: applicare il plug-in `documenter:functional-specs` su `Tools/ContextBundler/` producendo `Documentation/Specifiche/01-Specifiche-Funzionali.md` insieme agli allegati referenziati e aggiornando `00-Indice-Documentazione.md`.
+Risk: R1 · Dependencies: 6.13 · Doc impact: note
+Role: documenter:functional-specs
+
+Target Paths:
+- Tools/ContextBundler/ContextBundler/Documentation/Specifiche/01-Specifiche-Funzionali.md
+- Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md
+
+Actions:
+1. Operare nel ruolo `documenter:functional-specs` (`.\tais enter-role documenter:functional-specs --recover plan-executor`; nessuna doc-note pregressa da archiviare) e verificare tramite `rg -n` + range `:start-end` requisiti comportamentali, diagnostiche/warning e test golden (`GoldenFileBundleTests.cs`, `BundleWarnings.cs`, `BundleFormatConstants.cs`, `Program.cs`).
+2. Produrre `Tools/ContextBundler/ContextBundler/Documentation/Specifiche/01-Specifiche-Funzionali.md` e gli allegati referenziati dentro `Documentation/Specifiche/` (es. allegato contratto formato `BundleFormatVersion 3` e tabella diagnostiche/warning) separando ciò che il prodotto deve garantire funzionalmente dai dettagli tecnici della piattaforma `.NET 10`.
+3. Aggiornare `Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md` collegando `Specifiche/01-Specifiche-Funzionali.md` e tutti gli allegati creati.
+4. Creare `.ai-context/doc-notes/ZebraVerde-6.14.md` e chiudere con `.\tais advance` + commit singolo.
+
+Acceptance criteria:
+- `Documentation/Specifiche/01-Specifiche-Funzionali.md` e ogni allegato referenziato esistono dentro `Documentation/Specifiche/` (senza riferimenti rotti né termini agentici) e sono collegati da `00-Indice-Documentazione.md`.
+
+Out of scope:
+- Specifiche tecniche (`6.15`); modifiche al codice C#.
+
+##### Extra Startup Files
+- Tools/ContextBundler/.ai-context/EXPERT_KB.md
+- Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md
+- Tools/ContextBundler/ContextBundler/Documentation/01-Guida-CLI.md
+- Tools/ContextBundler/ContextBundler/Documentation/03-Flussi-File.md
+</task>
+
+### Documentazione ContextBundler: Specifiche Tecniche
+<task tid="6.15">
+6.15 - Documentazione ContextBundler: Specifiche Tecniche
+
+Objective: applicare il plug-in `documenter:technical-specs` su `Tools/ContextBundler/` producendo `Documentation/Specifiche/02-Specifiche-Tecniche.md` (con eventuali allegati referenziati) e aggiornando `00-Indice-Documentazione.md`.
+Risk: R1 · Dependencies: 6.14 · Doc impact: note
+Role: documenter:technical-specs
+
+Target Paths:
+- Tools/ContextBundler/ContextBundler/Documentation/Specifiche/02-Specifiche-Tecniche.md
+- Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md
+
+Actions:
+1. Operare nel ruolo `documenter:technical-specs` (`.\tais enter-role documenter:technical-specs --recover plan-executor`; nessuna doc-note pregressa da archiviare) e verificare tramite `rg -n` + range `:start-end` configurazione build/publish/test (`ContextBundler.csproj`, `ContextBundler.Tests.csproj`, `Directory.Build.props`, `ContextBundler.slnx`, `appsettings.json`, `Properties/PublishProfiles/FolderProfile.pubxml`).
+2. Produrre `Tools/ContextBundler/ContextBundler/Documentation/Specifiche/02-Specifiche-Tecniche.md` (+ eventuali allegati referenziati in `Documentation/Specifiche/`) documentando stack `.NET 10`, `PublishAot`, `xUnit v3` / `Microsoft.Testing.Platform`, convenzioni CRLF/LF/UTF-8 e distinguendo esplicitamente gli aspetti tecnici sostituibili in un eventuale porting rispetto alle specifiche funzionali in `01-Specifiche-Funzionali.md`.
+3. Aggiornare `Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md` collegando `Specifiche/02-Specifiche-Tecniche.md` e tutti gli allegati.
+4. Creare `.ai-context/doc-notes/ZebraVerde-6.15.md`, chiudere con `.\tais advance` e rientrare in `plan-executor` con `.\tais restore` per `6.16`, poi commit singolo.
+
+Acceptance criteria:
+- `Documentation/Specifiche/` contiene almeno i due documenti (`01-Specifiche-Funzionali.md`, `02-Specifiche-Tecniche.md`) e tutti gli allegati referenziati, tutti collegati da `00-Indice-Documentazione.md`.
+- Nessun riferimento agentico né modifica a file C#/csproj.
+
+Out of scope:
+- Upgrade a `.NET 11`; modifiche al codice C#.
+
+##### Extra Startup Files
+- Tools/ContextBundler/.ai-context/EXPERT_KB.md
+- Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md
+- Tools/ContextBundler/ContextBundler/Documentation/02-Architettura.md
+- Tools/ContextBundler/ContextBundler/Documentation/Specifiche/01-Specifiche-Funzionali.md
+- Tools/ContextBundler/ContextBundler/ContextBundler.csproj
+- Tools/ContextBundler/ContextBundler.Tests/ContextBundler.Tests.csproj
+</task>
+
+### Leggibilità tail-watch e compattezza ToLlm.txt
+<task tid="6.16">
+6.16 - Leggibilità tail-watch e compattezza ToLlm.txt
+
+Objective: migliorare la leggibilità visiva di `.turbo-ai/artifacts/tail-watch.py` (gerarchia visiva/colori su stati, warning, errori e comandi) e ridurre la doppia stampa ridondante `[TAI-OUTCOME] ... status=OK diag=none` su `ToLlm.txt`, mantenendo la piena compatibilità con i test in `ToolsTests/`.
+Risk: R2 · Dependencies: 6.15 · Doc impact: note
+
+Target Paths:
+- .turbo-ai/artifacts/tail-watch.py
+- .turbo-ai/artifacts/startup-llm-session.py
+- .turbo-ai/artifacts/tai-state.py
+- ToolsTests/UnitTests/test-tw-writer.py
+- ToolsTests/tai-state/test_tai_state.py
+- ToolsTests/UnitTests/StartupSkills/test_startup_skills.py
+
+Actions:
+1. Verificare con `rg -n "TAI-OUTCOME|format_outcome|format_critical_outcome" .turbo-ai ToolsTests` tutti i punti di emissione e le eventuali asserzioni di test.
+2. Migliorare `.turbo-ai/artifacts/tail-watch.py`:
+   - introdurre una funzione pura di formattazione/evidenziazione ANSI per riga (es. verde per `RISULTATO: OK`, `PASS`, `OK:`; giallo per `WARNING`, `[TAI-DIAG] WARNING`, `ATTENZIONE`; rosso per `ERRORE`, `FAIL`, `[TAI-DIAG] ERROR`, `RISULTATO: FAIL`; ciano/grassetto per intestazioni `PROSSIMO PASSO:`, comandi `.\tais ...` e `git ...`), gestendo in modo sicuro eventuali chunk spezzati a metà riga sullo streaming;
+   - mantenere intatti gestione `tail-watch.json`, rilevamento reset/truncation e warning di inattività.
+3. Ridurre la doppia stampa ridondante `[TAI-OUTCOME] ... status=OK diag=none` in `startup-llm-session.py` e `tai-state.py` (evitando di emettere su `ToLlm.txt`/stdout la seconda riga `[TAI-OUTCOME]` identica quando la riga operativa immediata già riporta lo stesso esito `OK`, preservando invece il tracciamento diagnostico esplicito per `WARNING`/`ERROR`/`REFUSED`/codici `Sxx`/`Nxx` e ogni contratto verificato dai test in `ToolsTests/`).
+4. Aggiungere test unitari per l'evidenziazione ANSI di `tail-watch.py` e verificare l'intera suite `ToolsTests/`.
+5. Creare `.ai-context/doc-notes/ZebraVerde-6.16.md`.
+
+Acceptance criteria:
+- `tail-watch.py` evidenzia chiaramente stati OK, warning, errori e comandi senza corrompere righe spezzate o rilevamento reset.
+- `ToLlm.txt` generato da `startup-llm-session.py` e `tai-state.py` elimina la doppia stampa ridondante `status=OK diag=none` mantenendo intatte tutte le diagnostiche `WARNING`/`ERROR`/`REFUSED`.
+- Tutti i test Python in `ToolsTests/` passano.
+
+Out of scope:
+- Riscrittura di `from-llm-watcher.py` o `get-win-pos.ps1`; modifiche a `ContextBundler`.
+
+##### Extra Startup Files
+- .turbo-ai/artifacts/tail-watch.py
+- .turbo-ai/artifacts/startup-llm-session.py
+- .turbo-ai/artifacts/tai-state.py
+- ToolsTests/UnitTests/test-tw-writer.py
+- ToolsTests/tai-state/test_tai_state.py
+- ToolsTests/UnitTests/StartupSkills/test_startup_skills.py
+</task>
+
+### Benchmark finale vs baseline monolitica da Git su ContextBundler
+<task tid="6.17">
+6.17 - Benchmark finale vs baseline monolitica da Git su ContextBundler
+
+Objective: definire la baseline della singola skill monolitica recuperata da Git (commit `d7394ed`, TurboAI `1.2.1`) e confrontarla con il flusso multi-ruolo `1.5.2-alpha` sugli stessi task di prova su `ContextBundler` (`.NET 10`) misurando consegna al primo tentativo, prompt per chiudere il task, byte di bundle/skill e interventi manuali, applicando gli snellimenti emersi.
+Risk: R2 · Dependencies: 6.16 · Doc impact: note
+
+Target Paths:
+- .ai-context/ZebraVerde/M6-benchmark-baseline-vs-ruoli.md
+- .turbo-ai/skills/default/documenter.md
+- .turbo-ai/skills/default/prepare-expert-system.md
+- .turbo-ai/skills/default/expert-system.md
+- .turbo-ai/skills/B/turbo-core.md
+- .turbo-ai/skills/C/turbo-core.md
+
+Actions:
+1. Recuperare in sola lettura tramite `git show d7394ed:<path>` (senza sporcare il working tree) le skill monolitiche pre-M2 (`.turbo-ai/docs/skill-uso-tools.md`, `.turbo-ai/docs/tool-skillsets/skill-tools-use-channels-b_en.md`, `skill-tools-use-channels-c_en.md`, `skill-tools-use-channels-a-b_en.md`).
+2. Misurare deterministicamente via script Python il peso in byte del contesto ricorrente di avvio (`baseline monolitica d7394ed` vs `1.5.2-alpha`: `turbo-core` + singolo ruolo/plug-in) e definire un set replicabile di task di prova su `ContextBundler` (`.NET 10`, senza upgrade `.NET 11`) per raccogliere le 4 metriche concordate:
+   - consegna al primo tentativo (%);
+   - numero di prompt per chiudere il task;
+   - byte di bundle/skill ricorrenti;
+   - interventi manuali richiesti.
+3. Registrare misure deterministiche ed esiti osservati con l'utente in `.ai-context/ZebraVerde/M6-benchmark-baseline-vs-ruoli.md` (includendo criteri di confronto pronti per M7).
+4. Applicare alle skill eventuali snellimenti finali giustificati dai dati del benchmark e verificare `ToolsTests/UnitTests/StartupSkills/test_startup_skills.py`.
+5. Creare `.ai-context/doc-notes/ZebraVerde-6.17.md`.
+
+Acceptance criteria:
+- `.ai-context/ZebraVerde/M6-benchmark-baseline-vs-ruoli.md` documenta la baseline monolitica da `d7394ed`, la configurazione `1.5.2-alpha` e tutte e 4 le metriche sui task di prova su `ContextBundler`.
+- Eventuali snellimenti applicati alle skill lasciano verde `ToolsTests/`.
+- PROPAGATE TO 6.18: percorso del report di benchmark, metriche sintetiche raccolte e lista degli snellimenti applicati alle skill.
+
+Out of scope:
+- Modifiche al codice C# di `ContextBundler` o upgrade `.NET 11`; implementazione di nuove feature previste per `M7`.
+
+##### Extra Startup Files
+- Tools/ContextBundler/.ai-context/EXPERT_KB.md
+- Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md
+- ToolsTests/UnitTests/StartupSkills/test_startup_skills.py
+</task>
+
+### Taglio TurboAI 1.5.2 e allineamento finale TDM
+<task tid="6.18">
+6.18 - Taglio TurboAI 1.5.2 e allineamento finale TDM
+
+Objective: chiudere la Tranche 2 e l'intera milestone M6 tagliando `TurboAI 1.5.2`: aggiornare `Documentation/Changelog.md`, `.turbo-ai/README.md` (`versione-turbo-ai: 1.5.2`), allineare `.turbo-ai/docs/TurboAI.md` (ruoli, plug-in `documenter`, `Documentation/Specifiche/`, `tail-watch`, benchmark vs baseline monolitica) e archiviare le doc-notes della Tranche 2 in `.ai-context/doc-notes/processed/`.
+Risk: R1 · Dependencies: 6.9, 6.10, 6.11, 6.12, 6.13, 6.14, 6.15, 6.16, 6.17 · Doc impact: none
+
+Target Paths:
+- Documentation/Changelog.md
+- .turbo-ai/README.md
+- .turbo-ai/docs/TurboAI.md
+- .ai-context/doc-notes/processed/
+
+Actions:
+1. Consolidare `Documentation/Changelog.md` chiudendo `## [1.5.2] - <YYYY-MM-DD>` con tutte le novità della Tranche 2 (`6.9`–`6.17`: set completo plug-in `documenter`, `Documentation/Specifiche/`, documentazione completa di `ContextBundler` `.NET 10`, miglioramenti `tail-watch` e compattezza `ToLlm.txt`, benchmark vs baseline monolitica `d7394ed` e snellimenti finali).
+2. Aggiornare `.turbo-ai/README.md` impostando `versione-turbo-ai: 1.5.2` e allineando `updated` e le descrizioni dei tool/plug-in aggiunti in M6.
+3. Eseguire l'allineamento finale di `.turbo-ai/docs/TurboAI.md` (§8 Benchmark/Baseline, §12 Ruoli, plug-in `documenter` completi e `Documentation/Specifiche/`, `tail-watch`, esito di M6 propedeutico a `M7`).
+4. Spostare `.ai-context/doc-notes/ZebraVerde-6.9.md`–`ZebraVerde-6.17.md` in `.ai-context/doc-notes/processed/` dopo aver verificato il consolidamento completo.
+5. Eseguire l'intera suite `ToolsTests/` (Python) e i test di `Tools/ContextBundler/ContextBundler.slnx` (`.NET 10`, via `dotnet test Tools/ContextBundler/ContextBundler.slnx` o eseguibile `ContextBundler.Tests.exe`) per confermare la chiusura pulita di M6.
+
+Acceptance criteria:
+- `Documentation/Changelog.md` riporta `## [1.5.2]` completo; `.turbo-ai/README.md` riporta `versione-turbo-ai: 1.5.2`; `.turbo-ai/docs/TurboAI.md` è allineato alla `1.5.2`.
+- `.ai-context/doc-notes/` non contiene note pendenti di M6; tutte le verifiche in `ToolsTests/` e `ContextBundler.Tests` passano.
+
+Out of scope:
+- Definizione o avvio di M7; modifiche al codice C# di `ContextBundler` o upgrade `.NET 11`.
+
+##### Extra Startup Files
+- Documentation/Changelog.md
+- .turbo-ai/README.md
+- .turbo-ai/docs/TurboAI.md
+- .ai-context/ZebraVerde/M6-benchmark-baseline-vs-ruoli.md
+- .ai-context/doc-notes/ZebraVerde-6.9.md
+- .ai-context/doc-notes/ZebraVerde-6.10.md
+- .ai-context/doc-notes/ZebraVerde-6.11.md
+- .ai-context/doc-notes/ZebraVerde-6.12.md
+- .ai-context/doc-notes/ZebraVerde-6.13.md
+- .ai-context/doc-notes/ZebraVerde-6.14.md
+- .ai-context/doc-notes/ZebraVerde-6.15.md
+- .ai-context/doc-notes/ZebraVerde-6.16.md
+- .ai-context/doc-notes/ZebraVerde-6.17.md
 </task>
 
 ---
