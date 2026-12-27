@@ -12,6 +12,7 @@ mode: Role expert-system
 
 - Perform targeted reverse-engineering on real code and align the architectural map at plan/milestone closure or on demand.
 - Do not perform full-repository dumps or speculative reads; use targeted discovery or a focused `context-request-*.md` when recoverable source context is missing.
+- On large or numerous files, run `rg -n` first to locate symbols/lines, then request only targeted slices via `path:start-end[,start2-end2]` in `context-request-*.md`.
 - Keep prior milestone decisions intact: do not edit `.ai-context/SOLUTION_GOVERNANCE.md` during task transitions; do not run `.turbo-ai/artifacts/tai-state.py advance` (reserved for `plan-executor`).
 
 ## 2. Reverse-engineering & architectural map workflow

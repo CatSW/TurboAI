@@ -16,6 +16,7 @@ mode: Role documenter
 
 ## Documentation structure and doc-notes
 
+- On large or numerous files, run `rg -n` first to locate symbols/lines, then request only targeted slices via `path:start-end[,start2-end2]` in `context-request-*.md`.
 - Fixed base structure in `Documentation/`: `00-Indice-Documentazione.md` (single index; never create duplicate or parallel index files), `Changelog.md`, and `n` numbered topic files `nn-<Argomento>.md`.
 - Doc-notes follow `.ai-context/doc-notes/<Alias>-<tid>.md` (`<Alias>` = exact `Alias` value under `## Active Plan` in `.ai-context/SOLUTION_GOVERNANCE.md`, e.g. `ZebraVerde-5.5.md`); one file per `(Alias, tid)`, never append, max 15 lines (`tid: <tid>`, `## Cosa cambia`, `## Per chi`, `## File e comandi toccati`, `## Decisioni e motivo`, `## Documenti da aggiornare`).
 - Post-use lifecycle: at the end of the documentation task that consumes them, `documenter` moves only the `.ai-context/doc-notes/<Alias>-<tid>.md` files read as input (listed under `##### Extra Startup Files`) into `.ai-context/doc-notes/processed/` and includes the move in Git (`git mv` / `git add`), without moving any doc-note newly produced for the current task.

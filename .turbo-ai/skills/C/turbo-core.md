@@ -85,6 +85,7 @@ When needed source paths are unknown:
 3. The user (Man-In-The-Middle) controls scope: they may provide `ls.txt`, a hand-picked subset, or direct `rg` outputs.
 4. Adapt immediately to whatever context subset or filtered inventory the user attaches, without insisting on a full repository dump.
 5. Produce a precise `context-request-*.md` using only the exact paths confirmed by the user or inventory.
+- On large or numerous files, run `rg -n` first to locate symbols/lines, then request only targeted slices via `path:start-end[,start2-end2]` in `context-request-*.md`.
 
 ### 3.1 Context-request delivery
 

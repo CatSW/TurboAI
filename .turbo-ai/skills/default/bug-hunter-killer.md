@@ -16,6 +16,7 @@ mode: Role bug-hunter-killer
 
 ## 2. Context acquisition
 
+- On large or numerous files, run `rg -n` first to locate symbols/lines, then request only targeted slices via `path:start-end[,start2-end2]` in `context-request-*.md`.
 - Acquire only necessary context via `context-request-<short-description>.md` (UTF-8, LF, exact relative paths from `TurboAiWorkingRoot`) or targeted discovery (`.turbo-ai\list-files.cmd` or targeted `rg`).
 - Reproduce or pinpoint the failure path and verify affected modules, tests, and contracts before editing.
 

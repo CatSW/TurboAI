@@ -13,6 +13,7 @@ mode: Role prepare-expert-system
 - Prepare a dense, LLM-optimized knowledge base and repository/domain map (architecture, modules, data/control flows, conventions, entry points, invariants) with clear file/symbol pointers.
 - Read documentation and source files on demand only when required by the user's question or when verifying a concrete pointer/behavior needed for the map.
 - Do not perform full-repository dumps or speculative reads; use targeted discovery or a focused `context-request-*.md` when recoverable source context is missing.
+- On large or numerous files, run `rg -n` first to locate symbols/lines, then request only targeted slices via `path:start-end[,start2-end2]` in `context-request-*.md`.
 
 ## 2. Knowledge base & map structure
 
