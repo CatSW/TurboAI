@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.3
+# Version 1.4
 """
 Validate and apply a plan change, then print the tai-state command to run next.
 
@@ -16,7 +16,7 @@ complete new plan. --init: the plan does not exist yet (plan-definer).
 
 Order: build candidate -> extract-next-task diagnostics (0 errors) -> completed-task
 guard -> backup + atomic write -> remove candidate/edits file and the handoff ->
-print the `.\tais set` command. Any failure before the write leaves everything
+print the `.\tais set`, `git add` and `git commit` commands. Any failure before the write leaves everything
 untouched. Output goes to stdout and to Downloads/ToLlm.txt (override: env
 TURBOAI_TOLLM_PATH).
 
@@ -225,6 +225,29 @@ def first_tid_after(ent, tids: List[str], current: str) -> Optional[str]:
     return next((t for t in tids if ent.tid_key(t) > ck), None)
 
 
+def format_git_path(rel: str) -> str:
+    return f'"{rel}"' if any(ch.isspace() for ch in rel) else rel
+
+
+def build_commit_tag(ts, ent, state: dict, root: Path, tag_tid: str) -> str:
+    solution_id = str(state.get("solution-id") or "").strip()
+    alias: Optional[str] = None
+    try:
+        startup = _load_sibling("startup_llm_session", "startup-llm-session.py")
+        candidate = startup.read_active_plan_field(root, "Alias")
+        if candidate and ts._ALIAS_RE.match(candidate):
+            alias = candidate
+    except ApplyError:
+        alias = None
+    tid_valid = bool(tag_tid and tag_tid != END_TID and ent.TID_RE.match(tag_tid))
+    if solution_id and alias and tid_valid:
+        return ts.commit_tag(solution_id, alias, tag_tid)
+    sid_part = solution_id or "<solution-id>"
+    alias_part = alias or "<alias>"
+    tid_part = tag_tid if tid_valid else "<tid>"
+    return f"[{sid_part}-{alias_part}-{tid_part}]"
+
+
 def under_temp(root: Path, path: Path) -> bool:
     try:
         path.resolve().relative_to((root / TEMP_DIR_REL).resolve())
@@ -274,7 +297,7 @@ def run(args) -> int:
     if not src_path.is_file():
         raise ApplyError(f"file non trovato: {src_rel}", 1)
 
-    log(f"plan-apply v1.3 | piano: {plan_rel} | modalità: {mode}{' (init)' if args.init else ''}")
+    log(f"plan-apply v1.4 | piano: {plan_rel} | modalità: {mode}{' (init)' if args.init else ''}")
 
     if args.init:
         if plan_path.exists():
@@ -396,10 +419,21 @@ def run(args) -> int:
             log("handoff rimosso")
 
     if command:
-        log("PROSSIMO PASSO (da .turbo-ai):")
-        log(f"  {command}")
+        tag_tid = handoff_tid if handoff_valid else (tids[0] if args.init else current)
+        git_files = [plan_rel, ".ai-context/tai-state.json"]
         if args.init:
-            log("  poi impostare '## Active Plan' (File, Alias) in SOLUTION_GOVERNANCE.md")
+            git_files.insert(1, ".ai-context/SOLUTION_GOVERNANCE.md")
+        git_add_cmd = "git add " + " ".join(format_git_path(p) for p in dict.fromkeys(git_files))
+        tag = build_commit_tag(ts, ent, state, root, tag_tid)
+        git_commit_cmd = f'git commit -m "{tag} - <descrizione>"'
+        log("PROSSIMO PASSO:")
+        if args.init:
+            log("  impostare '## Active Plan' (File, Alias) in .ai-context/SOLUTION_GOVERNANCE.md")
+        log("  (da .turbo-ai):")
+        log(f"  {command}")
+        log("  (dalla root del repository):")
+        log(f"  {git_add_cmd}")
+        log(f"  {git_commit_cmd}")
     else:
         log("ruolo invariato (--no-restore): nessun comando di stato")
     log("RISULTATO: OK")

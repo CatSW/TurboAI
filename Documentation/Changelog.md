@@ -5,7 +5,7 @@ author: IK0VCK
 type: changelog
 product: Turbo-AI Tools
 license: MIT
-updated: 2026-12-19
+updated: 2026-12-27
 ---
 # Changelog TurboAI
 
@@ -24,6 +24,10 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
   - Reso standard nel template § 6.2 / § 6.4 il rilevamento dinamico della directory corrente (`cwd.name == ".turbo-ai"`) per scrivere sempre `context-out-<description>.md` dentro `.turbo-ai`.
 - [5.2.2] Modificabilità diretta del `tid` corrente non ancora eseguito da parte di `plan-updater` e `plan-apply.py` v1.3 (anche con handoff se `Done` è assente/`none`), mantenendo `--tid X` al rientro senza nuovi task dopo `X`; allineate le skill di piano (`plan-updater` v1.4.0, `plan-executor` v1.5.0, `plan-common` v1.4.0), i test unitari (`ToolsTests/UnitTests/PlanRoles/test_plan_roles.py`) e il TDM (`.turbo-ai/docs/TurboAI.md`)
 - [5.2.1] Rettifica formato `<<<FILE path="..." bytes="..." sha256="...">>>` in `.turbo-ai/skills/C/turbo-core.md` (v2.1.0) per compatibilità con `ContextBundler` e `GeneraZip`, e allineamento delle regole comuni rispetto al Canale B
+
+### Fixed
+
+- Ordine modifiche -> cambio di stato (`.\tais set` / `enter-role` / `restore`) -> commit singolo con i file modificati e `.ai-context/tai-state.json` (senza `git commit --amend`): `plan-apply.py` v1.4 stampa in `PROSSIMO PASSO` il comando di stato seguito da `git add` dei file esatti e `git commit` con tag sul `tid` dell'handoff (o `tid` corrente senza handoff), senza eseguire `git`; allineate `turbo-core` (`B` v3.1.1, `C` v2.4.1, inclusa da `AB`), `plan-updater` v1.6.0, `plan-executor` v1.6.1 (§5 deviazione e §6 M.0; chiusura normale con `advance` invariata), `bug-hunter-killer` v1.2.1, `plan-definer` v1.3.1 e `ToolsTests/UnitTests/PlanRoles/test_plan_roles.py`
 
 ## [1.5.0] - 2026-12-12
 

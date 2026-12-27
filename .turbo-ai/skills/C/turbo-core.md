@@ -2,8 +2,8 @@
 title: turbo-core-c
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 2.4.0
-updated: 2026-12-19
+version: 2.4.1
+updated: 2026-12-27
 audience: LLM
 mode: Channel C
 ---
@@ -303,6 +303,7 @@ Do not blame the user for channel-imposed names or altered rendering.
 - Active role: the skill loaded after this core.
 - State commands for the user are `.\tais <cmd>` (run from `.turbo-ai`); scripts in `.turbo-ai/temp/` call `.turbo-ai/artifacts/tai-state.py` (`Path(__file__).resolve().parent.parent / "artifacts" / "tai-state.py"`); never edit `tai-state.json`.
 - Role change: the LLM proposes it; the user executes it with `.\tais enter-role <role>` (or `.\tais restore`).
+- State/commit order: edits -> state change (`.\tais set | enter-role | restore`, or `advance` on normal task closure) -> single commit with edited files and `.ai-context/tai-state.json`. Never amend to recover; never leave modified state or plan files uncommitted.
 
 ## 10. Token discipline
 

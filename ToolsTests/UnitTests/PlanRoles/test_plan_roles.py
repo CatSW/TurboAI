@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.0
+# Version 1.1
 """Tests for plan-definer / plan-updater skills, the handoff manifest and plan-apply.py.
 
 Run: python -m unittest ToolsTests/UnitTests/PlanRoles/test_plan_roles.py   (or pytest)
@@ -130,6 +130,11 @@ class Solution:
     def edits(self, pairs) -> str:
         return self.write_temp("plan-edits.json", json.dumps([{"old": o, "new": n} for o, n in pairs]))
 
+    def write_governance(self, alias: str = "ZebraVerde", plan_rel: str = ".ai-context/Piano-Multi-Task.md") -> None:
+        gov = self.root / ".ai-context" / "SOLUTION_GOVERNANCE.md"
+        gov.write_text(f"# Gov\n\n## Active Plan\n- File: `{plan_rel}`\n- Alias: {alias}\n",
+                       encoding="utf-8", newline="\n")
+
     def state_data(self) -> dict:
         return json.loads(self.state.read_text(encoding="utf-8"))
 
@@ -166,9 +171,26 @@ class SkillMaterializationTests(unittest.TestCase):
                 self.assertNotIn("<include", body)
                 self.assertNotIn("title: plan-common", body)  # frontmatter of the module is stripped
 
-    def test_core_defines_cr(self):
-        _res, files = self._materialize("plan-executor")
-        self.assertIn("`cr`", files["info_skill_turbo-core.md"])
+    def test_core_defines_cr_and_state_commit_order(self):
+        startup = _load("startup_llm_session", "startup-llm-session.py")
+        for ch in ("B", "AB", "C"):
+            with self.subTest(channel=ch), tempfile.TemporaryDirectory() as tmp:
+                state = Path(tmp) / "state.json"
+                state.write_text(json.dumps({**STATE, "channel": ch, "role": "plan-executor",
+                                             "tid": "", "role-recover": ""}), encoding="utf-8")
+                out = Path(tmp) / "out"
+                res = startup.prepare_session_skills(state, ART, SKILLS, out)
+                core = (out / "info_skill_turbo-core.md").read_text(encoding="utf-8")
+                self.assertEqual(res.diag_text, "", res.diag_text)
+                self.assertIn("Never amend to recover", core)
+                if ch in ("B", "AB"):
+                    self.assertIn("`cr`", core)
+
+    def test_plan_updater_closes_with_commit_after_state(self):
+        _res, files = self._materialize("plan-updater")
+        body = files["info_skill_plan-updater.md"]
+        self.assertIn("git commit", body)
+        self.assertIn("never amend", body)
 
     def test_executor_has_deviation_handoff(self):
         _res, files = self._materialize("plan-executor")
@@ -415,6 +437,44 @@ class PlanApplyTests(unittest.TestCase):
             ".\\tais set --role bug-hunter-killer --role-recover plan-executor --tid 1.1 --tid-recover=1.1",
             r.stdout,
         )
+
+    def test_next_step_prints_set_add_and_commit_with_handoff_tag(self):
+        sol = Solution(self.tmp, handoff=handoff_text("1.1"))
+        sol.write_governance(alias="ZebraVerde")
+        edits = sol.edits([("## M2 — Next", NEW_TASKS + "## M2 — Next")])
+        r = sol.apply("--edits", edits)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("PROSSIMO PASSO:", r.stdout)
+        self.assertIn(".\\tais set --role plan-executor --role-recover= --tid 1.1.1", r.stdout)
+        self.assertIn("git add .ai-context/Piano-Multi-Task.md .ai-context/tai-state.json", r.stdout)
+        self.assertIn('git commit -m "[TAI-ZebraVerde-1.1] - ', r.stdout)
+
+    def test_next_step_without_handoff_uses_current_tid_in_tag(self):
+        sol = Solution(self.tmp)
+        sol.write_governance(alias="ZebraVerde")
+        r = sol.apply("--edits", sol.edits([]))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("git add .ai-context/Piano-Multi-Task.md .ai-context/tai-state.json", r.stdout)
+        self.assertIn('git commit -m "[TAI-ZebraVerde-1.1] - ', r.stdout)
+
+    def test_next_step_stale_handoff_uses_current_tid_in_tag(self):
+        sol = Solution(self.tmp, handoff=handoff_text("1.0"))
+        sol.write_governance(alias="ZebraVerde")
+        r = sol.apply("--edits", sol.edits([]))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('git commit -m "[TAI-ZebraVerde-1.1] - ', r.stdout)
+
+    def test_next_step_init_includes_governance_in_git_add(self):
+        sol = Solution(self.tmp)
+        cand = sol.write_temp("plan-candidate.md", PLAN)
+        target = ".ai-context/Alpha/Piano-Multi-Task.md"
+        r = sol.apply("--plan", target, "--candidate", cand, "--init")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(
+            "git add .ai-context/Alpha/Piano-Multi-Task.md .ai-context/SOLUTION_GOVERNANCE.md .ai-context/tai-state.json",
+            r.stdout,
+        )
+        self.assertIn('git commit -m "[TAI-<alias>-1.0] - ', r.stdout)
 
 
 if __name__ == "__main__":

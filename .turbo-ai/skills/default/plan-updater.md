@@ -1,7 +1,7 @@
 ---
 title: plan-updater
-version: 1.5.0
-updated: 2026-12-19
+version: 1.6.0
+updated: 2026-12-27
 audience: LLM
 mode: Role plan-updater
 ---
@@ -33,7 +33,7 @@ mode: Role plan-updater
 - Default: ZIP `FromLlm-plan-update-<description>.zip` with `.ai-context/temp/plan-edits.json` (`[{"old": "...", "new": "..."}]`, applied in order, each `old` exact and unique in the plan at that point) plus `.turbo-ai/temp/FromLlm-plan-update-<description>.py` (template below).
 - Full-plan mode, when the user asks for it: the complete plan at `.ai-context/temp/plan-candidate.md` instead of the edits file, and `--candidate` instead of `--edits` in the script.
 - The tool aborts leaving plan and handoff untouched on diagnostic errors, on an `old` missing or not unique, and when a protected task (tid below the current one, or equal to it with a handoff reporting completed work under `Done`) is changed or removed. Report its full output.
-- On success it removes the handoff and prints the restore command: role from `role-recover` (default `plan-executor`); `tid` stays `X` when `X` is updated directly without inserting new tasks after it (or without a handoff), and advances after `X` (`X.1`, `M.1` after an `M.0` handoff, or `end` with `prepare-expert-system` when no task follows) when new tasks are inserted right after `X` without modifying `X` or when `X` already has completed work. Ask the user to run it and start a new session.
+- On success it removes the handoff and prints the next steps (`.\tais set`, `git add` of the modified plan and `.ai-context/tai-state.json`, and `git commit` tagged with the handoff `tid` or current `tid` without a handoff): role from `role-recover` (default `plan-executor`); `tid` stays `X` when `X` is updated directly without inserting new tasks after it (or without a handoff), and advances after `X` (`X.1`, `M.1` after an `M.0` handoff, or `end` with `prepare-expert-system` when no task follows) when new tasks are inserted right after `X` without modifying `X` or when `X` already has completed work. Ask the user to run `.\tais set` first, then stage and commit both files in one commit (never amend), and only then start a new session.
 - If the user wants to continue in this role (more milestones, brainstorming), add `--no-restore` to the arguments.
 
 ```python

@@ -1,7 +1,7 @@
 ---
 title: plan-executor
-version: 1.6.0
-updated: 2026-12-19
+version: 1.6.1
+updated: 2026-12-27
 audience: LLM
 mode: Role plan-executor
 ---
@@ -50,7 +50,7 @@ Doc notes: with `Doc impact: note` the closing ZIP includes `.ai-context/doc-not
 
 If implementation or tests expose a bug, gap or missing requirement outside the current task:
 1. Check the plan first (ask the user for a targeted `rg` on it): if a task with a greater tid already covers the problem, report `already planned in <tid>` and carry on. No duplicates, no role switch.
-2. Otherwise stop. If committing the partial work keeps the solution valid and stable (builds, tests pass, no half-applied change), commit it with the current tid and `partial` in the description; otherwise leave it uncommitted.
+2. Otherwise stop. If keeping the partial work in git leaves the solution valid and stable (builds, tests pass, no half-applied change), keep it ready to commit with the current tid and `partial` in the description only after the state change in step 5; otherwise leave it uncommitted (never commit before `.\tais set`).
 3. Deliver `.ai-context/temp/for-plan-updater.md` in a ZIP (no script needed), exactly this layout:
 ```
 tid: <current tid>
@@ -63,7 +63,7 @@ tid: <current tid>
 ## Uncommitted files (`git status --short`, or `none`)
 ```
 4. If the current task has not completed any work (`Done: none`), propose editing `<current tid>` directly in `Suggested plan change` (reserve new `X.1` tasks for when a separate new task or a completion task is needed).
-5. Ask the user to run `.\tais set --role plan-updater --role-recover plan-executor` (`tid`, `tid-recover` and other fields unchanged), then start a new session. Never edit `tai-state.json` yourself.
+5. Ask the user to run `.\tais set --role plan-updater --role-recover plan-executor` (`tid`, `tid-recover` and other fields unchanged), then commit any partial work together with `.ai-context/tai-state.json` in one commit (or commit `.ai-context/tai-state.json` if no uncommitted code remains; never amend), then start a new session. Never edit `tai-state.json` yourself.
 
 ## 6. Task M.0 (milestone definition)
 
@@ -71,7 +71,7 @@ No code change, no plan edit, no `advance`, no commit.
 1. Verify on the real code the facts the draft takes for granted (targeted context-requests, never the whole plan). Check the decisions of earlier milestones the new one must respect and restate them in full in the tasks.
 2. Write the handoff in the §5 layout: `tid: M.0`; Problem = `Definizione dei task di M<n>`; Evidence = verified facts; Suggested plan change = complete list of tasks `M.1`...`M.n` (never `M.0.1`) in plan-common format (request `.turbo-ai/skills/default/plan-common.md` via context-request), the last one aligning TDM and changelog, plus the heading change `[BOZZA ...]` to `[DETTAGLIATA]`; Done = checks made; Remaining = `none`; Commit = no; Uncommitted files = `none` or the list.
 3. Deliver a ZIP with `.ai-context/temp/for-plan-updater.md` and `.turbo-ai/temp/FromLlm-<description>.py` running `.turbo-ai/artifacts/tai-state.py enter-role plan-updater --recover plan-executor` (`Path(__file__).resolve().parent.parent / "artifacts" / "tai-state.py"`) (stop on non-zero exit). Then a new session.
-4. plan-updater applies the handoff; the user runs the printed command (tid `M.1`) and commits `[<tag>-M.0] - <description>` with the modified plan, then `.\tais check-commit --tid M.0`.
+4. plan-updater applies the handoff; the user runs the printed `.\tais set` command (tid `M.1`), then stages and commits `[<tag>-M.0] - <description>` with the modified plan and `.ai-context/tai-state.json` in one commit (never amend), then `.\tais check-commit --tid M.0`.
 
 ## 7. Urgent bug: suspension and return
 

@@ -1,7 +1,7 @@
 ---
 title: plan-definer
-version: 1.3.0
-updated: 2026-12-19
+version: 1.3.1
+updated: 2026-12-27
 audience: LLM
 mode: Role plan-definer
 ---
@@ -28,7 +28,7 @@ mode: Role plan-definer
 
 - ZIP `FromLlm-plan-<alias>.zip`: the plan candidate at `.ai-context/temp/plan-candidate.md` plus `.turbo-ai/temp/FromLlm-plan-<alias>.py` (template below, only `<plan path>` changes). Plan path: `.ai-context/<alias>/Piano-Multi-Task.md`, or the path set in governance.
 - The tool validates, writes the plan, removes the candidate and prints the exact `.\tais set` command (`plan-executor`, first `tid`, empty `role-recover`). Never write `tai-state.json` yourself.
-- Ask the user to run that command and to set `## Active Plan` (`File`, `Alias`) in `SOLUTION_GOVERNANCE.md`.
+- Ask the user to set `## Active Plan` (`File`, `Alias`) in `.ai-context/SOLUTION_GOVERNANCE.md`, run the printed `.\tais set` command, and then run the printed `git add` and `git commit` in one commit (including the new plan, `.ai-context/SOLUTION_GOVERNANCE.md` and `.ai-context/tai-state.json`; never amend).
 - Report the tool output in full.
 
 ```python
