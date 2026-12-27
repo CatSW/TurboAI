@@ -27,7 +27,7 @@ internal static class BundleGenerator
         {
             var processed = FileBlockBuilder.Build(rootPath, rawEntry, warnings, log);
             if (processed is null)
-                continue; // missing o binario: gia' registrato in warnings
+                continue; // fuori root, missing o binario: gia' registrato in warnings
 
             if (processed.HadBom)
                 bomFiles.Add(processed.Rel);
@@ -47,7 +47,8 @@ internal static class BundleGenerator
             ? header + fileBlocks.ToString()
             : header + fileBlocks.ToString().TrimEnd() + "\n\n" + directive + "\n";
 
-        var includedCount = entries.Count - warnings.Missing.Count - warnings.SkippedBinary.Count;
+        var includedCount = entries.Count - warnings.OutsideRoot.Count
+            - warnings.Missing.Count - warnings.SkippedBinary.Count;
 
         // T2.2: se richiesto, converte l'intero bundle in base64 (UTF-8 → base64 standard senza line-break)
         if (toBase64)

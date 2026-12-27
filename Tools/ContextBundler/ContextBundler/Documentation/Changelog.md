@@ -7,11 +7,17 @@ product: Turbo-AI Tools
 solution: ContextBundler
 project: ContextBundler
 license: MIT
-updated: 2026-12-10
+updated: 2026-12-27
 ---
 # Changelog ContextBundler
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
+
+## [1.6.0] - 2026-12-27
+
+### Security
+
+- le entry della context-request con path assoluti, radicati o che escono da `rootPath` (`..`) vengono rifiutate con un avviso in console e il file non viene aperto
 
 ## [1.5.0] - 2026-12-10
 

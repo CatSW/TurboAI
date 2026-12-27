@@ -9,12 +9,19 @@ internal static class FileBlockBuilder
     /// <summary>Elabora una singola entry: legge il file, applica gli estratti a
     /// range se richiesti, esegue le diagnostiche (secret/mojibake/control/json/
     /// fence) e costruisce il blocco &lt;&lt;&lt;FILE...&gt;&gt;&gt; da inserire nel
-    /// bundle. Ritorna null se il file e' mancante o binario (gia' registrato in
-    /// warnings), senza produrre alcun blocco per quella entry.</summary>
+    /// bundle. Ritorna null se la entry esce da rootPath, o se il file e'
+    /// mancante o binario (gia' registrato in warnings), senza produrre alcun
+    /// blocco per quella entry.</summary>
     public static ProcessedFile? Build(string rootPath, string rawEntry, BundleWarnings warnings, Action<string> log)
     {
         var (rel, ranges) = EntryParser.Parse(rawEntry);
-        var fullPath = Path.GetFullPath(Path.Combine(rootPath, rel));
+
+        // Unico controllo di contenimento, prima di qualsiasi accesso al file.
+        if (!TryResolveInsideRoot(rootPath, rel, out var fullPath))
+        {
+            warnings.OutsideRoot.Add(rawEntry);
+            return null;
+        }
 
         if (!File.Exists(fullPath))
         {
@@ -136,5 +143,27 @@ internal static class FileBlockBuilder
             ContentBytesLength = contentBytes.Length,
             HadBom = hasBom,
         };
+    }
+
+    /// <summary>Risolve rel rispetto a rootPath e rifiuta path radicati o che
+    /// escono dalla root. Controllo solo lessicale: junction e symlink interni
+    /// alla root non vengono risolti.</summary>
+    private static bool TryResolveInsideRoot(string rootPath, string rel, out string fullPath)
+    {
+        fullPath = string.Empty;
+        if (Path.IsPathRooted(rel))
+            return false;
+
+        var root = Path.GetFullPath(rootPath);
+        var candidate = Path.GetFullPath(Path.Combine(root, rel));
+        var relative = Path.GetRelativePath(root, candidate);
+
+        if (Path.IsPathRooted(relative)
+            || relative == ".."
+            || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            return false;
+
+        fullPath = candidate;
+        return true;
     }
 }

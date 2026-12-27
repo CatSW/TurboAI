@@ -129,6 +129,13 @@ if (result.TotalBytes > BundleFormatConstants.SizeWarningBytes)
 
 var w = result.Warnings;
 
+if (w.OutsideRoot.Count > 0)
+{
+    Log("Entry rifiutate perché fuori da rootPath (file non aperti):");
+    foreach (var o in w.OutsideRoot)
+        Log($"  - {o}");
+}
+
 if (w.Missing.Count > 0)
 {
     Log("File non trovati (verifica i path relativi a rootPath):");

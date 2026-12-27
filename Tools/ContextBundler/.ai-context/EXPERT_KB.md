@@ -1,12 +1,12 @@
 # ContextBundler - Expert KB
 
 Root: `Tools/ContextBundler/`. Paths below are relative to `Tools/ContextBundler/ContextBundler/` unless noted.
-Line pointers as of commit `2a0dbca`; re-check with `rg -n` before editing.
+Line pointers as of commit `2a0dbca` (`FileBlockBuilder.cs` shifted in 1.6.0); re-check with `rg -n` before editing.
 Docs index: `Documentation/00-Indice-Documentazione.md` (+ `01-Guida-CLI.md`, `Changelog.md`).
 
 ## 1. Identity & constraints
 - CLI: request file (exact paths / line ranges) -> one Markdown bundle for LLM chats.
-- `net10.0`, `PublishAot=True`, nullable + implicit usings, version 1.5.0.0, MIT. No .NET 11 upgrade in scope.
+- `net10.0`, `PublishAot=True`, nullable + implicit usings, version 1.6.0.0, MIT. No .NET 11 upgrade in scope.
 - Logic types are `internal`; tests use `InternalsVisibleTo`.
 - Docs are at tool 1.2 (2026-08-12): where docs and code differ, code wins.
 
@@ -49,7 +49,8 @@ Flow of dependencies: Program -> Cli / Services -> Models, Constants.
 - `EntryParser.cs:11`: last `:` at index > 1; `a-b[,c-d]`. Any invalid segment -> whole entry is treated as a path (-> missing).
 
 ### File block `[IMPLEMENTATO]` (`FileBlockBuilder.cs`)
-- Path `GetFullPath(Combine(root, rel))` (:17). Missing and binary files go to warnings (:26).
+- `TryResolveInsideRoot` runs before any file access: rooted `rel` or a result outside root -> `BundleWarnings.OutsideRoot`, file not opened. Then missing and binary files go to warnings.
+- Containment is lexical only (accepted limit): junctions and symlinks inside root are not resolved.
 - BOM stripped, always decoded as UTF-8.
 - Ranges (:46): clamped to file; out-of-file segment skipped; not sorted or merged; gaps marked `>>>> [righe a-b omesse] <<<<`.
 - `bytes` / `sha256` computed on the emitted content (:115).
@@ -61,22 +62,23 @@ Flow of dependencies: Program -> Cli / Services -> Models, Constants.
 - `appsettings.json` sits next to the executable, created with defaults if missing; invalid -> enabled + hardcoded text.
 
 ### Warnings `[IMPLEMENTATO]` (console/stderr)
-Missing, binary, secrets, mojibake, literal control, JSON, unclosed fence, size over `SizeWarningBytes`.
+Outside root, missing, binary, secrets, mojibake, literal control, JSON, unclosed fence, size over `SizeWarningBytes`.
 
 ### Tests `[IMPLEMENTATO]`
 - xUnit v3, `ContextBundler.Tests/GoldenFileBundleTests.cs` + `Golden/`; calls `BundleGenerator.Generate` directly; x64, not AOT.
 - Covered (by test names): inclusion, hash/length, header, JSON, UTF-8, BOM, literal control, fence, CDATA, Base64.
-- No tests for CLI parsing, `EntryParser` ranges, smart-ass, session directive, path handling.
-- Run: `dotnet test` on `ContextBundler.slnx`.
+- `PathContainmentTests.cs`: rejected and accepted paths (Windows path semantics).
+- No tests for CLI parsing, `EntryParser` ranges, smart-ass, session directive.
+- Run: `dotnet run --project ContextBundler.Tests` (plain `dotnet test` fails on .NET 10 SDK: MTP requires opt-in).
 
 ## 4. Status of planned items
-- Path containment inside rootPath: `[PIANIFICATO - NON ASSUMERE ESISTENTE]`.
+- Path containment inside rootPath: `[IMPLEMENTATO]` (1.6.0).
 - Blocking/redaction of secrets: not implemented (warning only).
 
 ## 5. Known issues & unknowns
 Verified by code reading, not by execution:
-1. **Security - no path containment** (`FileBlockBuilder.cs:17`): absolute paths and `..\` entries are read and bundled. Review every context-request before running it.
-2. Missing/skipped/secret warnings are not in the bundle: the receiving LLM cannot see them; exit code stays 0.
+1. Junctions/symlinks inside root can still reach outside files (see §3).
+2. Missing/outside-root/skipped/secret warnings are not in the bundle: the receiving LLM cannot see them; exit code stays 0.
 3. Ranged extracts are re-joined with `Environment.NewLine` (:68), so original newlines are not preserved although the header says so; hash refers to the re-joined text.
 4. All segments out of file -> block with empty content and `lines=""`.
 
