@@ -1,6 +1,6 @@
 ---
 title: plan-updater
-version: 1.7.0
+version: 1.7.1
 updated: 2026-12-27
 audience: LLM
 mode: Role plan-updater
@@ -24,13 +24,13 @@ mode: Role plan-updater
 - Never renumber, delete or reword closed tasks (`tid < X`), nor `X` itself when it already has completed work (including `M.0`); an unexecuted current task `X` (no handoff, or handoff with `Done` absent/`none`) may be edited directly. Blast-radius check: for each inserted or changed task, scan the later tasks affected by its decisions, paths or keys: decisions known now are written in full in them; values emerging from execution are declared with `PROPAGATE TO <tid>: <what>`, never copied. When a destination tid is changed or removed, also run `rg -n "TO <tid>" .ai-context/propagated/<plan-alias>-*` and report the files to realign. Note problems already covered by later tasks, so the executor opens no duplicates.
 - Whenever inserted or changed tasks alter boundaries, dependencies, contracts or implementation state, include contextual architectural-map co-evolution and the resulting context dependencies (`Extra Startup Files` / context-requests), keeping `SOLUTION_GOVERNANCE.md` minimal and untouched for task transitions.
 - Documentation tasks must declare a single plug-in (`Role: documenter:<plug-in>`) right after the documented part, list the exact `.ai-context/doc-notes/<Alias>-<tid>.md` paths (`<Alias>` = exact `Alias` under `## Active Plan` in `.ai-context/SOLUTION_GOVERNANCE.md`; one file per `(Alias, tid)`, never append) of the covered tasks under `##### Extra Startup Files` (no wildcards), and include moving only those consumed input notes into `.ai-context/doc-notes/processed/` on closure.
-- Legacy `<next_task>` plan: request `.turbo-ai/aux-skills/plan-legacy-to-task.md` via context-request and apply its rules 1-5 (tags only). Its rule 6 is superseded: set the state with `.\tais set --tid <former current tid>`, never rewrite the file.
+- Legacy `<next_task>` plan: request `.turbo-ai/aux-skills/plan-legacy-to-task.md` via context-request and apply its rules 1-5 (tags only). Its rule 6 is superseded: set the state with `.	ais set --tid <former current tid>`, never rewrite the file.
 - Structural errors (duplicate or unordered `tid`, unclosed tags): fix exactly what TAI-DIAGNOSTICS lists.
 - The plan already reflects the handoff (crash after a partial apply): send an empty `edits` list; the tool only validates, removes the handoff and prints the command.
 
 ## Delivery and closure
 
-- Default: ZIP `FromLlm-plan-update-<description>.zip` with `.ai-context/temp/plan-edits.json` (`[{"old": "...", "new": "..."}]`, applied in order, each `old` exact and unique in the plan at that point) plus `.turbo-ai/temp/FromLlm-plan-update-<description>.py` (template below).
+- Default: ZIP `FromLlm-plan-update-<description>.zip` with `.ai-context/temp/plan-edits.json` (`[{"old": "...", "new": "..."}]`, applied in order, each `old` exact and unique in the plan at that point) plus `.turbo-ai/temp/FromLlm-plan-update-<description>.py` (template below, always setting `--message` to a concise summary of the plan change).
 - Full-plan mode, when the user asks for it: the complete plan at `.ai-context/temp/plan-candidate.md` instead of the edits file, and `--candidate` instead of `--edits` in the script.
 - The tool aborts leaving plan and handoff untouched on diagnostic errors, on an `old` missing or not unique, and when a protected task (tid below the current one, or equal to it with a handoff reporting completed work under `Done`) is changed or removed. Report its full output.
 - On success it removes the handoff and prints the next steps (`.\tais set`, `git add` of the modified plan and `.ai-context/tai-state.json`, and `git commit` tagged with the handoff `tid` or current `tid` without a handoff): role from `role-recover` (default `plan-executor`); `tid` stays `X` when `X` is updated directly without inserting new tasks after it (or without a handoff), and advances after `X` (`X.1`, `M.1` after an `M.0` handoff, or `end` with `prepare-expert-system` when no task follows) when new tasks are inserted right after `X` without modifying `X` or when `X` already has completed work. Ask the user to run `.\tais set` first, then stage and commit both files in one commit (never amend), and only then start a new session.
@@ -41,6 +41,6 @@ import os, subprocess, sys
 from pathlib import Path
 tool = Path(__file__).resolve().parent.parent / "artifacts" / "plan-apply.py"
 env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
-args = ["--edits", ".ai-context/temp/plan-edits.json"]
+args = ["--edits", ".ai-context/temp/plan-edits.json", "--message", "<sintesi modifica al piano>"]
 sys.exit(subprocess.run([sys.executable, str(tool), *args], env=env).returncode)
 ```

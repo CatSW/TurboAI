@@ -477,5 +477,31 @@ class PlanApplyTests(unittest.TestCase):
         self.assertIn('git commit -m "[TAI-<alias>-1.0] - ', r.stdout)
 
 
+    def test_message_flag_replaces_placeholder(self):
+        sol = Solution(self.tmp)
+        sol.write_governance(alias="ZebraVerde")
+        r = sol.apply("--edits", sol.edits([]), "--message", "Aggiornamento M6")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('git commit -m "[TAI-ZebraVerde-1.1] - Aggiornamento M6"', r.stdout)
+        self.assertNotIn("<descrizione>", r.stdout)
+
+    def test_message_omitted_or_empty_keeps_placeholder(self):
+        sol = Solution(self.tmp)
+        sol.write_governance(alias="ZebraVerde")
+        for args in ((), ("-m", ""), ("--message", "   ")):
+            with self.subTest(args=args):
+                r = sol.apply("--edits", sol.edits([]), *args)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn('git commit -m "[TAI-ZebraVerde-1.1] - <descrizione>"', r.stdout)
+
+    def test_message_sanitizes_newlines_and_escapes_quotes(self):
+        sol = Solution(self.tmp)
+        sol.write_governance(alias="ZebraVerde")
+        raw = 'Line1\nLine2 "quoted" \\ path'
+        r = sol.apply("--edits", sol.edits([]), "-m", raw)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('Line1 Line2 \\"quoted\\" \\\\ path', r.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

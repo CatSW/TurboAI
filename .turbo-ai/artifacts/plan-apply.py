@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.4
+# Version 1.5
 """
 Validate and apply a plan change, then print the tai-state command to run next.
 
 Usage:
     plan-apply.py (--edits FILE | --candidate FILE) [--plan PATH] [--init]
-                  [--tid X] [--no-restore] [--allow-completed-changes] [--dry-run]
+                  [--tid X] [--message DESC] [--no-restore] [--allow-completed-changes] [--dry-run]
 
 All paths are relative to TurboAiWorkingRoot. --plan defaults to the governance
-Active Plan. --edits: JSON list of {"old", "new"} applied in order, each `old` must
+Active Plan. --edits: JSON list of {old, new} applied in order, each `old` must
 occur exactly once at that point (an empty list only validates). --candidate: the
 complete new plan. --init: the plan does not exist yet (plan-definer).
 
@@ -68,6 +68,15 @@ def log(msg: str = "") -> None:
         f.write(msg + "\n")
 
 
+def sanitize_commit_message(message: Optional[str]) -> str:
+    if message is None:
+        return "<descrizione>"
+    collapsed = re.sub(r"\s+", " ", message.replace("\r\n", " ").replace("\r", " ")).strip()
+    if not collapsed:
+        return "<descrizione>"
+    return collapsed.replace("\\", "\\\\").replace('"', '\\"')
+
+
 def _load_sibling(mod_name: str, file_name: str):
     mod = sys.modules.get(mod_name)
     if mod is not None:
@@ -77,7 +86,7 @@ def _load_sibling(mod_name: str, file_name: str):
         raise ApplyError(f"{file_name} non trovato in {_HERE}", 1)
     spec = importlib.util.spec_from_file_location(mod_name, path)
     mod = importlib.util.module_from_spec(spec)
-    sys.modules[mod_name] = mod  # required by dataclass + annotations
+    sys.modules[mod_name] = mod
     spec.loader.exec_module(mod)
     return mod
 
@@ -102,7 +111,6 @@ def resolve_rel(root: Path, rel: str, what: str) -> Path:
 
 
 def read_text_nl(path: Path):
-    """(text with \\n, newline style of the file)."""
     raw = path.read_bytes()
     nl = "\r\n" if b"\r\n" in raw else "\n"
     return raw.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n"), nl
@@ -178,13 +186,12 @@ def completed_problems(ent, old_model, new_model, current: str, inclusive: bool)
 
 
 _EMPTY_DONE_RE = re.compile(
-    r"^(none|nessuno|nessuna|nothing|no|n/a|null|vuoto|-+|—+)$",
+    r"^(none|nessuno|nessuna|nothing|no|n/a|null|vuoto|-+|-+)$",
     re.IGNORECASE,
 )
 
 
 def read_handoff(root: Path):
-    """(path or None, tid declared on its `tid:` line or None)."""
     p = root / HANDOFF_REL
     if not p.is_file():
         return None, None
@@ -193,7 +200,6 @@ def read_handoff(root: Path):
 
 
 def handoff_completed_work(path: Path) -> bool:
-    """Return True if the handoff declares non-empty completed work under `## Done`."""
     text = path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
     in_done = False
     collected: List[str] = []
@@ -257,11 +263,6 @@ def under_temp(root: Path, path: Path) -> bool:
 
 
 def state_command(ts, role: str, tid: str, tid_recover: str) -> str:
-    """The `tais set` command that leaves plan-updater.
-
-    A suspended task (`tid-recover`) is never carried over to the new state. Returning to
-    bug-hunter-killer keeps the suspension, moved to the new tid (empty for `end`).
-    """
     if ts.base_role_of(role) == SUSPENDER_ROLE:
         suspended = "" if tid == END_TID else tid
         return (f".\\tais set --role {SUSPENDER_ROLE} --role-recover {DEFAULT_ROLE}"
@@ -297,11 +298,11 @@ def run(args) -> int:
     if not src_path.is_file():
         raise ApplyError(f"file non trovato: {src_rel}", 1)
 
-    log(f"plan-apply v1.4 | piano: {plan_rel} | modalità: {mode}{' (init)' if args.init else ''}")
+    log(f"plan-apply v1.5 | piano: {plan_rel} | modalita: {mode}{' (init)' if args.init else ''}")
 
     if args.init:
         if plan_path.exists():
-            raise ApplyError(f"--init: il piano esiste già ({plan_rel}); usare plan-updater o spostarlo", 1)
+            raise ApplyError(f"--init: il piano esiste gia ({plan_rel}); usare plan-updater o spostarlo", 1)
         if mode != "candidate":
             raise ApplyError("--init richiede --candidate", 1)
         old_text, old_model, nl = None, None, "\n"
@@ -317,7 +318,7 @@ def run(args) -> int:
         except ValueError as exc:
             raise ApplyError(f"{src_rel}: JSON non valido: {exc}") from exc
         if old_text is None:
-            raise ApplyError("--edits non è ammesso con --init", 1)
+            raise ApplyError("--edits non e ammesso con --init", 1)
         new_text = apply_edits(old_text, edits)
         log(f"edits applicati: {len(edits)}")
     else:
@@ -336,7 +337,6 @@ def run(args) -> int:
     if args.init and not tids:
         raise ApplyError("--init: il piano non contiene alcun <task tid>")
 
-    # state + handoff
     state, state_problems = ts.load_state(state_path)
     need_state = not args.init and not args.no_restore
     if state is None or state_problems:
@@ -355,7 +355,7 @@ def run(args) -> int:
         if handoff_tid and handoff_tid == current:
             handoff_valid = True
             handoff_done = handoff_completed_work(handoff_path)
-            done_label = "sì" if handoff_done else "no"
+            done_label = "si" if handoff_done else "no"
             log(f"handoff: valido (tid {handoff_tid}, lavoro completato su {handoff_tid}: {done_label})")
         else:
             log(f"WARNING handoff obsoleto: tid {handoff_tid!r} diverso dallo stato {current!r}; ignorato e rimosso")
@@ -367,10 +367,9 @@ def run(args) -> int:
         if problems:
             for p in problems:
                 log(f"[GUARD] {p}")
-            raise ApplyError("modifiche a task già completati (usare --allow-completed-changes solo se voluto)")
+            raise ApplyError("modifiche a task gia completati (usare --allow-completed-changes solo se voluto)")
         log("guard task completati: OK")
 
-    # next state
     command = None
     if args.init:
         tid, role = tids[0], DEFAULT_ROLE
@@ -425,7 +424,8 @@ def run(args) -> int:
             git_files.insert(1, ".ai-context/SOLUTION_GOVERNANCE.md")
         git_add_cmd = "git add " + " ".join(format_git_path(p) for p in dict.fromkeys(git_files))
         tag = build_commit_tag(ts, ent, state, root, tag_tid)
-        git_commit_cmd = f'git commit -m "{tag} - <descrizione>"'
+        msg_desc = sanitize_commit_message(args.message)
+        git_commit_cmd = f'git commit -m "{tag} - {msg_desc}"'
         log("PROSSIMO PASSO:")
         if args.init:
             log("  impostare '## Active Plan' (File, Alias) in .ai-context/SOLUTION_GOVERNANCE.md")
@@ -448,6 +448,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--plan", help="plan path (default: governance Active Plan)")
     p.add_argument("--init", action="store_true", help="the plan does not exist yet")
     p.add_argument("--tid", help="explicit tid for the printed state command")
+    p.add_argument("-m", "--message", help="short commit description for PROSSIMO PASSO")
     p.add_argument("--no-restore", action="store_true", help="stay in the current role: no state command")
     p.add_argument("--allow-completed-changes", action="store_true")
     p.add_argument("--dry-run", action="store_true")
@@ -460,7 +461,7 @@ def main(argv=None) -> int:
             s.reconfigure(encoding="utf-8")
     try:
         args = build_parser().parse_args(argv)
-    except SystemExit as exc:  # argparse exits 2; usage errors are 1 here
+    except SystemExit as exc:
         return 1 if exc.code else 0
     TO_LLM_PATH.parent.mkdir(parents=True, exist_ok=True)
     TO_LLM_PATH.write_text("", encoding="utf-8")
@@ -470,7 +471,7 @@ def main(argv=None) -> int:
         log(f"ERRORE: {exc.message}")
         log(f"RISULTATO: FAIL ({exc.message})")
         return exc.code
-    except Exception as exc:  # noqa: BLE001 - report and fail
+    except Exception as exc:
         log(f"ERRORE inatteso: {exc}")
         log("RISULTATO: FAIL (errore inatteso)")
         return 1

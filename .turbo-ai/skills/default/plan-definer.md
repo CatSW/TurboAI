@@ -1,6 +1,6 @@
 ---
 title: plan-definer
-version: 1.4.0
+version: 1.4.1
 updated: 2026-12-27
 audience: LLM
 mode: Role plan-definer
@@ -36,6 +36,6 @@ import os, subprocess, sys
 from pathlib import Path
 tool = Path(__file__).resolve().parent.parent / "artifacts" / "plan-apply.py"
 env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
-args = ["--plan", "<plan path>", "--candidate", ".ai-context/temp/plan-candidate.md", "--init"]
+args = ["--plan", "<plan path>", "--candidate", ".ai-context/temp/plan-candidate.md", "--message", "Inizializzazione piano <alias>", "--init"]
 sys.exit(subprocess.run([sys.executable, str(tool), *args], env=env).returncode)
 ```
