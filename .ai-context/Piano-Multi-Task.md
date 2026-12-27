@@ -1204,7 +1204,9 @@ Rollback: ripristino di `.turbo-ai/docs/TurboAI.md`, `Documentation/Changelog.md
 
 ---
 
-## M5 — App Windows `.NET 11` + `C# 15` + `WebView2` per Automazione Semi-Agentica [DETTAGLIATA]
+## M5 — App Windows `.NET 11` + `C# 15` + `WebView2` per Automazione Semi-Agentica [SOSPESA E ANNULLATA DA 5.9.2 — RIP]
+
+> **Stato milestone:** i task fino a `5.9.1` restano chiusi; i task `5.9.2`–`5.16` sono annullati (`RIP`) per i vincoli dei termini consumer/robots.txt (vedi `Documentation/Changelog.md`, `Tools/TAIGUI/TAIGUI/Documentation/Changelog.md` e l'archivio tecnico `.ai-context/ZebraVerde/TAIGUI-M5-sospensione-e-propagated.md`). Nessun `PROPAGATE TO` residuo da M5.
 
 **Obiettivi e specifiche raccolte:**
 - **Stack tecnologico:** applicazione desktop Windows nativa sviluppata in **.NET 11** e **C# 15** con `Microsoft.Web.WebView2` e best practice aggiornate.
@@ -1724,8 +1726,9 @@ Rollback: ripristina `Uploader.cs` e il selftest.
 - Tools/TAIGUI/TAIGUI/ProfileTrial.cs
 </task>
 
-### Completamento della calibrazione: prove sul DOM reale e chiusura
+### [RIP — ANNULLATO] Completamento della calibrazione: prove sul DOM reale e chiusura
 <task tid="5.9.2">
+[RIP — ANNULLATO: NON ESEGUIRE] Vedi `Documentation/Changelog.md`, `Tools/TAIGUI/TAIGUI/Documentation/Changelog.md` e `.ai-context/ZebraVerde/TAIGUI-M5-sospensione-e-propagated.md`.
 Completamento della calibrazione: prove sul DOM reale e chiusura
 Objective: upload, invio, streaming e download funzionano sul profilo Claude con evidenza, con `Uploader` corretto, e il lavoro di 5.9 è chiuso.
 Risk: R2. Dependencies: 5.9, 5.9.1. Doc impact: note
@@ -1750,15 +1753,15 @@ Actions:
 Acceptance criteria:
 - Upload, invio, streaming e download funzionano con evidenza nel ToLlm e nel log del pannello.
 - I selettori non contengono classi generate né testi localizzati fragili, oppure il limite è annotato in ESITO.
-- PROPAGATE TO 5.10, 5.11, 5.12: nome del profilo (`claude.json`) e provider, selettori stabili e da evitare, pulsante stop, comportamento di `Uploader` dopo 5.9.1.
 - Delta sintetico fornito all'utente senza allegare il file.
 Out of scope: altri provider, collegamento dei comandi al flusso automatico.
 Rollback: elimina il profilo creato.
 Delivery: nessuna verifica automatica del DOM reale; l'esito dell'interazione è riportato dall'utente.
 </task>
 
-### Canale read-only automatico con degrado controllato
+### [RIP — ANNULLATO] Canale read-only automatico con degrado controllato
 <task tid="5.10">
+[RIP — ANNULLATO: NON ESEGUIRE] Vedi `Documentation/Changelog.md`, `Tools/TAIGUI/TAIGUI/Documentation/Changelog.md` e `.ai-context/ZebraVerde/TAIGUI-M5-sospensione-e-propagated.md`.
 Canale read-only automatico con degrado controllato
 Objective: un `context-request` emesso dal chat viene scaricato, elaborato dal watcher esistente e il `context-out` risultante è caricato in chat e inviato, senza intervento; se un passo DOM fallisce la shell degrada senza bloccarsi.
 Risk: R2. Dependencies: 5.4, 5.5, 5.6, 5.7, 5.8, 5.9.2. Doc impact: note
@@ -1775,7 +1778,6 @@ Actions:
 Acceptance criteria:
 - Build e test PASS; `--selftest readonly` exit 0 nei due scenari.
 - Verifica manuale dell'utente con il profilo di 5.9: context-request, context-out in chat, invio.
-- PROPAGATE TO 5.12, 5.13: API di `AutomationStep` e di `ReadOnlyChannel`, stato `AutomationDegraded`.
 - Delta sintetico per `Tools/TAIGUI/TAIGUI/Documentation/Changelog.md` (sotto `## [Unreleased]`) fornito all'utente senza allegare il file.
 Out of scope: canale write, ToLlm, Autopilot.
 Rollback: elimina i file creati.
@@ -1783,8 +1785,9 @@ Rollback: elimina i file creati.
 - Documentation/bozze-idee/ZebraVerde/architettura_shell_net_10_webview2_evoluzione_tecnica_turboai.md
 </task>
 
-### Iniezione delle aux-skills dal pannello
+### [RIP — ANNULLATO] Iniezione delle aux-skills dal pannello
 <task tid="5.11">
+[RIP — ANNULLATO: NON ESEGUIRE] Vedi `Documentation/Changelog.md`, `Tools/TAIGUI/TAIGUI/Documentation/Changelog.md` e `.ai-context/ZebraVerde/TAIGUI-M5-sospensione-e-propagated.md`.
 Iniezione delle aux-skills dal pannello
 Objective: il pannello elenca le micro-skill di `.turbo-ai/aux-skills` e ne carica una scelta nella chat con un click, al posto della copia manuale in Downloads di `aux-skills.cmd`.
 Risk: R1. Dependencies: 5.4, 5.8, 5.9.2. Doc impact: note
@@ -1806,8 +1809,9 @@ Rollback: elimina i file creati e il menu.
 - .turbo-ai/aux-skills.cmd
 </task>
 
-### Canale write con approvazione 1-Click e ritorno di ToLlm
+### [RIP — ANNULLATO] Canale write con approvazione 1-Click e ritorno di ToLlm
 <task tid="5.12">
+[RIP — ANNULLATO: NON ESEGUIRE] Vedi `Documentation/Changelog.md`, `Tools/TAIGUI/TAIGUI/Documentation/Changelog.md` e `.ai-context/ZebraVerde/TAIGUI-M5-sospensione-e-propagated.md`.
 Canale write con approvazione 1-Click e ritorno di ToLlm
 Objective: dopo "Approva ed Esegui" lo ZIP entra in Downloads, il watcher Python lo applica, e il ToLlm risultante viene caricato in chat e inviato.
 Risk: R3. Dependencies: 5.10. Doc impact: note
@@ -1824,7 +1828,6 @@ Actions:
 Acceptance criteria:
 - Build e test PASS; `--selftest write` exit 0.
 - Verifica manuale dell'utente con un ZIP innocuo (uno script che scrive solo ToLlm): approvazione, esecuzione da parte del watcher, ToLlm in chat.
-- PROPAGATE TO 5.13: API di `WriteChannel` e punto in cui si decide l'approvazione.
 - Delta sintetico per `Tools/TAIGUI/TAIGUI/Documentation/Changelog.md` (sotto `## [Unreleased]`) fornito all'utente senza allegare il file.
 Out of scope: Autopilot, commit.
 Rollback: elimina i file creati.
@@ -1833,8 +1836,9 @@ Rollback: elimina i file creati.
 - Documentation/bozze-idee/ZebraVerde/architettura_shell_net_10_webview2_evoluzione_tecnica_turboai.md
 </task>
 
-### Full Autopilot con guardie e commit a fine task
+### [RIP — ANNULLATO] Full Autopilot con guardie e commit a fine task
 <task tid="5.13">
+[RIP — ANNULLATO: NON ESEGUIRE] Vedi `Documentation/Changelog.md`, `Tools/TAIGUI/TAIGUI/Documentation/Changelog.md` e `.ai-context/ZebraVerde/TAIGUI-M5-sospensione-e-propagated.md`.
 Full Autopilot con guardie e commit a fine task
 Objective: in modalità Full Autopilot la shell approva e invia in automatico i cicli write di un task, si ferma al primo errore o a fine task, e a fine task esegue il commit atomico con il messaggio stampato dallo ZIP di chiusura, verificandolo.
 Risk: R3. Dependencies: 5.12, 5.6. Doc impact: note
@@ -1861,8 +1865,9 @@ Delivery: la verifica manuale a fine task è dell'utente; lo script di verifica 
 - Documentation/bozze-idee/ZebraVerde/architettura_shell_net_10_webview2_evoluzione_tecnica_turboai.md
 </task>
 
-### Plug-in documenter shell-desktop
+### [RIP — ANNULLATO] Plug-in documenter shell-desktop
 <task tid="5.14">
+[RIP — ANNULLATO: NON ESEGUIRE] Vedi `Documentation/Changelog.md`, `Tools/TAIGUI/TAIGUI/Documentation/Changelog.md` e `.ai-context/ZebraVerde/TAIGUI-M5-sospensione-e-propagated.md`.
 Plug-in documenter shell-desktop
 Objective: esiste il plug-in `.turbo-ai/aux-skills/documenters/shell-desktop.md`, usabile come `documenter:shell-desktop`.
 Risk: R1. Dependencies: 5.13. Doc impact: none
@@ -1879,8 +1884,9 @@ Rollback: elimina il file.
 - .turbo-ai/aux-skills/documenters/bug-hunter-killer.md
 </task>
 
-### Documentazione della shell desktop
+### [RIP — ANNULLATO] Documentazione della shell desktop
 <task tid="5.15">
+[RIP — ANNULLATO: NON ESEGUIRE] Vedi `Documentation/Changelog.md`, `Tools/TAIGUI/TAIGUI/Documentation/Changelog.md` e `.ai-context/ZebraVerde/TAIGUI-M5-sospensione-e-propagated.md`.
 Documentazione della shell desktop
 Role: documenter:shell-desktop
 Objective: esiste `Documentation/TAIGUI.md`, guida in italiano per utente e sviluppatore costruita dalle doc-note di M5.
@@ -1906,8 +1912,9 @@ Delivery: dopo `advance`, se il ruolo non è tornato a `plan-executor`, lo ZIP s
 - .ai-context/doc-notes/5.13.md
 </task>
 
-### Allineamento TDM, versione e Changelog per la chiusura di M5
+### [RIP — ANNULLATO] Allineamento TDM, versione e Changelog per la chiusura di M5
 <task tid="5.16">
+[RIP — ANNULLATO: NON ESEGUIRE] Vedi `Documentation/Changelog.md`, `Tools/TAIGUI/TAIGUI/Documentation/Changelog.md` e `.ai-context/ZebraVerde/TAIGUI-M5-sospensione-e-propagated.md`. L'allineamento TDM/Changelog per i task chiusi fino a `5.9.1` (inclusi `5.5.1`, `5.5.2`, `5.6.1`) confluisce in `6.1`.
 Allineamento TDM, versione e Changelog per la chiusura di M5
 Objective: `TurboAI.md`, `README.md` di `.turbo-ai` e `Documentation/Changelog.md` descrivono TurboAI 1.6.0 con la shell desktop.
 Risk: R1. Dependencies: 5.15. Doc impact: none
@@ -1933,41 +1940,93 @@ Rollback: `git restore` dei file modificati.
 
 ---
 
-## M6 — Caso di Studio `ContextBundler` (.NET 11 Native AOT / C# 15) [BOZZA A BASSA PRIORITÀ]
+## M6 — Banco di prova e messa a punto della macchina a stati multiruolo [BOZZA]
 
 **Obiettivi e specifiche raccolte:**
-- **Priorità:** milestone a bassa priorità (può essere posposta ulteriormente se emergono milestone più urgenti; nota: qualora milestone precedenti richiedano modifiche funzionali al `ContextBundler`, l'upgrade a `.NET 11` / `C# 15` verrà anticipato prima di tali modifiche).
-- **Perimetro:**
-  - Upgrade puro da `.NET 10` a **.NET 11 Native AOT single-file** e **C# 15** con benchmark comparativi isolati (script Python riproducibili su dataset piccoli/medi/grandi, modalità testuale e Base64 per target come Copilot).
-  - Valutazione ed eventuale refactoring verso pipeline a stadi con ordine deterministico preservato, buffer pooling (`ArrayPool<byte>` / `Span<T>`) e backpressure controllata per singoli SSD consumer.
-  - Verifica byte-for-byte / decodifica Base64, tabelle comparative e aggiornamento documentazione / `Documentation/Changelog.md`.
-- **Allineamento TDM:** prevedere un task finale di verifica/allineamento di `TurboAI.md` (con incremento versione se vengono introdotte nuove opzioni/vincoli metodologici nel bundling o nel benchmark).
+- **Obiettivo e rilascio in due tranche (`TurboAI 1.5.1` -> `TurboAI 1.5.2`):** nell'uso attuale (chat manuale, senza `TAIGUI`) dare valore concreto e misurato ai ruoli operativi, usando il codice attuale di `ContextBundler` (`.NET 10`, senza upgrade a `.NET 11` / `C# 15`) come caso di studio.
+- **Tranche 1 — Urgente per rilascio `TurboAI 1.5.1`:**
+  - **`6.1` Allineamento M5 minimale:** aggiornamento essenziale di `TurboAI.md` (TDM 1.5), `Documentation/Changelog.md` e `.turbo-ai/Readme.md` per i soli interventi TurboAI chiusi in `M5` (`5.2.1`, `5.2.2`, `5.5.1`, `5.5.2`, `5.6.1`, fix ordine commit), senza riscrivere quanto già riportato dall'utente nei changelog su `TAIGUI`/`ZebraVerde-M5`.
+  - **Ordine `documenter` prima del sistema esperto + passaggi tra ruoli + fine piano + uso `rg`/`ContextBundler`:**
+    - Provare e affinare **`documenter`** prima di `prepare-expert-system`/`expert-system`: struttura base fissa `00-Indice-Documentazione.md` + `Changelog.md` + `n` documenti numerati `nn-<Argomento>.md`.
+    - **Ciclo `doc-notes` (`.ai-context/doc-notes/`):** prefisso con alias di progetto (`<Alias>-<tid>.md`, es. `ZebraVerde-5.5.md`, da `Active Plan` → `Alias` in governance) per evitare collisioni tra piani; dopo l'uso da parte di `documenter`, cancellazione o spostamento in `.ai-context/doc-notes/processed/`; allineamento delle skill e bonifica delle note già presenti.
+    - Verificare i passaggi fra ruoli (`enter-role`, `restore`, `plan-updater`, `bug-hunter-killer`) e assicurare che a fine piano (`tid: end` in `tai-state.py`, `startup-llm-session.py`, `plan-apply.py` e skill) venga proposto di passare in **`prepare-expert-system`** (e non direttamente/solo in `expert-system`).
+    - Verificare che le skill guidino all'uso appropriato di **`rg`** (`ripgrep`) e **`ContextBundler`** per estrarre porzioni mirate di file evitando di leggere interi file soprattutto se di grandi dimensioni.
+  - **`prepare-expert-system` e `expert-system` su `ContextBundler`:**
+    - Verificare se `prepare-expert-system` debba poter ingaggiare `documenter` quando la documentazione manca o è incompleta.
+    - Far produrre a `prepare-expert-system` un **documento sintetico ad uso esclusivo** per rispondere prontamente alle domande dell'utente senza fare reverse engineering dell'intera solution (consultando all'occorrenza file mirati in `Documentation/` tramite `00-Indice-Documentazione.md` e porzioni via `rg`/`ContextBundler`).
+    - Criterio di uscita: per ogni ruolo tenere, semplificare o togliere ciò che costa più di quanto rende.
+  - **Taglio e pubblicazione `TurboAI 1.5.1`:** chiusura `Documentation/Changelog.md` (`## [1.5.1]`), `versione-turbo-ai: 1.5.1` in `.turbo-ai/Readme.md`, eventuale delta `TurboAI.md`.
+- **Tranche 2 — Proseguimento `M6` per rilascio `TurboAI 1.5.2` (propedeutico a `M7`):**
+  - **Set completo di plug-in `documenter` (`.turbo-ai/aux-skills/documenters/`):**
+    - Verificare/estendere `database.md` (`nn-Database.md`) affinché tracci ogni operazione DB (`Lettura`, `Inserimento`, `Modifica`, `Cancellazione`) indicando oggetto/query/stored procedure e **File / Classe / Metodo** lato codice.
+    - Aggiungere/verificare i plug-in mancanti: `file-flows.md` (`nn-Flussi-File.md` con tracciabilità `File/Classe/Metodo ↔ Operazione`), `architecture.md` (`nn-Architettura.md`), `security.md` (`nn-Sicurezza.md` con tracciabilità codice).
+    - Plug-in per estrarre da solution legacy le **specifiche** (per sanare specifiche assenti/incomplete e supportare porting su nuova tecnologia rispettando le specifiche funzionali e distinguendo quelle tecniche modificabili): separati per mantenere un solo plug-in per task (`functional-specs.md` e `technical-specs.md`), con output splittato in **minimo due documenti** (Specifiche Funzionali e Specifiche Tecniche) dentro la sottocartella **`Documentation/Specifiche/`** insieme a **tutti gli allegati referenziati**, collegati da `00-Indice-Documentazione.md`.
+  - **Leggibilità `tail-watch` e compattezza `ToLlm.txt`:** migliorare la leggibilità di `tail-watch` (gerarchia visiva/colori su stati, warning, errori e comandi) e ridurre la doppia stampa ridondante `[TAI-OUTCOME] ... status=OK diag=none` mantenendo la compatibilità con i test in `ToolsTests/`.
+  - **Benchmark finale vs baseline monolitica da Git (in coda a `M6`, propedeutico a `M7`):** definire la baseline sulla singola skill monolitica (recuperata da Git) sugli stessi task di prova su `ContextBundler` (`.NET 10`) — metriche: consegna al primo tentativo, prompt per chiudere il task, byte bundle/skill, interventi manuali — snellimento finale, taglio **`TurboAI 1.5.2`** e allineamento finale `TurboAI.md`.
 
 ### Definizione dei task di M6
 <task tid="6.0">
 6.0 - Definizione dei task di M6
 
-Objective: produrre l'handoff `.ai-context/temp/for-plan-updater.md` che definisce i task `6.1...6.k` di M6, pronti per plan-updater (D1-D3 di `.ai-context/spec/tdm-1.4-numerazione-m0.md`). `6.0` non modifica codice né piano.
-Risk: R1. Dependencies: 5.n (ultimo task di M5, allineamento TDM) chiuso.
+Objective: produrre l'handoff `.ai-context/temp/for-plan-updater.md` che definisce i task `6.1...6.k` di M6, pronti per plan-updater (D1-D3 di `.ai-context/spec/tdm-1.4-numerazione-m0.md` e `.ai-context/spec/tdm-1.5-propagazione.md`). `6.0` non modifica codice né piano.
+Risk: R1. Dependencies: M5 chiusa per annullamento.
 Doc impact: none
 
 Actions:
-1. Leggi la bozza di M6 in fondo a questo testo, integrale.
-2. Verifica sul codice reale i fatti che la bozza dà per scontati (context-request mirate; non chiedere il piano intero).
-3. Controlla le decisioni delle milestone precedenti che M6 deve rispettare e riscrivile per esteso nei task.
-4. Scrivi l'handoff nel layout di plan-executor sezione 5: prima riga `tid: 6.0`; Problem = "Definizione dei task di M6"; Suggested plan change = elenco completo dei task `6.1...6.k` in formato plan-common (ultimo task = allineamento TDM e changelog) e cambio dell'intestazione da `[BOZZA ...]` a `[DETTAGLIATA]`; Done = verifiche svolte; Remaining = none; Commit = no.
-5. Consegna: ZIP con l'handoff e uno script che esegue `tai-state.py enter-role plan-updater --recover plan-executor`. Nessun advance, nessun commit. Poi sessione nuova.
+1. Leggi la bozza di M6 in fondo a questo testo, integrale, e i file di contesto ereditati dai task TurboAI di M5 (`.ai-context/propagated/zebra-verde-5.5.2.md`, `.ai-context/propagated/zebra-verde-5.6.1.md`, `.ai-context/ZebraVerde/TAIGUI-M5-sospensione-e-propagated.md`).
+2. Organizza M6 in due tranche di rilascio (`TurboAI 1.5.1` urgente e `TurboAI 1.5.2` fino alla soglia di `M7`):
+   - In `1.5.1`: `6.1` minimale (allineamento TDM/Changelog dei soli interventi TurboAI chiusi in M5 senza duplicare ciò che l'utente ha già scritto su TAIGUI); poi **prima** i task per `documenter` (struttura `00-Indice-Documentazione.md` + `Changelog.md` + `nn-*.md`, convenzione `doc-notes` `<Alias>-<tid>.md` + post-uso `processed/` o rimozione e bonifica file attuali, passaggi fra ruoli, opzione `prepare-expert-system` proposta a `end`, uso appropriato di `rg`/`ContextBundler` su file grandi), **poi** `prepare-expert-system` + `expert-system` su `ContextBundler` `.NET 10` (verifica ingaggio `documenter`, creazione documento sintetico esclusivo leggendo miratamente `Documentation/` e porzioni via `rg`), e taglio **`TurboAI 1.5.1`**.
+   - In `1.5.2`: set completo plug-in `documenter` (`database.md` CRUD↔Codice, `file-flows.md`, `architecture.md`, `security.md`, `functional-specs.md` + `technical-specs.md` in `Documentation/Specifiche/` con minimo 2 documenti + allegati referenziati), miglioramento leggibilità `tail-watch` / `ToLlm.txt`, e in fondo (propedeutico a `M7`) confronto/benchmark vs baseline monolitica da Git + taglio **`TurboAI 1.5.2`** e allineamento TDM finale.
+3. Verifica sul codice reale (`.turbo-ai/artifacts/`, `.turbo-ai/skills/`, `.turbo-ai/aux-skills/documenters/`, `.ai-context/doc-notes/`, `tail-watch`, `Tools/ContextBundler/`) i path esatti tramite `list-files.cmd` / `rg` / `context-request` mirate (non chiedere il piano intero, non fare upgrade `.NET 11`).
+4. Controlla le decisioni delle milestone precedenti che M6 deve rispettare e riscrivile per esteso nei task (per i valori prodotti a runtime dichiara `PROPAGATE TO <tid>: <valore>` secondo TDM 1.5).
+5. Scrivi l'handoff nel layout di plan-executor sezione 5: prima riga `tid: 6.0`; Problem = "Definizione dei task di M6"; Suggested plan change = elenco completo dei task `6.1...6.k` in formato plan-common (primo task `6.1` = allineamento minimale TDM/Changelog per TurboAI in M5; ultimo task = allineamento TDM e changelog per `1.5.2`) e cambio dell'intestazione da `[BOZZA]` a `[DETTAGLIATA]`; Done = verifiche svolte; Remaining = none; Commit = no.
+6. Consegna: ZIP con l'handoff e uno script che esegue `tai-state.py enter-role plan-updater --recover plan-executor`. Nessun advance, nessun commit. Poi sessione nuova.
 
 Acceptance criteria:
 - Ogni task proposto è closed-book, con tid `6.1...6.k` crescenti (terzo livello riservato agli inserimenti), `Doc impact`, Target Paths esatti o un task di discovery, `##### Extra Startup Files` come ultima sezione.
+- Rispetta la sequenza concordata (`1.5.1` urgente con `documenter`/`doc-notes`/`end`->`prepare-expert-system`/`rg` prima di `prepare-expert-system`+`expert-system`; poi `1.5.2` con plug-in completi incluse `Documentation/Specifiche/`, `tail-watch`, e benchmark vs baseline monolitica in fondo prima di `M7`).
 - Task di documentazione: un solo plug-in per task (`Role: documenter:<plugin>`), in sequenza dopo la parte che documentano; parti funzionalmente indipendenti in milestone distinte.
 - Ogni task è eseguibile in una sessione free tier; altrimenti va spezzato.
 - L'handoff comincia con la riga `tid: 6.0`.
-Out of scope: scrivere il piano, modificare codice o skill.
+Out of scope: scrivere il piano, modificare codice o skill, fare l'upgrade di `ContextBundler` a `.NET 11`, aggiungere verifiche sui termini d'uso di terzi o sull'esclusione open source di `Tools/TAIGUI`.
 Rollback: nessuno (solo file temporanei).
 
 Bozza di M6 (testo integrale)
-Intestazione: M6 — Caso di Studio `ContextBundler` (.NET 11 Native AOT / C# 15) [BOZZA A BASSA PRIORITÀ]
+Intestazione: M6 — Banco di prova e messa a punto della macchina a stati multiruolo [BOZZA]
+
+**Obiettivi e specifiche raccolte:**
+- **Obiettivo e rilascio in due tranche (`TurboAI 1.5.1` -> `TurboAI 1.5.2`):** nell'uso attuale (chat manuale, senza `TAIGUI`) dare valore concreto e misurato ai ruoli operativi, usando il codice attuale di `ContextBundler` (`.NET 10`, senza upgrade a `.NET 11` / `C# 15`) come caso di studio.
+- **Tranche 1 — Urgente per rilascio `TurboAI 1.5.1`:**
+  - **`6.1` Allineamento M5 minimale:** aggiornamento essenziale di `TurboAI.md` (TDM 1.5), `Documentation/Changelog.md` e `.turbo-ai/Readme.md` per i soli interventi TurboAI chiusi in `M5` (`5.2.1`, `5.2.2`, `5.5.1`, `5.5.2`, `5.6.1`, fix ordine commit), senza riscrivere quanto già riportato dall'utente nei changelog su `TAIGUI`/`ZebraVerde-M5`.
+  - **Ordine `documenter` prima del sistema esperto + passaggi tra ruoli + fine piano + uso `rg`/`ContextBundler`:**
+    - Provare e affinare **`documenter`** prima di `prepare-expert-system`/`expert-system`: struttura base fissa `00-Indice-Documentazione.md` + `Changelog.md` + `n` documenti numerati `nn-<Argomento>.md`.
+    - **Ciclo `doc-notes` (`.ai-context/doc-notes/`):** prefisso con alias di progetto (`<Alias>-<tid>.md`, es. `ZebraVerde-5.5.md`, da `Active Plan` → `Alias` in governance) per evitare collisioni tra piani; dopo l'uso da parte di `documenter`, cancellazione o spostamento in `.ai-context/doc-notes/processed/`; allineamento delle skill e bonifica delle note già presenti.
+    - Verificare i passaggi fra ruoli (`enter-role`, `restore`, `plan-updater`, `bug-hunter-killer`) e assicurare che a fine piano (`tid: end` in `tai-state.py`, `startup-llm-session.py`, `plan-apply.py` e skill) venga proposto di passare in **`prepare-expert-system`** (e non direttamente/solo in `expert-system`).
+    - Verificare che le skill guidino all'uso appropriato di **`rg`** (`ripgrep`) e **`ContextBundler`** per estrarre porzioni mirate di file evitando di leggere interi file soprattutto se di grandi dimensioni.
+  - **`prepare-expert-system` e `expert-system` su `ContextBundler`:**
+    - Verificare se `prepare-expert-system` debba poter ingaggiare `documenter` quando la documentazione manca o è incompleta.
+    - Far produrre a `prepare-expert-system` un **documento sintetico ad uso esclusivo** per rispondere prontamente alle domande dell'utente senza fare reverse engineering dell'intera solution (consultando all'occorrenza file mirati in `Documentation/` tramite `00-Indice-Documentazione.md` e porzioni via `rg`/`ContextBundler`).
+    - Criterio di uscita: per ogni ruolo tenere, semplificare o togliere ciò che costa più di quanto rende.
+  - **Taglio e pubblicazione `TurboAI 1.5.1`:** chiusura `Documentation/Changelog.md` (`## [1.5.1]`), `versione-turbo-ai: 1.5.1` in `.turbo-ai/Readme.md`, eventuale delta `TurboAI.md`.
+- **Tranche 2 — Proseguimento `M6` per rilascio `TurboAI 1.5.2` (propedeutico a `M7`):**
+  - **Set completo di plug-in `documenter` (`.turbo-ai/aux-skills/documenters/`):**
+    - Verificare/estendere `database.md` (`nn-Database.md`) affinché tracci ogni operazione DB (`Lettura`, `Inserimento`, `Modifica`, `Cancellazione`) indicando oggetto/query/stored procedure e **File / Classe / Metodo** lato codice.
+    - Aggiungere/verificare i plug-in mancanti: `file-flows.md` (`nn-Flussi-File.md` con tracciabilità `File/Classe/Metodo ↔ Operazione`), `architecture.md` (`nn-Architettura.md`), `security.md` (`nn-Sicurezza.md` con tracciabilità codice).
+    - Plug-in per estrarre da solution legacy le **specifiche** (per sanare specifiche assenti/incomplete e supportare porting su nuova tecnologia rispettando le specifiche funzionali e distinguendo quelle tecniche modificabili): separati per mantenere un solo plug-in per task (`functional-specs.md` e `technical-specs.md`), con output splittato in **minimo due documenti** (Specifiche Funzionali e Specifiche Tecniche) dentro la sottocartella **`Documentation/Specifiche/`** insieme a **tutti gli allegati referenziati**, collegati da `00-Indice-Documentazione.md`.
+  - **Leggibilità `tail-watch` e compattezza `ToLlm.txt`:** migliorare la leggibilità di `tail-watch` (gerarchia visiva/colori su stati, warning, errori e comandi) e ridurre la doppia stampa ridondante `[TAI-OUTCOME] ... status=OK diag=none` mantenendo la compatibilità con i test in `ToolsTests/`.
+  - **Benchmark finale vs baseline monolitica da Git (in coda a `M6`, propedeutico a `M7`):** definire la baseline sulla singola skill monolitica (recuperata da Git) sugli stessi task di prova su `ContextBundler` (`.NET 10`) — metriche: consegna al primo tentativo, prompt per chiudere il task, byte bundle/skill, interventi manuali — snellimento finale, taglio **`TurboAI 1.5.2`** e allineamento finale `TurboAI.md`.
+
+##### Extra Startup Files
+- .ai-context/spec/tdm-1.4-numerazione-m0.md
+- .ai-context/spec/tdm-1.5-propagazione.md
+- .ai-context/propagated/zebra-verde-5.5.2.md
+- .ai-context/propagated/zebra-verde-5.6.1.md
+- .ai-context/ZebraVerde/TAIGUI-M5-sospensione-e-propagated.md
+</task>
+
+---
+
+## M7 — Caso di Studio `ContextBundler` (.NET 11 Native AOT / C# 15) [BOZZA A BASSA PRIORITÀ]
 
 **Obiettivi e specifiche raccolte:**
 - **Priorità:** milestone a bassa priorità (può essere posposta ulteriormente se emergono milestone più urgenti; nota: qualora milestone precedenti richiedano modifiche funzionali al `ContextBundler`, l'upgrade a `.NET 11` / `C# 15` verrà anticipato prima di tali modifiche).
@@ -1977,4 +2036,41 @@ Intestazione: M6 — Caso di Studio `ContextBundler` (.NET 11 Native AOT / C# 15
   - Verifica byte-for-byte / decodifica Base64, tabelle comparative e aggiornamento documentazione / `Documentation/Changelog.md`.
 - **Allineamento TDM:** prevedere un task finale di verifica/allineamento di `TurboAI.md` (con incremento versione se vengono introdotte nuove opzioni/vincoli metodologici nel bundling o nel benchmark).
 
+### Definizione dei task di M7
+<task tid="7.0">
+7.0 - Definizione dei task di M7
+
+Objective: produrre l'handoff `.ai-context/temp/for-plan-updater.md` che definisce i task `7.1...7.k` di M7, pronti per plan-updater (D1-D3 di `.ai-context/spec/tdm-1.4-numerazione-m0.md` e `.ai-context/spec/tdm-1.5-propagazione.md`). `7.0` non modifica codice né piano.
+Risk: R1. Dependencies: 6.n (ultimo task di M6, allineamento TDM) chiuso.
+Doc impact: none
+
+Actions:
+1. Leggi la bozza di M7 in fondo a questo testo, integrale.
+2. Verifica sul codice reale i fatti che la bozza dà per scontati (context-request mirate; non chiedere il piano intero).
+3. Controlla le decisioni delle milestone precedenti che M7 deve rispettare e riscrivile per esteso nei task (per i valori prodotti a runtime dichiara `PROPAGATE TO <tid>: <valore>` secondo TDM 1.5).
+4. Scrivi l'handoff nel layout di plan-executor sezione 5: prima riga `tid: 7.0`; Problem = "Definizione dei task di M7"; Suggested plan change = elenco completo dei task `7.1...7.k` in formato plan-common (ultimo task = allineamento TDM e changelog) e cambio dell'intestazione da `[BOZZA ...]` a `[DETTAGLIATA]`; Done = verifiche svolte; Remaining = none; Commit = no.
+5. Consegna: ZIP con l'handoff e uno script che esegue `tai-state.py enter-role plan-updater --recover plan-executor`. Nessun advance, nessun commit. Poi sessione nuova.
+
+Acceptance criteria:
+- Ogni task proposto è closed-book, con tid `7.1...7.k` crescenti (terzo livello riservato agli inserimenti), `Doc impact`, Target Paths esatti o un task di discovery, `##### Extra Startup Files` come ultima sezione.
+- Task di documentazione: un solo plug-in per task (`Role: documenter:<plugin>`), in sequenza dopo la parte che documentano; parti funzionalmente indipendenti in milestone distinte.
+- Ogni task è eseguibile in una sessione free tier; altrimenti va spezzato.
+- L'handoff comincia con la riga `tid: 7.0`.
+Out of scope: scrivere il piano, modificare codice o skill.
+Rollback: nessuno (solo file temporanei).
+
+Bozza di M7 (testo integrale)
+Intestazione: M7 — Caso di Studio `ContextBundler` (.NET 11 Native AOT / C# 15) [BOZZA A BASSA PRIORITÀ]
+
+**Obiettivi e specifiche raccolte:**
+- **Priorità:** milestone a bassa priorità (può essere posposta ulteriormente se emergono milestone più urgenti; nota: qualora milestone precedenti richiedano modifiche funzionali al `ContextBundler`, l'upgrade a `.NET 11` / `C# 15` verrà anticipato prima di tali modifiche).
+- **Perimetro:**
+  - Upgrade puro da `.NET 10` a **.NET 11 Native AOT single-file** e **C# 15** con benchmark comparativi isolati (script Python riproducibili su dataset piccoli/medi/grandi, modalità testuale e Base64 per target come Copilot).
+  - Valutazione ed eventuale refactoring verso pipeline a stadi con ordine deterministico preservato, buffer pooling (`ArrayPool<byte>` / `Span<T>`) e backpressure controllata per singoli SSD consumer.
+  - Verifica byte-for-byte / decodifica Base64, tabelle comparative e aggiornamento documentazione / `Documentation/Changelog.md`.
+- **Allineamento TDM:** prevedere un task finale di verifica/allineamento di `TurboAI.md` (con incremento versione se vengono introdotte nuove opzioni/vincoli metodologici nel bundling o nel benchmark).
+
+##### Extra Startup Files
+- .ai-context/spec/tdm-1.4-numerazione-m0.md
+- .ai-context/spec/tdm-1.5-propagazione.md
 </task>

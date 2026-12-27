@@ -1,1 +1,1 @@
-{"channel": "C", "role": "plan-updater", "tid": "6.0", "role-recover": "plan-executor", "solution-id": "TAI"}
+{"channel": "C", "role": "plan-executor", "tid": "6.0", "role-recover": "", "solution-id": "TAI"}
