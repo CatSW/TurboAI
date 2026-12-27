@@ -1964,6 +1964,7 @@ Rollback: `git restore` dei file modificati.
     - Plug-in per estrarre da solution legacy le **specifiche** (per sanare specifiche assenti/incomplete e supportare porting su nuova tecnologia rispettando le specifiche funzionali e distinguendo quelle tecniche modificabili): separati per mantenere un solo plug-in per task (`functional-specs.md` e `technical-specs.md`), con output splittato in **minimo due documenti** (Specifiche Funzionali e Specifiche Tecniche) dentro la sottocartella **`Documentation/Specifiche/`** insieme a **tutti gli allegati referenziati**, collegati da `00-Indice-Documentazione.md`.
   - **Leggibilità `tail-watch` e compattezza `ToLlm.txt`:** migliorare la leggibilità di `tail-watch` (gerarchia visiva/colori su stati, warning, errori e comandi) e ridurre la doppia stampa ridondante `[TAI-OUTCOME] ... status=OK diag=none` mantenendo la compatibilità con i test in `ToolsTests/`.
   - **Benchmark finale vs baseline monolitica da Git (in coda a `M6`, propedeutico a `M7`):** definire la baseline sulla singola skill monolitica (recuperata da Git) sugli stessi task di prova su `ContextBundler` (`.NET 10`) — metriche: consegna al primo tentativo, prompt per chiudere il task, byte bundle/skill, interventi manuali — snellimento finale, taglio **`TurboAI 1.5.2`** e allineamento finale `TurboAI.md`.
+- **Deroga (`6.6.1`, `6.6.2`):** correzione di sicurezza su ContextBundler (contenimento dei path, segnalazioni nel bundle) su `.NET 10`, senza anticipare l'upgrade a `.NET 11` / `C# 15`.
 
 ### Definizione dei task di M6
 <task tid="6.0">
@@ -2269,12 +2270,98 @@ Out of scope:
 - Tools/ContextBundler/ContextBundler/ContextBundler.csproj
 </task>
 
+### Contenimento dei path in ContextBundler
+<task tid="6.6.1">
+6.6.1 - Contenimento dei path in ContextBundler
+
+Objective: ContextBundler (`.NET 10`) non deve leggere né includere file fuori da `rootPath`: le context-request sono scritte da un LLM e oggi path assoluti e `..\` finiscono nel bundle (`Services/FileBlockBuilder.cs:17`, `Path.GetFullPath(Path.Combine(rootPath, rel))` senza controlli; rilevato leggendo il codice, da riprodurre con un test).
+Risk: R3 · Dependencies: 6.6 · Doc impact: note
+
+Deroga: la nota di M7 (upgrade a `.NET 11` / `C# 15` prima di modifiche funzionali a ContextBundler) non si applica a questo task. Correzione di sicurezza piccola; `6.11`-`6.17` sono definiti su `.NET 10`.
+
+Target Paths:
+- Tools/ContextBundler/ContextBundler/Services/FileBlockBuilder.cs
+- Tools/ContextBundler/ContextBundler/Program.cs
+- Tools/ContextBundler/ContextBundler.Tests/
+- Tools/ContextBundler/ContextBundler/ContextBundler.csproj
+- Tools/ContextBundler/ContextBundler/Documentation/Changelog.md
+- Tools/ContextBundler/.ai-context/EXPERT_KB.md
+
+Actions:
+1. Prima di modificare: con `rg` verificare chi invoca ContextBundler (`.turbo-ai/`, `ToolsTests/`) e se qualche chiamante o context-request legittima include file esterni a `rootPath`. Se sì, fermarsi e chiedere all'utente: nessun opt-in aggiunto di iniziativa.
+2. Con `rg -n "Path\.Combine|GetFullPath|File\.(Read|Open|Exists)" Tools/ContextBundler/ContextBundler` individuare tutti i punti che aprono file a partire da una entry del manifest e farli passare da un unico controllo, eseguito prima di qualsiasi lettura (contenuto, BOM, scanner).
+3. Regola: rifiutare la entry se `Path.IsPathRooted(rel)`; altrimenti `full = Path.GetFullPath(Path.Combine(root, rel))`, `r = Path.GetRelativePath(root, full)` e rifiutare se `Path.IsPathRooted(r)`, `r == ".."` o `r` inizia con `".." + Path.DirectorySeparatorChar` (non `StartsWith("..")`: `..note.md` è valido). La entry rifiutata produce un warning in console e il file non viene aperto.
+4. Limite accettato: junction e symlink dentro la root non vengono risolti; annotarlo in `EXPERT_KB.md`.
+5. Test: `..\` in uscita, path assoluto, path con unità senza separatore (`C:file`), path radicato (`\file`), `..` interno che resta nella root, nome che inizia con `..`, entry con range fuori root.
+6. Versione `1.6.0` nel csproj e sezione `## [1.6.0]` nel Changelog di ContextBundler. Eseguire i test, poi publish dell'exe con `Properties/PublishProfiles/FolderProfile.pubxml` dopo aver verificato dove scrive.
+7. Aggiornare `EXPERT_KB.md`, creare `.ai-context/doc-notes/ZebraVerde-6.6.1.md`.
+
+Acceptance criteria:
+- Nessun contenuto esterno a `rootPath` compare nel bundle (testo e Base64); i test del punto 5 e quelli esistenti passano.
+- Exe pubblicato, Changelog e `EXPERT_KB.md` (< 180 righe) allineati.
+- PROPAGATE TO 6.6.2: esito della verifica sui chiamanti (chi legge l'exit code e come), tipi/metodi che rappresentano le entry rifiutate, comando di publish usato.
+
+Out of scope:
+- Upgrade a `.NET 11`; segnalazioni nell'header del bundle, exit code, newline nei range (`6.6.2`).
+
+Rollback: `git revert` del commit e nuovo publish.
+
+##### Extra Startup Files
+- Tools/ContextBundler/.ai-context/EXPERT_KB.md
+- Tools/ContextBundler/ContextBundler/Services/FileBlockBuilder.cs
+- Tools/ContextBundler/ContextBundler/ContextBundler.csproj
+- Tools/ContextBundler/ContextBundler/Documentation/Changelog.md
+</task>
+
+### Segnalazioni nel bundle di ContextBundler
+<task tid="6.6.2">
+6.6.2 - Segnalazioni nel bundle di ContextBundler
+
+Objective: l'LLM che riceve il bundle deve sapere quali entry sono state escluse e quali avvisi sui segreti sono scattati (oggi solo in console, `Program.cs:181` ritorna 0); i range devono conservare i newline originali, come dichiara l'header (`Services/FileBlockBuilder.cs:68` li ricompone con `Environment.NewLine`).
+Risk: R2 · Dependencies: 6.6.1 · Doc impact: note
+
+Deroga: la nota di M7 (upgrade a `.NET 11` / `C# 15` prima di modifiche funzionali a ContextBundler) non si applica a questo task.
+
+Target Paths:
+- Tools/ContextBundler/ContextBundler/Services/BundleHeaderBuilder.cs
+- Tools/ContextBundler/ContextBundler/Services/FileBlockBuilder.cs
+- Tools/ContextBundler/ContextBundler/Program.cs
+- Tools/ContextBundler/ContextBundler.Tests/
+- Tools/ContextBundler/ContextBundler/Documentation/Changelog.md
+- Tools/ContextBundler/ContextBundler/Documentation/01-Guida-CLI.md
+- Tools/ContextBundler/.ai-context/EXPERT_KB.md
+
+Actions:
+1. Nell'header del bundle, come righe di commento `#`, elencare le entry escluse (path come scritto nella richiesta; motivo: fuori root, assoluto, mancante, binario) e gli avvisi sui segreti (path, tipo, riga). Mai il valore del segreto né parte di esso. Nessuna riga se non c'è nulla da segnalare. `BundleFormatVersion` resta `3` (righe additive); prima verificare con `rg` che nessun consumer dipenda dalla posizione delle righe di header.
+2. Exit code: se secondo la verifica di `6.6.1` nessun chiamante scarta il bundle su codice diverso da 0, ritornare `2` quando ci sono entry escluse, scrivendo comunque il bundle; altrimenti lasciare `0` e documentarlo. I soli avvisi sui segreti non cambiano l'exit code.
+3. Nei range conservare i terminatori di riga originali (CRLF, LF, misti).
+4. Test: header per ciascun motivo, assenza del valore del segreto, exit code, newline nei range.
+5. Aggiungere le voci a `## [1.6.0]` del Changelog, aggiornare `01-Guida-CLI.md` ed `EXPERT_KB.md`, eseguire i test e ripubblicare l'exe.
+6. Creare `.ai-context/doc-notes/ZebraVerde-6.6.2.md`.
+
+Acceptance criteria:
+- Un bundle con entry escluse o avvisi li riporta nell'header senza valori segreti; testo e Base64 coerenti; test verdi; exe pubblicato.
+- PROPAGATE TO 6.13, 6.14: formato esatto delle righe di header, motivi di esclusione, exit code adottato e limite su junction/symlink.
+
+Out of scope:
+- Upgrade a `.NET 11`; nuovi formati o refactoring della pipeline.
+
+Rollback: `git revert` del commit e nuovo publish.
+
+##### Extra Startup Files
+- Tools/ContextBundler/.ai-context/EXPERT_KB.md
+- Tools/ContextBundler/ContextBundler/Services/BundleHeaderBuilder.cs
+- Tools/ContextBundler/ContextBundler/Services/FileBlockBuilder.cs
+- Tools/ContextBundler/ContextBundler/Documentation/Changelog.md
+- Tools/ContextBundler/ContextBundler/Documentation/01-Guida-CLI.md
+</task>
+
 ### Verifica expert-system su ContextBundler e snellimento ruoli
 <task tid="6.7">
 6.7 - Verifica expert-system su ContextBundler e snellimento ruoli
 
 Objective: verificare il funzionamento di `expert-system` appoggiandosi al documento sintetico esclusivo `Tools/ContextBundler/.ai-context/EXPERT_KB.md` (consultando `Documentation/` via `00-Indice-Documentazione.md` e porzioni via `rg`/range solo dove necessario) e applicare il criterio di uscita su `expert-system.md` e `documenter.md`.
-Risk: R1 · Dependencies: 6.6 · Doc impact: note
+Risk: R1 · Dependencies: 6.6.2 · Doc impact: note
 
 Target Paths:
 - .turbo-ai/skills/default/expert-system.md
@@ -2311,7 +2398,7 @@ Out of scope:
 6.8 - Taglio e pubblicazione TurboAI 1.5.1
 
 Objective: chiudere la Tranche 1 di M6 pubblicando `TurboAI 1.5.1`: consolidare `Documentation/Changelog.md` sotto `## [1.5.1]`, aggiornare `versione-turbo-ai: 1.5.1` in `.turbo-ai/README.md`, allineare `.turbo-ai/docs/TurboAI.md` alle modifiche di `6.2`–`6.7` e archiviare in `.ai-context/doc-notes/processed/` le note consumate.
-Risk: R1 · Dependencies: 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7 · Doc impact: none
+Risk: R1 · Dependencies: 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.6.1, 6.6.2, 6.7 · Doc impact: none
 
 Target Paths:
 - Documentation/Changelog.md
@@ -2321,11 +2408,11 @@ Target Paths:
 
 Actions:
 1. Aggiornare `Documentation/Changelog.md`:
-   - creare la sezione `## [1.5.1] - <YYYY-MM-DD>` (data odierna di rilascio) consolidando le voci `5.2.1`..`5.6.1`, fix commit singolo e i cambiamenti di `6.1`–`6.7` (struttura `documenter`, `doc-notes` `<Alias>-<tid>.md` + `processed/`, `tid: end` -> `prepare-expert-system`, `plan-apply.py --message`, `rg` + range `ContextBundler`, ingaggio `documenter` e KB sintetica esclusiva su `ContextBundler`);
+   - creare la sezione `## [1.5.1] - <YYYY-MM-DD>` (data odierna di rilascio) consolidando le voci `5.2.1`..`5.6.1`, fix commit singolo e i cambiamenti di `6.1`–`6.7` (struttura `documenter`, `doc-notes` `<Alias>-<tid>.md` + `processed/`, `tid: end` -> `prepare-expert-system`, `plan-apply.py --message`, `rg` + range `ContextBundler`, ingaggio `documenter` e KB sintetica esclusiva su `ContextBundler`, contenimento dei path e segnalazioni nel bundle di ContextBundler `1.6.0`);
    - preservare senza riscritture né duplicazioni l'avviso e la sezione `Deprecated` su TAIGUI così come impostati dall'utente; aprire un `## [Unreleased]` pulito pronto per la Tranche 2.
 2. Aggiornare `.turbo-ai/README.md` impostando `versione-turbo-ai: 1.5.1` (rimuovendo `-alpha`) e aggiornando `updated` e le eventuali note d'uso su `plan-apply.py` / `doc-notes` se impattanti l'utente.
 3. Aggiornare `.turbo-ai/docs/TurboAI.md` (sezioni §7.1 / §11 / §12) per riflettere il delta della Tranche 1 (`<Alias>-<tid>.md` + `processed/`, `tid: end` → `prepare-expert-system`, `--message` in `plan-apply.py`, `rg` + range `:start-end`, regola di ingaggio `documenter` da `prepare-expert-system` e documento sintetico esclusivo).
-4. Spostare le note consumate `.ai-context/doc-notes/ZebraVerde-6.2.md`–`ZebraVerde-6.7.md` in `.ai-context/doc-notes/processed/` dopo aver verificato che tutti i punti siano stati consolidati.
+4. Spostare le note consumate `.ai-context/doc-notes/ZebraVerde-6.2.md`–`ZebraVerde-6.7.md` (incluse `6.6.1` e `6.6.2`) in `.ai-context/doc-notes/processed/` dopo aver verificato che tutti i punti siano stati consolidati.
 5. Eseguire tutti i test Python in `ToolsTests/` prima della chiusura.
 
 Acceptance criteria:
@@ -2345,6 +2432,8 @@ Out of scope:
 - .ai-context/doc-notes/ZebraVerde-6.4.md
 - .ai-context/doc-notes/ZebraVerde-6.5.md
 - .ai-context/doc-notes/ZebraVerde-6.6.md
+- .ai-context/doc-notes/ZebraVerde-6.6.1.md
+- .ai-context/doc-notes/ZebraVerde-6.6.2.md
 - .ai-context/doc-notes/ZebraVerde-6.7.md
 </task>
 
@@ -2501,7 +2590,7 @@ Target Paths:
 
 Actions:
 1. Operare nel ruolo `documenter:security` (`.\tais enter-role documenter:security --recover plan-executor`; nessuna doc-note pregressa da archiviare) e ispezionare tramite `rg -n` + range `:start-end` i controlli di sicurezza in `Tools/ContextBundler/ContextBundler/` (`SecretScanner.cs`, `LiteralControlSequenceScanner.cs`, `EntryParser.cs`, `SmartAssFileResolver.cs`, `JsonValidator.cs`, `MarkdownFenceScanner.cs`, `Program.cs`).
-2. Produrre `Tools/ContextBundler/ContextBundler/Documentation/04-Sicurezza.md` documentando con tracciabilità `File / Classe / Metodo`: validazione path e prevenzione traversal, scansione segreti, rilevamento sequenze di controllo letterali, integrità encoding/BOM, esecuzione processi esterni (`GitInfoProvider.cs`) e superficie dipendenze.
+2. Produrre `Tools/ContextBundler/ContextBundler/Documentation/04-Sicurezza.md` documentando con tracciabilità `File / Classe / Metodo`: validazione path e prevenzione traversal, scansione segreti, rilevamento sequenze di controllo letterali, integrità encoding/BOM, esecuzione processi esterni (`GitInfoProvider.cs`) e superficie dipendenze. Includere il contenimento dei path in `rootPath` (`6.6.1`), le segnalazioni nell'header senza valori segreti (`6.6.2`) e il limite noto: junction e symlink non risolti.
 3. Aggiornare `Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md` con il link a `./04-Sicurezza.md`.
 4. Creare `.ai-context/doc-notes/ZebraVerde-6.13.md` e chiudere con `.\tais advance` + commit singolo.
 
@@ -2531,7 +2620,7 @@ Target Paths:
 
 Actions:
 1. Operare nel ruolo `documenter:functional-specs` (`.\tais enter-role documenter:functional-specs --recover plan-executor`; nessuna doc-note pregressa da archiviare) e verificare tramite `rg -n` + range `:start-end` requisiti comportamentali, diagnostiche/warning e test golden (`GoldenFileBundleTests.cs`, `BundleWarnings.cs`, `BundleFormatConstants.cs`, `Program.cs`).
-2. Produrre `Tools/ContextBundler/ContextBundler/Documentation/Specifiche/01-Specifiche-Funzionali.md` e gli allegati referenziati dentro `Documentation/Specifiche/` (es. allegato contratto formato `BundleFormatVersion 3` e tabella diagnostiche/warning) separando ciò che il prodotto deve garantire funzionalmente dai dettagli tecnici della piattaforma `.NET 10`.
+2. Produrre `Tools/ContextBundler/ContextBundler/Documentation/Specifiche/01-Specifiche-Funzionali.md` e gli allegati referenziati dentro `Documentation/Specifiche/` (es. allegato contratto formato `BundleFormatVersion 3` e tabella diagnostiche/warning) separando ciò che il prodotto deve garantire funzionalmente dai dettagli tecnici della piattaforma `.NET 10`. Includere nel contratto le entry escluse, gli avvisi nell'header e l'exit code introdotti da `6.6.2`.
 3. Aggiornare `Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md` collegando `Specifiche/01-Specifiche-Funzionali.md` e tutti gli allegati creati.
 4. Creare `.ai-context/doc-notes/ZebraVerde-6.14.md` e chiudere con `.\tais advance` + commit singolo.
 
@@ -2711,7 +2800,7 @@ Out of scope:
 ## M7 — Caso di Studio `ContextBundler` (.NET 11 Native AOT / C# 15) [BOZZA A BASSA PRIORITÀ]
 
 **Obiettivi e specifiche raccolte:**
-- **Priorità:** milestone a bassa priorità (può essere posposta ulteriormente se emergono milestone più urgenti; nota: qualora milestone precedenti richiedano modifiche funzionali al `ContextBundler`, l'upgrade a `.NET 11` / `C# 15` verrà anticipato prima di tali modifiche).
+- **Priorità:** milestone a bassa priorità (può essere posposta ulteriormente se emergono milestone più urgenti; nota: qualora milestone precedenti richiedano modifiche funzionali al `ContextBundler`, l'upgrade a `.NET 11` / `C# 15` verrà anticipato prima di tali modifiche; deroga: non vale per le correzioni di sicurezza `6.6.1` e `6.6.2`).
 - **Perimetro:**
   - Upgrade puro da `.NET 10` a **.NET 11 Native AOT single-file** e **C# 15** con benchmark comparativi isolati (script Python riproducibili su dataset piccoli/medi/grandi, modalità testuale e Base64 per target come Copilot).
   - Valutazione ed eventuale refactoring verso pipeline a stadi con ordine deterministico preservato, buffer pooling (`ArrayPool<byte>` / `Span<T>`) e backpressure controllata per singoli SSD consumer.
@@ -2745,7 +2834,7 @@ Bozza di M7 (testo integrale)
 Intestazione: M7 — Caso di Studio `ContextBundler` (.NET 11 Native AOT / C# 15) [BOZZA A BASSA PRIORITÀ]
 
 **Obiettivi e specifiche raccolte:**
-- **Priorità:** milestone a bassa priorità (può essere posposta ulteriormente se emergono milestone più urgenti; nota: qualora milestone precedenti richiedano modifiche funzionali al `ContextBundler`, l'upgrade a `.NET 11` / `C# 15` verrà anticipato prima di tali modifiche).
+- **Priorità:** milestone a bassa priorità (può essere posposta ulteriormente se emergono milestone più urgenti; nota: qualora milestone precedenti richiedano modifiche funzionali al `ContextBundler`, l'upgrade a `.NET 11` / `C# 15` verrà anticipato prima di tali modifiche; deroga: non vale per le correzioni di sicurezza `6.6.1` e `6.6.2`).
 - **Perimetro:**
   - Upgrade puro da `.NET 10` a **.NET 11 Native AOT single-file** e **C# 15** con benchmark comparativi isolati (script Python riproducibili su dataset piccoli/medi/grandi, modalità testuale e Base64 per target come Copilot).
   - Valutazione ed eventuale refactoring verso pipeline a stadi con ordine deterministico preservato, buffer pooling (`ArrayPool<byte>` / `Span<T>`) e backpressure controllata per singoli SSD consumer.
