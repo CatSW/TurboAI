@@ -8,7 +8,8 @@ namespace TAIGUI;
 
 /// <summary>
 /// <c>--selftest upload</c>: loads selftest/upload-test.html, uploads a generated temp file through
-/// <see cref="Uploader"/> and checks the result from the page. Output is ASCII only (stdout of a WinExe).
+/// <see cref="Uploader"/> and checks the result from the page, also when the page clears the input on <c>change</c>.
+/// Output is ASCII only (stdout of a WinExe).
 /// </summary>
 internal static class UploadSelfTest
 {
@@ -21,7 +22,9 @@ internal static class UploadSelfTest
 
     private sealed record InputState(int Count, string? Name, long? Size, string? Title);
 
-    /// <returns>0 when the small-file case fully matches, 1 otherwise.</returns>
+    private sealed record ClearedState(int Events, int CountAtEvent, string? NameAtEvent, int CountNow);
+
+    /// <returns>0 when the small-file and cleared-input cases fully match, 1 otherwise.</returns>
     public static async Task<int> RunAsync(CoreWebView2 core, ShellOptions options, TextWriter output)
     {
         output.WriteLine("SELFTEST upload");
@@ -47,10 +50,13 @@ internal static class UploadSelfTest
         // DOM.enable is sticky for the session, so later cases may succeed with an earlier variant.
         bool smallOk = await RunCaseAsync(core, uploader, output, "small", SmallFileBytes);
         bool largeOk = await RunCaseAsync(core, uploader, output, "large", options.MaxArtifactBytes);
+        // Last: from here on the page clears the input inside its own change handler.
+        bool clearedOk = await RunClearedCaseAsync(core, uploader, output);
 
         output.WriteLine($"LIMIT-PROBE large ({options.MaxArtifactBytes} bytes, informational): {(largeOk ? "OK" : "FAIL")}");
-        output.WriteLine(smallOk ? "RESULT: GO (exit 0)" : "RESULT: NO-GO (exit 1)");
-        return smallOk ? 0 : 1;
+        bool go = smallOk && clearedOk;
+        output.WriteLine(go ? "RESULT: GO (exit 0)" : "RESULT: NO-GO (exit 1)");
+        return go ? 0 : 1;
     }
 
     private static async Task<CoreWebView2NavigationCompletedEventArgs> NavigateAsync(CoreWebView2 core, string uri)
@@ -146,6 +152,85 @@ internal static class UploadSelfTest
                 ? $"[{label}] PASS"
                 : $"[{label}] FAIL: {string.Join("; ", problems)}");
             return problems.Count == 0;
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            catch (IOException)
+            {
+                // Temp file cleanup is best effort.
+            }
+        }
+    }
+
+    /// <summary>The page empties the input on <c>change</c>: the upload must succeed with a single event.</summary>
+    private static async Task<bool> RunClearedCaseAsync(CoreWebView2 core, Uploader uploader, TextWriter output)
+    {
+        const string install = """
+            (function () {
+              var e = document.querySelector('#f');
+              window.__taiCleared = { events: 0, countAtEvent: -1, nameAtEvent: null };
+              e.addEventListener("change", function () {
+                var s = window.__taiCleared;
+                s.events++;
+                s.countAtEvent = e.files.length;
+                s.nameAtEvent = e.files.length ? e.files[0].name : null;
+                e.value = "";
+              });
+              return "ok";
+            })()
+            """;
+
+        const string read = """
+            (function () {
+              var s = window.__taiCleared;
+              return JSON.stringify({
+                events: s.events,
+                countAtEvent: s.countAtEvent,
+                nameAtEvent: s.nameAtEvent,
+                countNow: document.querySelector('#f').files.length
+              });
+            })()
+            """;
+
+        string path = Path.Combine(Path.GetTempPath(), $"taigui-upload-cleared-{Guid.NewGuid():N}.txt");
+        try
+        {
+            await File.WriteAllBytesAsync(path, new byte[SmallFileBytes]);
+            string expectedName = Path.GetFileName(path);
+            output.WriteLine($"[cleared] file={expectedName} size={SmallFileBytes}");
+
+            if (await core.ExecuteScriptAsync(install) != "\"ok\"")
+            {
+                output.WriteLine("[cleared] FAIL: unable to install the clearing handler");
+                return false;
+            }
+
+            UploadResult result = await uploader.UploadAsync(InputSelector, path);
+            foreach (string attempt in result.Attempts)
+            {
+                output.WriteLine($"[cleared]   attempt {attempt}");
+            }
+
+            // Leave room for a late duplicate event before counting.
+            await Task.Delay(TitlePollAttempts * TitlePollDelayMilliseconds / 3);
+
+            string json = JsonSerializer.Deserialize<string>(await core.ExecuteScriptAsync(read)) ?? "{}";
+            ClearedState state = JsonSerializer.Deserialize<ClearedState>(
+                json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+            output.WriteLine($"[cleared] events={state.Events} countAtEvent={state.CountAtEvent} countNow={state.CountNow}");
+
+            bool ok = result.Success
+                && result.Attempts.Count == 1
+                && state.Events == 1
+                && state.CountAtEvent == 1
+                && state.CountNow == 0
+                && string.Equals(state.NameAtEvent, expectedName, StringComparison.OrdinalIgnoreCase);
+            output.WriteLine(ok ? "[cleared] PASS" : "[cleared] FAIL");
+            return ok;
         }
         finally
         {

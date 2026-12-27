@@ -15,6 +15,10 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+### Fixed
+
+- Verifica dell'upload basata sull'evento `change`: riconosciuto il successo anche quando la pagina azzera l'input, niente più allegati duplicati
+
 ### Changed
 
 - [5.8] L'avvio normale con `--root` non valida mostra un messaggio ed esce con codice 2
