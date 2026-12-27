@@ -437,7 +437,7 @@ def inspect_tai_state(state_path: Path, artefacts_root: Path) -> tuple[str, str,
     return f"tai-state: {detail_text}", "", outcome
 
 
-NO_TASK_OPTIONS = "plan-updater | plan-definer | expert-system"
+NO_TASK_OPTIONS = "plan-updater | plan-definer | prepare-expert-system"
 
 
 def _get_suspended_tid(state: dict) -> str:

@@ -314,7 +314,7 @@ class TaskGateTests(unittest.TestCase):
             label, reason, diag = S.task_gate(st(tid="end", role=role), PLAN_TASKS, E)
             self.assertEqual(label, "end", role)
             self.assertIn("WARNING N01", diag)
-            self.assertIn("plan-updater | plan-definer | expert-system", diag)
+            self.assertIn("plan-updater | plan-definer | prepare-expert-system", diag)
             self.assertIn("enter-role", diag)
 
     def test_end_does_not_need_the_plan(self):
@@ -325,7 +325,7 @@ class TaskGateTests(unittest.TestCase):
         self.assertEqual(label, "(nessuno)")
         self.assertIn("'9.9'", reason)
         self.assertIn("ERROR N02", diag)
-        self.assertIn("plan-updater | plan-definer | expert-system", diag)
+        self.assertIn("plan-updater | plan-definer | prepare-expert-system", diag)
         self.assertNotIn("E08", diag)
 
     def test_executor_empty_or_missing_tid(self):

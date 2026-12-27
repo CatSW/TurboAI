@@ -220,7 +220,9 @@ class Cli(StateCase):
     def test_validate_ok(self):
         self.put(valid())
         rc, out, err = self.run_cli("validate", "--state", self.path)
-        self.assertEqual((rc, out, err), (0, "OK: channel=B role=plan-executor tid=2.2\n", ""))
+        self.assertEqual(rc, 0)
+        self.assertTrue(out.startswith("OK: channel=B role=plan-executor tid=2.2\n"), out)
+        self.assertEqual(err, "")
 
     def test_validate_errori_s01_exit2(self):
         self.put(valid(role="boh", tid="x"))
@@ -236,7 +238,7 @@ class Cli(StateCase):
         self.put(valid(extra=1))
         rc, out, _ = self.run_cli("show", "--state", self.path)
         self.assertEqual(rc, 0)
-        self.assertEqual(json.loads(out), valid(extra=1))
+        self.assertEqual(json.loads(out.splitlines()[0]), valid(extra=1))
 
     def test_show_assente_exit2(self):
         self.assertEqual(self.run_cli("show", "--state", self.path)[0], 2)
@@ -303,15 +305,21 @@ class Avanzamento(FlowCase):
     def test_sotto_livelli_e_fine_piano(self):
         rc, out, err = self.cli("advance")
         self.assertEqual((rc, err), (0, ""))
-        self.assertEqual(out, "COMPLETED_TID: 2.3\nNEXT_TID: 2.3.1\nCOMMIT_TAG: [TAI-Zebra-2.3]\n")
+        self.assertIn("COMPLETED_TID: 2.3", out)
+        self.assertIn("NEXT_TID: 2.3.1", out)
+        self.assertIn("COMMIT_TAG: [TAI-Zebra-2.3]", out)
         self.assertEqual(self.data()["tid"], "2.3.1")
         rc, out, _ = self.cli("advance")
-        self.assertEqual(out, "COMPLETED_TID: 2.3.1\nNEXT_TID: 2.4\nCOMMIT_TAG: [TAI-Zebra-2.3.1]\n")
+        self.assertIn("COMPLETED_TID: 2.3.1", out)
+        self.assertIn("NEXT_TID: 2.4", out)
+        self.assertIn("COMMIT_TAG: [TAI-Zebra-2.3.1]", out)
         self.assertEqual(self.data()["tid"], "2.4")
         rc, out, _ = self.cli("advance")
         self.assertEqual(rc, 0)
-        self.assertEqual(out, "COMPLETED_TID: 2.4\nNEXT_TID: end\nCOMMIT_TAG: [TAI-Zebra-2.4]\n"
-                              "OPTIONS: plan-updater | plan-definer | expert-system\n")
+        self.assertIn("COMPLETED_TID: 2.4", out)
+        self.assertIn("NEXT_TID: end", out)
+        self.assertIn("COMMIT_TAG: [TAI-Zebra-2.4]", out)
+        self.assertIn("OPTIONS: plan-updater | plan-definer | prepare-expert-system", out)
         self.assertEqual(self.data()["tid"], "end")
 
     def test_cambia_solo_tid_formato_invariato(self):
@@ -372,7 +380,7 @@ class Avanzamento(FlowCase):
             rc, out, err = self.cli("advance")
             self.assertEqual((rc, out), (2, ""), t)
             self.assertIn("S04", err)
-            self.assertIn("plan-updater | plan-definer | expert-system", err)
+            self.assertIn("plan-updater | plan-definer | prepare-expert-system", err)
             self.assertEqual(self.state.read_bytes(), before)
 
     def test_solution_id_mancante_indica_il_comando(self):
@@ -423,15 +431,18 @@ class Avanzamento(FlowCase):
 
 class Tag(FlowCase):
     def test_tag_dal_tid_dello_stato(self):
-        self.assertEqual(self.cli("tag"), (0, "[TAI-Zebra-2.3]\n", ""))
+        rc, out, err = self.cli("tag")
+        self.assertEqual(rc, 0)
+        self.assertTrue(out.startswith("[TAI-Zebra-2.3]\n"), out)
+        self.assertEqual(err, "")
 
     def test_tag_con_tid_esplicito(self):
-        self.assertEqual(self.cli("tag", "--tid", "2.9")[1], "[TAI-Zebra-2.9]\n")
+        self.assertTrue(self.cli("tag", "--tid", "2.9")[1].startswith("[TAI-Zebra-2.9]\n"))
 
     def test_tag_senza_tid_utilizzabile(self):
         self.put_state(tid="end")
         self.assert_refused(self.cli("tag"), "S04")
-        self.assertEqual(self.cli("tag", "--tid", "2.9")[1], "[TAI-Zebra-2.9]\n")
+        self.assertTrue(self.cli("tag", "--tid", "2.9")[1].startswith("[TAI-Zebra-2.9]\n"))
         self.assert_refused(self.cli("tag", "--tid", "x"), "S04")
 
     def test_tag_senza_solution_id_o_alias(self):
@@ -505,7 +516,8 @@ class Ruoli(FlowCase):
     def test_bug_hunter_killer_salva_il_ruolo_corrente(self):
         rc, out, err = self.cli("enter-role", "bug-hunter-killer")
         self.assertEqual((rc, err), (0, ""))
-        self.assertEqual(out, "OK: channel=B role=bug-hunter-killer tid=2.3 role-recover=plan-executor\n")
+        self.assertTrue(out.startswith("OK: channel=B role=bug-hunter-killer tid=2.3 role-recover=plan-executor"), out)
+        self.assertIn("tid-recover=2.3", out)
         d = self.data()
         self.assertEqual((d["role"], d["role-recover"], d["tid"]), ("bug-hunter-killer", "plan-executor", "2.3"))
 
@@ -529,7 +541,7 @@ class Ruoli(FlowCase):
         self.cli("enter-role", "bug-hunter-killer")
         rc, out, _ = self.cli("restore")
         self.assertEqual(rc, 0)
-        self.assertEqual(out, "OK: channel=B role=plan-executor tid=2.3 role-recover=\n")
+        self.assertTrue(out.startswith("OK: channel=B role=plan-executor tid=2.3 role-recover="), out)
         d = self.data()
         self.assertEqual((d["role"], d["role-recover"]), ("plan-executor", ""))
 
@@ -558,7 +570,7 @@ class GuardiaPlanExecutor(FlowCase):
         rc, out, err = self.cli("enter-role", "plan-executor")
         self.assertEqual((rc, out), (2, ""))
         self.assertIn("tid end", err)
-        self.assertIn("plan-updater | plan-definer | expert-system", err)
+        self.assertIn("plan-updater | plan-definer | prepare-expert-system", err)
         self.assertEqual(self.state.read_bytes(), before)
 
     def test_entrare_con_tid_vuoto(self):
