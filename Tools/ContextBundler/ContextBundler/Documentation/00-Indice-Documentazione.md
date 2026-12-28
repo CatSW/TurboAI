@@ -62,6 +62,17 @@ Contratto funzionale invariante (indipendente dalla tecnologia) di `ContextBundl
   - [Specifiche/01B-Diagnostiche-Warning-ExitCode.md](./Specifiche/01B-Diagnostiche-Warning-ExitCode.md) — Exit code (`0`, `1`, `2`), instradamento `stdout`/`stderr`, esclusioni (`assoluto`, `fuori root`, `mancante`, `binario`), scansione segreti, diagnostiche euristiche e classificazione `LangMap`
   - [Specifiche/01C-Matrice-Tracciabilita-Funzionale.md](./Specifiche/01C-Matrice-Tracciabilita-Funzionale.md) — Matrice di tracciabilità `RF-01` .. `RF-18` verso sorgenti/test e dichiarazione dell'ambito non ispezionato
 
+### [Specifiche/02-Specifiche-Tecniche.md](./Specifiche/02-Specifiche-Tecniche.md)
+
+Specifiche tecniche implementative di `ContextBundler` per porting e manutenzione:
+
+- Runtime `.NET 10`, compilazione `PublishAot`, suite `xUnit v3` / `Microsoft.Testing.Platform` e profiling di build/publish
+- Librerie BCL/NuGet, compatibilità Native AOT (`JsonNode`, `[GeneratedRegex]`) e convenzioni CRLF/LF/UTF-8
+- Vincoli di piattaforma/ambiente, scelte architetturali e classificazione esplicita tra vincoli invarianti e aspetti modificabili nel porting
+- Allegati di dettaglio:
+  - [Specifiche/02A-Stack-Build-Publish-Test.md](./Specifiche/02A-Stack-Build-Publish-Test.md) — Configurazione `.slnx`, `Directory.Build.props`, `.csproj`, `FolderProfile.pubxml`, `appsettings.json`, dipendenze e verifica CRLF/LF/UTF-8 su disco
+  - [Specifiche/02B-Debito-Tecnico-e-Porting.md](./Specifiche/02B-Debito-Tecnico-e-Porting.md) — Matrice di classificazione porting (`Invariante` vs `Modificabile`) e registro puntuale del debito tecnico (`DT-01` .. `DT-13`)
+
 ## Formato del file da processare
 
 Il file deve essere denominato `context-request-<descrizione>.md`.

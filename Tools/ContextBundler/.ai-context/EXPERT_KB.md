@@ -2,7 +2,7 @@
 
 Root: `Tools/ContextBundler/`. Paths below are relative to `Tools/ContextBundler/ContextBundler/` unless noted.
 Line pointers verified at `fbc4483` for `Program.cs`, `EntryParser.cs`, `FileBlockBuilder.cs`, `BundleGenerator.cs`, `BundleFormatConstants.cs`; re-check the others with `rg -n`.
-Docs index: `Documentation/00-Indice-Documentazione.md` (+ `01-Guida-CLI.md`, `02-Architettura.md`, `03-Flussi-File.md`, `04-Sicurezza.md`, `Specifiche/01-Specifiche-Funzionali.md`, `Specifiche/01A-Contratto-Formato-Bundle-v3.md`, `Specifiche/01B-Diagnostiche-Warning-ExitCode.md`, `Specifiche/01C-Matrice-Tracciabilita-Funzionale.md`, `Changelog.md`).
+Docs index: `Documentation/00-Indice-Documentazione.md` (+ `01-Guida-CLI.md`, `02-Architettura.md`, `03-Flussi-File.md`, `04-Sicurezza.md`, `Specifiche/01-Specifiche-Funzionali.md`, `Specifiche/01A-Contratto-Formato-Bundle-v3.md`, `Specifiche/01B-Diagnostiche-Warning-ExitCode.md`, `Specifiche/01C-Matrice-Tracciabilita-Funzionale.md`, `Specifiche/02-Specifiche-Tecniche.md`, `Specifiche/02A-Stack-Build-Publish-Test.md`, `Specifiche/02B-Debito-Tecnico-e-Porting.md`, `Changelog.md`).
 
 ## 1. Identity & constraints
 - CLI: request file (exact paths / line ranges) -> one Markdown bundle for LLM chats.
@@ -85,7 +85,7 @@ Verified by code reading, not by execution:
 
 Docs diverge from code: `00-Indice-Documentazione.md` forbids `-`/`*` bullets, `Program.cs` strips them.
 
-Docs gaps: `Specifiche/02-Specifiche-Tecniche.md` (technical/platform specs for `.NET 10` / AOT / `appsettings.json` schema).
+Docs gaps: None.
 
 Constants: `SizeWarningBytes` = 300 KB, `BundleFormatVersion` = 3.
 
