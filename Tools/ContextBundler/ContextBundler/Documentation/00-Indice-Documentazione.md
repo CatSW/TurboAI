@@ -38,6 +38,16 @@ Documenta i flussi end-to-end su file, directory e stream di `ContextBundler`, c
 - Gestione BOM UTF-8, preservazione dei terminatori di riga originali, lettura stream Git e codifica Base64 opzionale
 - Scrittura del bundle su file o `stdout`, diagnostiche su console/`stderr` e gestione errori
 
+## [04-Sicurezza.md](./04-Sicurezza.md)
+
+Documenta i controlli di sicurezza implementati e i rischi osservati in `ContextBundler`, con tracciabilità `File / Classe / Metodo ↔ Controllo / Rischio`:
+
+- Validazione dell'input (argomenti CLI, variabile d'ambiente Base64, parsing manifest e range, JSON, fence Markdown, escaping e integrità `SHA-256`)
+- Prevenzione del path traversal (contenimento lessicale in `rootPath`, esclusione path radicati/esterni, limite noto su junction e symlink)
+- Scansione euristica dei segreti, segnalazioni `# SecretWarnings` senza esposizione dei valori e sequenze di controllo letterali
+- Integrità di encoding/BOM, filtraggio file binari ed esecuzione del processo esterno `git`
+- Modello di permessi e superficie delle dipendenze (`.NET 10`, zero pacchetti terzi nell'eseguibile, pacchetti di test)
+
 ## Formato del file da processare
 
 Il file deve essere denominato `context-request-<descrizione>.md`.
