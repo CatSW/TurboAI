@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.6
+# Version 1.7
 r"""
 from-llm-watcher.py
 Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
-Version 1.6
+Version 1.7
 
 Monitora %USERPROFILE%\Downloads e, quando arrivano file FromLlm-*, FromC-*.py
 o context-request-*, lancia l'unico orchestratore process-from-llm.cmd
@@ -19,6 +19,8 @@ Dalla v1.6 riconosce anche i download di Google AI Studio (ai_studio_code*.py|tx
 se aistudio-rename.py (accanto a questo script) e' caricabile, li rinomina in base al
 marker scritto dal modello e lancia subito il flusso esistente sul file rinominato.
 Se il modulo manca o fallisce, il watcher prosegue come prima (solo avviso in log).
+
+Dalla v1.7 (aistudio-rename.py 1.1) sono candidati anche i `Generated File *.x-python`.
 """
 
 from __future__ import annotations
@@ -123,7 +125,7 @@ _last_launch: dict[Path, float] = {}
 # file attualmente in fase di stabilizzazione
 _pending: dict[Path, float] = {}          # path -> size visto l'ultima volta
 _pending_time: dict[Path, float] = {}     # path -> quando abbiamo visto quella size
-# candidati ai_studio_code* esaminati e lasciati intatti: path -> ((mtime_ns, size), retry_at)
+# candidati AI Studio esaminati e lasciati intatti: path -> ((mtime_ns, size), retry_at)
 _aistudio_ignored: dict[Path, tuple[tuple[int, int], float]] = {}
 
 # ---------------------------------------------------------------------------
@@ -526,7 +528,7 @@ def run_with_polling() -> None:
 def main() -> int:
     channel = get_channel_letter()
     version = get_turboai_version()
-    print(f"{CLR_CYAN}=== from-llm-watcher V1.6 Avviato - TurboAI V{version} su Canale {channel} ==={CLR_RESET}")
+    print(f"{CLR_CYAN}=== from-llm-watcher V1.7 Avviato - TurboAI V{version} su Canale {channel} ==={CLR_RESET}")
     log.info("Cartella monitorata : %s", DOWNLOADS)
     log.info("Cartella .turbo-ai: %s", CATSW_DIR)
     log.info("Cmd unificato       : %s", PROCESS_CMD.name)

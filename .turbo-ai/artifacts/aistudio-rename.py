@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.0
+# Version 1.1
 r"""
 aistudio-rename.py
 Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
-Version 1.0
+Version 1.1
 
 Rinomina in sicurezza i download di Google AI Studio (Canale C):
-`ai_studio_code.<ext>` / `ai_studio_code (n).<ext>` con ext in py, txt, md.
+`ai_studio_code.<ext>` / `ai_studio_code (n).<ext>` con ext in py, txt, md,
+e `Generated File *.x-python` (trattato come .py).
 
 Il nome di destinazione e' letto da un marker scritto dal modello nelle prime righe:
   - .txt / .md : front matter `---` / `filename: context-request-<d>.md` / `---`
@@ -40,6 +41,7 @@ log = logging.getLogger("aistudio-rename")
 # Costanti
 # ---------------------------------------------------------------------------
 CANDIDATE_RE = re.compile(r"^ai_studio_code(?:\s*\(\d+\))?\.(py|txt|md)$", re.IGNORECASE)
+_GENERATED_RE = re.compile(r"^Generated File .+\.x-python$", re.IGNORECASE)
 _INDEX_RE = re.compile(r"\((\d+)\)")
 
 MARKER_READ_BYTES = 2048
@@ -88,11 +90,16 @@ def default_downloads() -> Path:
 
 
 def is_candidate_name(name: str) -> bool:
-    return CANDIDATE_RE.match(name) is not None
+    return CANDIDATE_RE.match(name) is not None or _GENERATED_RE.match(name) is not None
+
+
+def _normalize_ext(suffix: str) -> str:
+    ext = suffix.lstrip(".").lower()
+    return "py" if ext == "x-python" else ext
 
 
 def find_candidates(downloads: Path) -> list[Path]:
-    """File `ai_studio_code*` completi (i parziali .crdownload/.tmp/.part non combaciano)."""
+    """File candidati AI Studio completi (i parziali .crdownload/.tmp/.part non combaciano)."""
     try:
         entries = sorted(Path(downloads).iterdir(), key=lambda p: p.name.lower())
     except OSError:
@@ -115,7 +122,7 @@ def _index_of(name: str) -> int:
 
 def is_valid_target(ext: str, name: str) -> bool:
     """Whitelist del nome di destinazione in funzione dell'estensione della sorgente."""
-    ext = ext.lstrip(".").lower()
+    ext = _normalize_ext(ext)
     if not isinstance(name, str) or not name or len(name) > MAX_NAME_LEN:
         return False
     if ".." in name or _FORBIDDEN_RE.search(name):
@@ -146,7 +153,7 @@ def _front_matter_close(lines: list[str]) -> Optional[int]:
 
 def _read_marker(path: Path) -> Optional[str]:
     """Nome di destinazione grezzo (non ancora validato) o None se manca il marker."""
-    ext = path.suffix.lower().lstrip(".")
+    ext = _normalize_ext(path.suffix)
     lines = _read_head_lines(path)
     if ext == "py":
         for line in lines[:PY_MARKER_MAX_LINES]:
@@ -246,7 +253,7 @@ def process(downloads: Path, dry_run: bool = False) -> list[RenameResult]:
     groups: dict[str, list[_Item]] = {}
 
     for path in find_candidates(downloads):
-        ext = path.suffix.lower().lstrip(".")
+        ext = _normalize_ext(path.suffix)
         try:
             raw = _read_marker(path)
             mtime = path.stat().st_mtime
