@@ -48,6 +48,20 @@ Documenta i controlli di sicurezza implementati e i rischi osservati in `Context
 - Integrità di encoding/BOM, filtraggio file binari ed esecuzione del processo esterno `git`
 - Modello di permessi e superficie delle dipendenze (`.NET 10`, zero pacchetti terzi nell'eseguibile, pacchetti di test)
 
+## Specifiche
+
+### [Specifiche/01-Specifiche-Funzionali.md](./Specifiche/01-Specifiche-Funzionali.md)
+
+Contratto funzionale invariante (indipendente dalla tecnologia) di `ContextBundler`:
+
+- Scopo, attori e confini del sistema (`In scope` / `Out of scope`)
+- Capacità funzionali e casi d'uso (`CU-01` .. `CU-09`)
+- Regole di dominio e invarianti (`RI-01` .. `RI-12`)
+- Allegati di dettaglio:
+  - [Specifiche/01A-Contratto-Formato-Bundle-v3.md](./Specifiche/01A-Contratto-Formato-Bundle-v3.md) — Manifest, configurazione `appsettings.json`, variabile d'ambiente Base64, header `BundleFormatVersion 3`, blocchi `<<<FILE ...>>>`, marcatore di omissione, `<session_directive>` e modalità Base64
+  - [Specifiche/01B-Diagnostiche-Warning-ExitCode.md](./Specifiche/01B-Diagnostiche-Warning-ExitCode.md) — Exit code (`0`, `1`, `2`), instradamento `stdout`/`stderr`, esclusioni (`assoluto`, `fuori root`, `mancante`, `binario`), scansione segreti, diagnostiche euristiche e classificazione `LangMap`
+  - [Specifiche/01C-Matrice-Tracciabilita-Funzionale.md](./Specifiche/01C-Matrice-Tracciabilita-Funzionale.md) — Matrice di tracciabilità `RF-01` .. `RF-18` verso sorgenti/test e dichiarazione dell'ambito non ispezionato
+
 ## Formato del file da processare
 
 Il file deve essere denominato `context-request-<descrizione>.md`.
