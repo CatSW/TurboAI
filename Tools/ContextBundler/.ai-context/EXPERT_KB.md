@@ -1,7 +1,7 @@
 # ContextBundler - Expert KB
 
 Root: `Tools/ContextBundler/`. Paths below are relative to `Tools/ContextBundler/ContextBundler/` unless noted.
-Line pointers as of commit `2a0dbca` (`FileBlockBuilder.cs`, `Program.cs`, `BundleHeaderBuilder.cs` shifted in 1.6.0); re-check with `rg -n` before editing.
+Line pointers verified at `fbc4483` for `Program.cs`, `EntryParser.cs`, `FileBlockBuilder.cs`, `BundleGenerator.cs`, `BundleFormatConstants.cs`; re-check the others with `rg -n`.
 Docs index: `Documentation/00-Indice-Documentazione.md` (+ `01-Guida-CLI.md`, `Changelog.md`).
 
 ## 1. Identity & constraints
@@ -20,11 +20,11 @@ Docs index: `Documentation/00-Indice-Documentazione.md` (+ `01-Guida-CLI.md`, `C
 | Smart-ass | `Cli/SmartAssFileResolver.cs` `TryResolve` |
 | Orchestration | `Services/BundleGenerator.cs:12` `Generate` |
 | Entry/range parsing | `Services/EntryParser.cs:9` `Parse` |
-| Read, slice, hash, block | `Services/FileBlockBuilder.cs:14` `Build` |
+| Read, slice, hash, block | `Services/FileBlockBuilder.cs:15` `Build` |
 | Header + git | `Services/BundleHeaderBuilder.cs:10`, `Services/GitInfoProvider.cs` |
 | Scanners | `SecretScanner`, `EncodingDiagnostics`, `LiteralControlSequenceScanner`, `MarkdownFenceScanner`, `JsonValidator`, `FileTypeClassifier` (all in `Services/`) |
 | Session directive | `Services/SessionDirectiveConfig.cs`, `SessionDirectiveBuilder.cs`, `appsettings.json` |
-| Constants, regexes | `Constants/BundleFormatConstants.cs` (`SecretPatterns` :49) |
+| Constants, regexes | `Constants/BundleFormatConstants.cs` (`SecretPatterns` :47) |
 | Models | `Models/` `BundleResult`, `BundleWarnings`, `ProcessedFile`, `FileRange` |
 
 Flow of dependencies: Program -> Cli / Services -> Models, Constants.
@@ -32,35 +32,35 @@ Flow of dependencies: Program -> Cli / Services -> Models, Constants.
 ## 3. Data flow & lifecycle
 
 ### CLI `[IMPLEMENTATO]`
-`<rootPath> <inputFile> [outputFile] [--stdout] [--base64]` (`Program.cs:36`).
-- No output file: `<rootPath>/context_bundle.md` (:80).
-- Base64 (:50): `--base64` > env `TURBOAI_CONTEXTBUNDLER_OUTPUT_BASE64` > `false`; unparsable env is ignored silently. Whole bundle encoded (`BundleGenerator.cs:56`).
-- The tool does not read `ContextBundler_output_base64` from `SOLUTION_GOVERNANCE.md`.
+`<rootPath> <inputFile> [outputFile] [--stdout] [--base64]` (`Program.cs:39`).
+- No output file: `<rootPath>/context_bundle.md` (:83).
+- Base64 (:43): `--base64` > env `TURBOAI_CONTEXTBUNDLER_OUTPUT_BASE64` > `false`; env accepts only `true`/`false`, anything else falls back with no warning (log shows `source=default`). Whole bundle encoded (`BundleGenerator.cs:56`).
+- The tool does not read `ContextBundler_output_base64` from `SOLUTION_GOVERNANCE.md`, and no script in `.turbo-ai/` does (rg, 2026-12-28).
 - `--stdout`: status messages go to stderr.
 - Exit 1: no request found, missing arguments, input file not found. Exit 2: bundle written but entries excluded (`BundleWarnings.ExitCode`). Exit 0 otherwise (secret warnings included).
 
-### Smart-ass `[IMPLEMENTATO]` (no positional args, `Program.cs:64`)
+### Smart-ass `[IMPLEMENTATO]` (no positional args, `Program.cs:67`)
 1. Newest `context-request*.md` in cwd.
 2. Else newest in `~/Downloads`, **moved** into cwd, overwriting a same-name file (`SmartAssFileResolver.cs:44`).
 3. rootPath = `..`, output = `context-out-<desc>.md` in cwd (:67): run it from a direct child of the root (normally `.turbo-ai`).
 
 ### Request parsing `[IMPLEMENTATO]`
-- `Program.cs:99`: trim, drop empty and `#` lines, strip leading `-`, `*`, spaces (bullets accepted), exact-string `Distinct`.
-- `EntryParser.cs:11`: last `:` at index > 1; `a-b[,c-d]`. Any invalid segment -> whole entry is treated as a path (-> missing).
+- `Program.cs:102`: trim, drop empty and `#` lines, strip leading `-`, `*`, spaces (bullets accepted), exact-string `Distinct`.
+- `EntryParser.cs:11`: last `:` at index > 1; `a-b[,c-d]`. Any invalid segment -> whole entry is treated as a path (-> missing); same for a trailing `:`.
 
 ### File block `[IMPLEMENTATO]` (`FileBlockBuilder.cs`)
 - `TryResolveInsideRoot` runs before any file access: rooted `rel` or a result outside root -> `BundleWarnings.OutsideRoot`, file not opened. Then missing and binary files go to warnings.
 - Containment is lexical only (accepted limit): junctions and symlinks inside root are not resolved.
 - BOM stripped, always decoded as UTF-8.
-- Ranges: clamped to file; out-of-file segment skipped; not sorted or merged; gaps marked `>>>> [righe a-b omesse] <<<<`; original terminators kept (`SplitLines`).
-- `bytes` / `sha256` computed on the emitted content (:115).
+- Ranges: clamped to file (logged); out-of-file or reversed segment skipped; not sorted or merged; gaps marked `>>>> [righe a-b omesse] <<<<`; original terminators kept (`SplitLines`).
+- `bytes` / `sha256` computed on the emitted content (:140).
 - Format: `<<<FILE path bytes sha256 [lines] [json_parse_before json_parse_after]>>>` ... `<<<END FILE>>>`; no escaping.
 
 ### Header and tail `[IMPLEMENTATO]`
 - Header: format version, tool version, root, timestamp, source list, escaping/encoding/newline, BOM files, literal control sequences, `git log -1`, `git status --short` (omitted if git fails).
 - Before git lines, only if non-empty: `# ExcludedEntries: n` + `#   entry | fuori root|assoluto|mancante|binario`; `# SecretWarnings: n` + `#   path | type | riga N` (never the value).
 - `<session_directive>` appended only if the request name starts with `context-request-start-session-` and it is enabled.
-- `appsettings.json` sits next to the executable, created with defaults if missing; invalid -> enabled + hardcoded text.
+- `appsettings.json` sits next to the executable, created with defaults if missing; invalid -> enabled + hardcoded text; missing/empty `DirectiveLines` -> hardcoded text, `Enabled` honored. Loaded (and created) on every run; name match ignores case. Default text is duplicated in `SessionDirectiveConfig`, `SessionDirectiveBuilder`, `appsettings.json`.
 
 ### Warnings `[IMPLEMENTATO]` (console/stderr)
 Outside root, missing, binary, secrets, mojibake, literal control, JSON, unclosed fence, size over `SizeWarningBytes`.
@@ -83,6 +83,10 @@ Verified by code reading, not by execution:
 2. Mojibake, JSON, fence and size warnings are console-only, not in the bundle.
 3. All segments out of file -> block with empty content and `lines=""`.
 
+Docs diverge from code: `00-Indice-Documentazione.md` forbids `-`/`*` bullets, `Program.cs` strips them.
+
 Docs gaps: architecture; file flows (smart-ass move, default output, root `..`); security; format specification (header, attributes, omission marker, warnings, exit codes); env var; `TurboAiWorkingRoot`; session directive / `appsettings.json`.
 
-Unknown (inspect next): `FileTypeClassifier.IsLikelyBinary` criteria; `SizeWarningBytes` and `BundleFormatVersion` values in `BundleFormatConstants.cs`.
+Constants: `SizeWarningBytes` = 300 KB, `BundleFormatVersion` = 3.
+
+Unknown (inspect next): `FileTypeClassifier.IsLikelyBinary` criteria.

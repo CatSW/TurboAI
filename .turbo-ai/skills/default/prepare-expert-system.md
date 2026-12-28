@@ -2,8 +2,8 @@
 title: prepare-expert-system
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.3.0
-updated: 2026-12-27
+version: 1.3.1
+updated: 2026-12-28
 audience: LLM
 mode: Role prepare-expert-system
 ---
@@ -30,6 +30,7 @@ After reading `Documentation/`, before any broad code reading:
 
 ## 4. Knowledge base
 
+- Path: `<component-root>/.ai-context/EXPERT_KB.md`, one per component; consumed by `expert-system` and `documenter`.
 - Under 180 lines; tables/bullets, no narrative. Keep only what pays for its tokens.
 - Mandatory sections:
   1. **Identity & constraints**: scope, runtime/language targets, governance constraints.

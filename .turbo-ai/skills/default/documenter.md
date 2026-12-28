@@ -1,7 +1,7 @@
 ---
 title: documenter
-version: 1.1.0
-updated: 2026-12-27
+version: 1.2.0
+updated: 2026-12-28
 audience: LLM
 mode: Role documenter
 ---
@@ -16,10 +16,10 @@ mode: Role documenter
 
 ## Documentation structure and doc-notes
 
-- On large or numerous files, run `rg -n` first to locate symbols/lines, then request only targeted slices via `path:start-end[,start2-end2]` in `context-request-*.md`.
-- Fixed base structure in `Documentation/`: `00-Indice-Documentazione.md` (single index; never create duplicate or parallel index files), `Changelog.md`, and `n` numbered topic files `nn-<Argomento>.md`.
-- Doc-notes follow `.ai-context/doc-notes/<Alias>-<tid>.md` (`<Alias>` = exact `Alias` value under `## Active Plan` in `.ai-context/SOLUTION_GOVERNANCE.md`, e.g. `ZebraVerde-5.5.md`); one file per `(Alias, tid)`, never append, max 15 lines (`tid: <tid>`, `## Cosa cambia`, `## Per chi`, `## File e comandi toccati`, `## Decisioni e motivo`, `## Documenti da aggiornare`).
-- Post-use lifecycle: at the end of the documentation task that consumes them, `documenter` moves only the `.ai-context/doc-notes/<Alias>-<tid>.md` files read as input (listed under `##### Extra Startup Files`) into `.ai-context/doc-notes/processed/` and includes the move in Git (`git mv` / `git add`), without moving any doc-note newly produced for the current task.
+- Fixed base structure in `Documentation/`: `00-Indice-Documentazione.md` (single index; never create duplicate or parallel index files), `Changelog.md`, and numbered topic files `nn-<Argomento>.md`.
+- Reading: if `<component-root>/.ai-context/EXPERT_KB.md` exists, use it first as the code map; code wins. Then `rg -n` and targeted slices `path:start-end[,start2-end2]` in `context-request-*.md`.
+- After documenting, update only the KB's documentation pointers/gaps; report other KB errors. Never link or cite the KB in product documentation.
+- Doc-notes: consume only those listed under `##### Extra Startup Files`; on task completion `git mv` them into `.ai-context/doc-notes/processed/`, never moving a note produced by the current task.
 
 ## Modes and TID cycle
 
