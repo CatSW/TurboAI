@@ -2797,7 +2797,7 @@ Out of scope:
 
 ---
 
-## M7 — Caso di Studio `ContextBundler` (.NET 11 Native AOT / C# 15) [BOZZA A BASSA PRIORITÀ]
+## M7 — Caso di Studio `ContextBundler` (.NET 11 Native AOT / C# 15) [DETTAGLIATA]
 
 **Obiettivi e specifiche raccolte:**
 - **Priorità:** milestone a bassa priorità (può essere posposta ulteriormente se emergono milestone più urgenti; nota: qualora milestone precedenti richiedano modifiche funzionali al `ContextBundler`, l'upgrade a `.NET 11` / `C# 15` verrà anticipato prima di tali modifiche; deroga: non vale per le correzioni di sicurezza `6.6.1` e `6.6.2`).
@@ -2816,6 +2816,8 @@ Risk: R1. Dependencies: 6.n (ultimo task di M6, allineamento TDM) chiuso.
 Doc impact: none
 
 Actions:
+0. Vincolo di numerazione e task estemporaneo (7.1):**
+Attenzione: nel piano è già presente il task **7.1** (estemporaneo e fuori perimetro M7: fix watcher per `.x-python` e verifica debito su `test-tw-writer.py`), che **non deve essere modificato, spostato né rimosso**. Definisci e aggiungi tutti i nuovi task della Milestone 7 (porting `ContextBundler` da .NET 10 a .NET 11 AOT, baseline performance ed eventuali ottimizzazioni successive, partendo dalla documentazione DocFX già allineata) **a partire da 7.2 in avanti**, mantenendo invariata la numerazione esistente.
 1. Leggi la bozza di M7 in fondo a questo testo, integrale.
 2. Verifica sul codice reale i fatti che la bozza dà per scontati (context-request mirate; non chiedere il piano intero).
 3. Controlla le decisioni delle milestone precedenti che M7 deve rispettare e riscrivile per esteso nei task (per i valori prodotti a runtime dichiara `PROPAGATE TO <tid>: <valore>` secondo TDM 1.5).
@@ -2875,4 +2877,179 @@ Rollback: `git restore` dei file modificati e rimozione della doc-note.
 - .turbo-ai/artifacts/from-llm-watcher.py
 - .turbo-ai/artifacts/aistudio-rename.py
 - ToolsTests/UnitTests/test-tw-writer.py
+</task>
+
+### Benchmark riproducibile e baseline net10.0 di ContextBundler
+<task tid="7.2">
+7.2 - Benchmark riproducibile e baseline net10.0 di ContextBundler
+
+Objective: script di benchmark ripetibile e baseline misurata su net10.0, prima di qualsiasi upgrade.
+Risk: R2. Dependencies: 7.0. Doc impact: note.
+Fatti (2026-12-28): solo SDK 11.0.101 installato, runtime 10.0.16 e 11.0.1; test 44/44 verdi; publish AOT net10.0 win-x64 riuscito.
+Actions:
+1. Elimina `Tools/ContextBundler/artifacts/bin/ContextBundler.Tests` e `artifacts/obj/ContextBundler.Tests`, riesegui `dotnet run --project ContextBundler.Tests`. Il csproj dei test non copia `Golden/testo-italiano.txt` (`CopyToOutputDirectory=Never`): se su build pulita un test fallisce, rimuovi quel blocco `None Update`.
+2. Crea `Tools/ContextBundler/Benchmarks/bench_contextbundler.py` (solo stdlib). Genera dataset deterministici (seed fisso) in una cartella temporanea fuori da repository Git: small 10 file da 10 KB; medium 50 da 20 KB; large 1000 da 16 KB. Includi CRLF e LF, un file con BOM, `.json`, `.md`, entry con range, testo accentato. Aggiungi il caso floor (1 file minimo).
+3. Il publish è `dotnet publish ContextBundler/ContextBundler.csproj -c Release -r win-x64 -o <dir>`, senza `FolderProfile.pubxml`.
+4. Lo script riceve il path dell'eseguibile; 1 warmup scartato, almeno 15 run per caso; modalità testo e `--base64`; riporta mediana, p95, dimensione exe, picco di memoria se ottenibile con stdlib (altrimenti dichiaralo non misurato).
+5. Misura medium anche con dataset dentro un repository Git temporaneo (costo delle chiamate `git`).
+6. Funzione di confronto output: decodifica Base64, ignora solo le righe header `# Generated:`, `# ContextBundler V`, blocco git; tutto il resto byte per byte.
+7. Scrivi i risultati e le specifiche macchina in `Tools/ContextBundler/Benchmarks/Baseline-net10.md`.
+Acceptance criteria: due esecuzioni consecutive con mediane entro il 10% (altrimenti dichiara il rumore); output identici tra due run; test verdi.
+PROPAGATE TO 7.4, 7.5: path dello script e sintassi di invocazione, mediane per caso, dimensione exe, rumore osservato.
+Out of scope: modifiche a `net10.0` o al codice applicativo.
+
+##### Extra Startup Files
+- Tools/ContextBundler/.ai-context/EXPERT_KB.md
+- Tools/ContextBundler/ContextBundler/Program.cs
+- Tools/ContextBundler/ContextBundler/ContextBundler.csproj
+- Tools/ContextBundler/ContextBundler.Tests/ContextBundler.Tests.csproj
+</task>
+
+### Upgrade di ContextBundler a .NET 11 Native AOT e C# 15
+<task tid="7.3">
+7.3 - Upgrade di ContextBundler a .NET 11 Native AOT e C# 15
+
+Objective: entrambi i progetti su net11.0, senza refactoring né nuovo comportamento.
+Risk: R2. Dependencies: 7.2. Doc impact: note.
+Actions:
+1. `TargetFramework` = `net11.0` in entrambi i csproj e in `FolderProfile.pubxml` (contiene un `PublishDir` assoluto; non compare in `rg --files`: verifica con `git check-ignore -v` e non aggiungerlo a Git se ignorato).
+2. Non impostare `LangVersion` (C# 15 è il default di net11.0). Non introdurre feature C# 15 senza necessità.
+3. `AssemblyVersion`/`FileVersion` = `1.7.0.0`.
+4. Aggiorna i pacchetti di test solo se necessario, motivandolo.
+5. Aggiorna `EXPERT_KB.md` (target, versione, comando di test verificato) e aggiungi la voce in `Tools/ContextBundler/ContextBundler/Documentation/Changelog.md`.
+Acceptance criteria: build senza nuovi warning (inclusi AOT/trim); tutti i test verdi; publish AOT win-x64 single-file riuscito; l'eseguibile gira su un context-request reale.
+Out of scope: ottimizzazioni, refactoring.
+Rollback: revert del commit del task.
+
+##### Extra Startup Files
+- Tools/ContextBundler/.ai-context/EXPERT_KB.md
+- Tools/ContextBundler/ContextBundler/ContextBundler.csproj
+- Tools/ContextBundler/ContextBundler.Tests/ContextBundler.Tests.csproj
+- Tools/ContextBundler/Directory.Build.props
+- Tools/ContextBundler/ContextBundler/Properties/PublishProfiles/FolderProfile.pubxml
+- Tools/ContextBundler/ContextBundler/Documentation/Changelog.md
+</task>
+
+### Confronto net10.0 / net11.0 e decisione sull'upgrade
+<task tid="7.4">
+7.4 - Confronto net10.0 / net11.0 e decisione sull'upgrade
+
+Objective: stabilire con misure se tenere net11.0.
+Risk: R1. Dependencies: 7.3. Doc impact: note.
+Actions:
+1. Ricostruisci il binario net10.0 dal commit di 7.2 con `git worktree` in una cartella temporanea (rimuovilo alla fine).
+2. Esegui `Tools/ContextBundler/Benchmarks/bench_contextbundler.py` sui due binari nella stessa sessione, alternandoli.
+3. Verifica l'equivalenza degli output (testo e Base64) con la funzione di confronto.
+4. Scrivi tabella e verdetto in `Tools/ContextBundler/Benchmarks/Confronto-net11.md`.
+Criterio: si tiene net11.0 se output equivalenti, test verdi, nessuna mediana peggiora oltre il 5% (o oltre il rumore di 7.2, se maggiore) ed exe cresce al massimo del 10%. Altrimenti chiedi la decisione all'utente con i numeri; non fare revert autonomo. Nota: .NET 11 è STS e .NET 10 LTS, l'upgrade non estende il supporto.
+PROPAGATE TO 7.5: verdetto, TFM da usare, mediane net11.0.
+
+##### Extra Startup Files
+- Tools/ContextBundler/.ai-context/EXPERT_KB.md
+- Tools/ContextBundler/Benchmarks/bench_contextbundler.py
+- Tools/ContextBundler/Benchmarks/Baseline-net10.md
+</task>
+
+### Profilo dei costi e go/no-go sulla pipeline a stadi
+<task tid="7.5">
+7.5 - Profilo dei costi e go/no-go sulla pipeline a stadi
+
+Objective: decidere se il refactoring (pipeline a stadi, `ArrayPool<byte>`/`Span<T>`, backpressure) vale il costo.
+Risk: R1. Dependencies: 7.4. Doc impact: note.
+Actions:
+1. Stima la quota di avvio processo (caso floor), chiamate `git` (dataset con e senza repo), elaborazione dei file (resto).
+2. Analizza le copie in memoria nel codice: `ReadAllBytes` -> stringa -> `GetBytes` -> `StringBuilder` -> `ToString` -> concatenazione -> Base64.
+3. Scrivi evidenze e verdetto in `Tools/ContextBundler/Benchmarks/Profilo-pipeline.md`.
+Criterio: go solo se sul dataset medium il guadagno massimo raggiungibile è almeno il 20% della mediana e almeno 50 ms. Large è solo informativo (non è un uso realistico di un bundle LLM). Con no-go indica al massimo le micro-ottimizzazioni sicure, senza implementarle.
+PROPAGATE TO 7.6: verdetto go/no-go, interventi ammessi, soglia da raggiungere.
+Out of scope: modifiche al codice.
+
+##### Extra Startup Files
+- Tools/ContextBundler/.ai-context/EXPERT_KB.md
+- Tools/ContextBundler/Benchmarks/bench_contextbundler.py
+- Tools/ContextBundler/Benchmarks/Confronto-net11.md
+- Tools/ContextBundler/ContextBundler/Services/BundleGenerator.cs
+- Tools/ContextBundler/ContextBundler/Services/FileBlockBuilder.cs
+- Tools/ContextBundler/ContextBundler/Services/BundleHeaderBuilder.cs
+- Tools/ContextBundler/ContextBundler/Services/GitInfoProvider.cs
+</task>
+
+### Refactoring prestazionale condizionato al go
+<task tid="7.6">
+7.6 - Refactoring prestazionale condizionato al go
+
+Objective: applicare solo gli interventi ammessi da 7.5. Con no-go: nessuna modifica, chiudi con doc-note "no-go" e motivo.
+Risk: R3. Dependencies: 7.5. Doc impact: note.
+Vincoli (go): contratto `BundleFormatVersion: 3` invariato; ordine di blocchi, warning e log deterministico (`BundleWarnings` usa liste non thread-safe: con parallelismo, risultati per file e merge in ordine di entry); concorrenza limitata, adatta a un SSD consumer; contenimento in rootPath verificato prima di ogni I/O; EOL originali preservati; compatibile AOT.
+Acceptance criteria: test verdi; output equivalenti (testo e Base64) al binario precedente; soglia ereditata raggiunta, altrimenti non consegnare il refactoring e riporta i numeri. Aggiorna Changelog del tool e `EXPERT_KB.md`. Se cambiano i flussi file, segnalalo nella doc-note sotto "Documenti da aggiornare" e apri una deviazione per un task `documenter:file-flows`.
+PROPAGATE TO 7.7: interventi applicati (o no-go e motivo), voci di debito tecnico risolte, misure finali.
+Rollback: revert del commit del task.
+
+##### Extra Startup Files
+- Tools/ContextBundler/.ai-context/EXPERT_KB.md
+- Tools/ContextBundler/Benchmarks/bench_contextbundler.py
+- Tools/ContextBundler/Benchmarks/Profilo-pipeline.md
+- Tools/ContextBundler/ContextBundler/Services/BundleGenerator.cs
+- Tools/ContextBundler/ContextBundler/Services/FileBlockBuilder.cs
+- Tools/ContextBundler/ContextBundler/Services/SecretScanner.cs
+- Tools/ContextBundler/ContextBundler/Models/BundleWarnings.cs
+- Tools/ContextBundler/ContextBundler/Models/ProcessedFile.cs
+- Tools/ContextBundler/ContextBundler.Tests/GoldenFileBundleTests.cs
+- Tools/ContextBundler/ContextBundler.Tests/BundleReportingTests.cs
+- Tools/ContextBundler/ContextBundler/Documentation/Changelog.md
+</task>
+
+### Specifiche tecniche dopo l'upgrade
+<task tid="7.7">
+7.7 - Specifiche tecniche dopo l'upgrade
+
+Role: documenter:technical-specs
+Objective: specifiche tecniche allineate a stack, publish, test, benchmark e debito tecnico reali.
+Risk: R1. Dependencies: 7.6. Doc impact: none.
+Actions: aggiorna `02`, `02A`, `02B` (chiudi le voci risolte), inclusi tabelle comparative e verdetto sull'upgrade; sposta in `processed/` le sole doc-note lette.
+Acceptance criteria: nessuna affermazione non verificata su file; nessun riferimento ad AI o workflow.
+
+##### Extra Startup Files
+- Tools/ContextBundler/ContextBundler/Documentation/Specifiche/02-Specifiche-Tecniche.md
+- Tools/ContextBundler/ContextBundler/Documentation/Specifiche/02A-Stack-Build-Publish-Test.md
+- Tools/ContextBundler/ContextBundler/Documentation/Specifiche/02B-Debito-Tecnico-e-Porting.md
+- Tools/ContextBundler/Benchmarks/Baseline-net10.md
+- Tools/ContextBundler/Benchmarks/Confronto-net11.md
+- .ai-context/doc-notes/ZebraVerde-7.2.md
+- .ai-context/doc-notes/ZebraVerde-7.3.md
+- .ai-context/doc-notes/ZebraVerde-7.4.md
+</task>
+
+### Architettura dopo M7
+<task tid="7.8">
+7.8 - Architettura dopo M7
+
+Role: documenter:architecture
+Objective: `02-Architettura.md` e indice allineati al codice finale.
+Risk: R1. Dependencies: 7.7. Doc impact: none.
+Actions: aggiorna target, versione, eventuale pipeline e motivazione go/no-go; allinea `00-Indice-Documentazione.md`; sposta in `processed/` le sole doc-note lette.
+Acceptance criteria: simboli e path verificati sul codice; nessun riferimento ad AI o workflow.
+
+##### Extra Startup Files
+- Tools/ContextBundler/ContextBundler/Documentation/02-Architettura.md
+- Tools/ContextBundler/ContextBundler/Documentation/00-Indice-Documentazione.md
+- Tools/ContextBundler/Benchmarks/Profilo-pipeline.md
+- .ai-context/doc-notes/ZebraVerde-7.5.md
+- .ai-context/doc-notes/ZebraVerde-7.6.md
+</task>
+
+### Allineamento TDM e changelog di M7
+<task tid="7.9">
+7.9 - Allineamento TDM e changelog di M7
+
+Objective: chiudere M7 con metodo, versione e changelog coerenti.
+Risk: R1. Dependencies: 7.8. Doc impact: none.
+Actions: verifica `.turbo-ai/docs/TurboAI.md`; incrementa la versione TDM solo se M7 introduce opzioni o vincoli metodologici su bundling o benchmark; aggiorna `Documentation/Changelog.md`; allinea `versione-turbo-ai` in `.turbo-ai/README.md` secondo la governance.
+Acceptance criteria: versioni coerenti; test `ToolsTests/UnitTests/StartupSkills/test_startup_skills.py` verde.
+
+##### Extra Startup Files
+- .turbo-ai/docs/TurboAI.md
+- .turbo-ai/README.md
+- Documentation/Changelog.md
+- Tools/ContextBundler/ContextBundler/Documentation/Changelog.md
 </task>
