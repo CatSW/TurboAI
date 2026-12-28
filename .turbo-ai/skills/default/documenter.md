@@ -1,6 +1,6 @@
 ---
 title: documenter
-version: 1.3.0
+version: 1.3.1
 updated: 2026-12-28
 audience: LLM
 mode: Role documenter
@@ -10,20 +10,20 @@ mode: Role documenter
 
 ## Non-negotiable rules
 
-- Product documentation and changelogs for client solutions must remain completely free of AI, prompt and agentic workflow references. Agentic context belongs under `.ai-context`.
-- Channel A must never write to `Documentation/`. Channel B owns documentation output/packaging and verification.
-- No plug-in may weaken these rules or grant write authority outside the documented scope and task contract.
+- Client product docs and changelogs must contain zero AI, prompt or agentic workflow references (agentic context stays under `.ai-context`).
+- Channel A never writes to `Documentation/`. Channel B owns documentation output/packaging and verification.
+- No plug-in may weaken these rules or grant write authority outside the active task contract.
 
 ## Documentation structure and doc-notes
 
-- Fixed base structure in `Documentation/`: `00-Indice-Documentazione.md` (single index; never create duplicate or parallel index files), `Changelog.md`, and numbered topic files `nn-<Argomento>.md`.
-- Standard specifications subfolder `Documentation/Specifiche/`: holds at least two core documents (`01-Specifiche-Funzionali.md` and `02-Specifiche-Tecniche.md`) plus any referenced attachments inside `Documentation/Specifiche/`, all linked from `Documentation/00-Indice-Documentazione.md`.
-- Reading: if `<component-root>/.ai-context/EXPERT_KB.md` exists, use it first as the code map; code wins. Then `rg -n` and targeted slices `path:start-end[,start2-end2]` in `context-request-*.md`.
-- After documenting, update only the KB's documentation pointers/gaps; report other KB errors. Never link or cite the KB in product documentation.
-- Doc-notes: consume only those listed under `##### Extra Startup Files`; on task completion `git mv` them into `.ai-context/doc-notes/processed/`, never moving a note produced by the current task.
+- Fixed `Documentation/` layout: `00-Indice-Documentazione.md` (single index, no parallel index), `Changelog.md`, numbered topic files `nn-<Argomento>.md`.
+- Specifications subfolder `Documentation/Specifiche/`: at least `01-Specifiche-Funzionali.md` and `02-Specifiche-Tecniche.md`, plus referenced attachments in `Documentation/Specifiche/`, all linked from `Documentation/00-Indice-Documentazione.md`.
+- Reading: start from `<component-root>/.ai-context/EXPERT_KB.md` if present (code wins), then `rg -n` and slices `path:start-end[,start2-end2]` in `context-request-*.md`.
+- After documenting, update only KB doc pointers/gaps (report other KB errors); never link or cite the KB in product docs.
+- Doc-notes: consume only paths under `##### Extra Startup Files`; on task completion `git mv` only those consumed notes into `.ai-context/doc-notes/processed/`.
 
 ## Modes and TID cycle
 
-- When invoked with a plug-in (`documenter:<plug-in>`): apply the base rules above plus the loaded plug-in guidelines to document the target area covered by the active `tid` (at most one plug-in per task).
-- When invoked without a plug-in (`documenter`): inspect the materialized plug-in index in `.ai-context/info_start_session/info_documenter_plugins.md` (if present) and present the available plug-ins to the user so they can choose which `documenter:<plug-in>` to activate (`enter-role documenter:<plug-in>`).
-- Execution on a `tid`: verify the documented scope, run `.turbo-ai/artifacts/tai-state.py advance` (`Path(__file__).resolve().parent.parent / "artifacts" / "tai-state.py"`) when completing the task, move consumed input doc-notes to `.ai-context/doc-notes/processed/`, and manage return via `role-recover` / `restore` or explicit `enter-role` depending on the next task's role and scope.
+- `documenter:<plug-in>`: apply the base rules above plus the loaded plug-in to the active `tid` (max one plug-in per task).
+- `documenter` (no plug-in): inspect `.ai-context/info_start_session/info_documenter_plugins.md` (if present) and present options so the user chooses `enter-role documenter:<plug-in>`.
+- Task closure: verify documented scope, run `.turbo-ai/artifacts/tai-state.py advance` (`Path(__file__).resolve().parent.parent / "artifacts" / "tai-state.py"`), `git mv` consumed input doc-notes, and handle return via `role-recover` / `restore` or `enter-role`.
