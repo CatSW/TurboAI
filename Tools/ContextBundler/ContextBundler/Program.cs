@@ -21,6 +21,9 @@
 // context-request*.md piu' recente nella directory corrente e genera automaticamente
 // context-out-<desc>.md, dove <desc> e' la parte del nome successiva a "context-request-".
 //
+// Exit code: 0 ok; 1 errore d'uso o input non trovato; 2 bundle scritto ma con
+// entry escluse (fuori root, assolute, mancanti, binarie).
+//
 // T3.2-prep: logica applicativa spostata in Cli/, Constants/, Models/, Services/
 // (vedi Services/BundleGenerator.cs per l'orchestrazione); questo file resta
 // l'unico con top-level statements, limitato a parsing CLI e I/O.
@@ -185,4 +188,4 @@ if (w.MdFence.Count > 0)
         Log($"  - {f}");
 }
 
-return 0;
+return w.ExitCode;

@@ -26,10 +26,34 @@ internal static class BundleHeaderBuilder
         header.AppendLine(warnings.LiteralControl.Count == 0
             ? "# LiteralControlSequences: nessuna sequenza di controllo letterale (\\r \\n \\t) rilevata in code span"
             : $"# LiteralControlSequences: rilevate in {warnings.LiteralControl.Count} file (contenuto non alterato, verifica manuale consigliata): {string.Join(", ", warnings.LiteralControl)}");
+        AppendWarnings(header, warnings);
         GitInfoProvider.AppendGitBlock(header, rootPath, "log -1 --oneline");
         GitInfoProvider.AppendGitBlock(header, rootPath, "status --short");
         header.AppendLine();
 
         return header.ToString();
+    }
+
+    /// <summary>Righe additive per chi riceve il bundle: entry escluse e avvisi
+    /// sui segreti. Nessuna riga se non c'e' nulla da segnalare.</summary>
+    private static void AppendWarnings(StringBuilder header, BundleWarnings warnings)
+    {
+        if (warnings.ExcludedCount > 0)
+        {
+            header.AppendLine($"# ExcludedEntries: {warnings.ExcludedCount}");
+            foreach (var e in warnings.OutsideRoot)
+                header.AppendLine($"#   {e} | {(warnings.Rooted.Contains(e) ? "assoluto" : "fuori root")}");
+            foreach (var e in warnings.Missing)
+                header.AppendLine($"#   {e} | mancante");
+            foreach (var e in warnings.SkippedBinary)
+                header.AppendLine($"#   {e} | binario");
+        }
+
+        if (warnings.Secret.Count > 0)
+        {
+            header.AppendLine($"# SecretWarnings: {warnings.Secret.Count}");
+            foreach (var s in warnings.Secret)
+                header.AppendLine($"#   {s.Path} | {s.Type} | riga {s.Line}");
+        }
     }
 }

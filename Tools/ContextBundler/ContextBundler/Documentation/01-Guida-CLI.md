@@ -6,8 +6,8 @@ type: guide
 product: Turbo-AI Tools
 solution: ContextBundler
 project: ContextBundler
-version: 1.2
-updated: 2026-08-12
+version: 1.6
+updated: 2026-12-28
 ---
 # Guida CLI ContextBundler
 
@@ -58,7 +58,32 @@ Ogni file incluso è delimitato da:
     <<<END FILE>>>
 
 Il contenuto non subisce escaping di `<`/`>` (il meccanismo `[LT]`/`[GT]`
-introdotto in v1.1 è stato rimosso in v1.2).
+introdotto in v1.1 è stato rimosso in v1.2). Gli estratti a range conservano i
+terminatori di riga originali.
+
+## Segnalazioni nell'header
+
+Righe presenti solo se c'è qualcosa da segnalare:
+
+    # ExcludedEntries: <n>
+    #   <entry come nella richiesta> | <motivo>
+    # SecretWarnings: <n>
+    #   <path> | <tipo> | riga <numero>
+
+- Motivi di esclusione: `fuori root`, `assoluto`, `mancante`, `binario`.
+- Il numero di riga è quello del file sorgente, anche per gli estratti a range.
+- Il valore del possibile segreto non compare nell'header. Il contenuto del file
+  non viene oscurato.
+- Il contenimento in `rootPath` è solo lessicale: junction e symlink interni alla
+  root non vengono risolti.
+
+## Exit code
+
+| Codice | Significato |
+|---|---|
+| `0` | bundle generato, nessuna entry esclusa (anche con avvisi sui segreti) |
+| `1` | argomenti mancanti, richiesta o file di input non trovato |
+| `2` | bundle generato, con almeno una entry esclusa |
 
 ## Vedi anche
 

@@ -18,10 +18,8 @@ internal static partial class BundleFormatConstants
     public const int BundleFormatVersion = 3;
 
     // T3.1: dichiara che gli EOL originali dei file sorgente (CRLF/LF/CR) sono
-    // preservati cosi' come letti, senza normalizzazione, quando il contenuto
-    // finisce tra i delimitatori del bundle (vale per file interi; per gli
-    // estratti a range il join tra le righe selezionate usa Environment.NewLine,
-    // vedi commento piu' sotto sulla ricostruzione da allLines).
+    // preservati cosi' come letti, senza normalizzazione, sia per i file interi
+    // sia per gli estratti a range.
     public const string NewlineRepresentation = "preserved";
 
     public static readonly Dictionary<string, string> LangMap = new(StringComparer.OrdinalIgnoreCase)

@@ -7,7 +7,7 @@ product: Turbo-AI Tools
 solution: ContextBundler
 project: ContextBundler
 license: MIT
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 # Changelog ContextBundler
 
@@ -18,6 +18,19 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 ### Security
 
 - le entry della context-request con path assoluti, radicati o che escono da `rootPath` (`..`) vengono rifiutate con un avviso in console e il file non viene aperto
+
+### Added
+
+- l'header del bundle elenca le entry escluse (`# ExcludedEntries`) e gli avvisi sui possibili segreti (`# SecretWarnings`: path, tipo, riga), senza riportarne il valore
+
+### Changed
+
+- exit code `2` quando almeno una entry è esclusa; il bundle viene scritto comunque
+- gli avvisi sui segreti in console indicano la riga, una segnalazione per ogni riga interessata
+
+### Fixed
+
+- gli estratti a range conservano i terminatori di riga originali (CRLF, LF, CR, misti)
 
 ## [1.5.0] - 2026-12-10
 
