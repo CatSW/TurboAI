@@ -28,6 +28,16 @@ Descrive l'architettura attuale di `ContextBundler`:
 - Moduli, dipendenze interne/esterne e confini pubblici/interni
 - Entry point e pipeline di generazione del bundle
 
+## [03-Flussi-File.md](./03-Flussi-File.md)
+
+Documenta i flussi end-to-end su file, directory e stream di `ContextBundler`, con tracciabilità `File / Classe / Metodo ↔ Operazione`:
+
+- Acquisizione del manifest di richiesta (modalità esplicita CLI e ricerca/spostamento automatico da `~/Downloads`)
+- Caricamento e creazione automatica di `appsettings.json`
+- Validazione lessicale dei percorsi, filtraggio dei file binari, parsing dei range e lettura sorgenti
+- Gestione BOM UTF-8, preservazione dei terminatori di riga originali, lettura stream Git e codifica Base64 opzionale
+- Scrittura del bundle su file o `stdout`, diagnostiche su console/`stderr` e gestione errori
+
 ## Formato del file da processare
 
 Il file deve essere denominato `context-request-<descrizione>.md`.

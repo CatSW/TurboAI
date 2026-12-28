@@ -2,7 +2,7 @@
 
 Root: `Tools/ContextBundler/`. Paths below are relative to `Tools/ContextBundler/ContextBundler/` unless noted.
 Line pointers verified at `fbc4483` for `Program.cs`, `EntryParser.cs`, `FileBlockBuilder.cs`, `BundleGenerator.cs`, `BundleFormatConstants.cs`; re-check the others with `rg -n`.
-Docs index: `Documentation/00-Indice-Documentazione.md` (+ `01-Guida-CLI.md`, `02-Architettura.md`, `Changelog.md`).
+Docs index: `Documentation/00-Indice-Documentazione.md` (+ `01-Guida-CLI.md`, `02-Architettura.md`, `03-Flussi-File.md`, `Changelog.md`).
 
 ## 1. Identity & constraints
 - CLI: request file (exact paths / line ranges) -> one Markdown bundle for LLM chats.
@@ -85,7 +85,7 @@ Verified by code reading, not by execution:
 
 Docs diverge from code: `00-Indice-Documentazione.md` forbids `-`/`*` bullets, `Program.cs` strips them.
 
-Docs gaps: file flows (smart-ass move, default output, root `..`); security; format specification (header, attributes, omission marker, warnings, exit codes); env var; `TurboAiWorkingRoot`; session directive / `appsettings.json`.
+Docs gaps: security; format specification (header, attributes, omission marker, warnings, exit codes); env var; `TurboAiWorkingRoot`; session directive / `appsettings.json`.
 
 Constants: `SizeWarningBytes` = 300 KB, `BundleFormatVersion` = 3.
 
