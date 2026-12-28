@@ -6,8 +6,8 @@ type: index
 product: Turbo-AI Tools
 solution: ContextBundler
 project: ContextBundler
-version: 1.2
-updated: 2026-08-12
+version: 1.6
+updated: 2026-12-28
 ---
 # Indice Documentazione
 
@@ -19,6 +19,14 @@ Contiene la guida completa all'uso di ContextBundler da linea di comando, con:
 - opzioni CLI (`--stdout`, `--base64`)
 - modalità **smart-ass**
 - formato del bundle prodotto.
+
+## [02-Architettura.md](./02-Architettura.md)
+
+Descrive l'architettura attuale di `ContextBundler`:
+
+- Struttura della solution e dei progetti (`.NET 10`, `PublishAot`, `Directory.Build.props`, `ContextBundler.Tests`)
+- Moduli, dipendenze interne/esterne e confini pubblici/interni
+- Entry point e pipeline di generazione del bundle
 
 ## Formato del file da processare
 
