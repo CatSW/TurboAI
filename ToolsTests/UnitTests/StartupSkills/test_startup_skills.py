@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.1
+# Version 1.2
 """Test T2.4: include, skill di sessione per canale/ruolo, manifest, parser invariati.
 Test T2.9: lettura alias dal blocco Active Plan, gate sul tid (end / non risolvibile).
-Test T6.9: discovery dei plug-in documenter."""
+Test T6.9/T6.10: discovery dei plug-in documenter e specifiche."""
 
 from __future__ import annotations
 
@@ -147,13 +147,18 @@ class IncludeTests(TmpCase):
 
 
 class DocumenterPluginTests(TmpCase):
-    """Test T6.9: discovery dinamica dei plug-in documenter."""
+    """Test T6.9/T6.10: discovery dinamica dei plug-in documenter."""
 
     TECH = {
         "database": "nn-Database.md",
         "file-flows": "nn-Flussi-File.md",
         "architecture": "nn-Architettura.md",
         "security": "nn-Sicurezza.md",
+    }
+
+    SPECS = {
+        "functional-specs": "Documentation/Specifiche/01-Specifiche-Funzionali.md",
+        "technical-specs": "Documentation/Specifiche/02-Specifiche-Tecniche.md",
     }
 
     def test_discovery_only_direct_md_with_optional_description(self):
@@ -176,12 +181,35 @@ class DocumenterPluginTests(TmpCase):
                 self.assertIn("`documenter` rules apply unchanged", text)
                 self.assertIn("File", text)
 
+    def test_repository_specs_plugins(self):
+        utility = ROOT / ".turbo-ai"
+        found = {p["name"]: p for p in S.discover_documenter_plugins(utility)}
+        for name, output in self.SPECS.items():
+            with self.subTest(plugin=name):
+                self.assertIn(name, found)
+                self.assertTrue(found[name]["description"])
+                text = (utility / "aux-skills" / "documenters" / f"{name}.md").read_text(encoding="utf-8")
+                self.assertIn(output, text)
+                self.assertIn("Documentation/00-Indice-Documentazione.md", text)
+                self.assertIn("`documenter` rules apply unchanged", text)
+                self.assertIn("One plug-in per task", text)
+                self.assertIn("File", text)
+        tech_text = (utility / "aux-skills" / "documenters" / "technical-specs.md").read_text(encoding="utf-8")
+        self.assertIn("modificabile durante un porting", tech_text)
+
     def test_index_lists_technical_plugins(self):
         out = self.tmp / "info_documenter_plugins.md"
         S.materialize_documenter_index(S.discover_documenter_plugins(ROOT / ".turbo-ai"), out)
         text = out.read_text(encoding="utf-8")
-        for name in self.TECH:
+        for name in (*self.TECH, *self.SPECS):
             self.assertIn(f"`documenter:{name}`", text)
+
+    def test_documenter_role_recognizes_specifiche_folder(self):
+        text = (ROOT / ".turbo-ai" / "skills" / "default" / "documenter.md").read_text(encoding="utf-8")
+        self.assertIn("Documentation/Specifiche/", text)
+        self.assertIn("01-Specifiche-Funzionali.md", text)
+        self.assertIn("02-Specifiche-Tecniche.md", text)
+        self.assertIn("00-Indice-Documentazione.md", text)
 
 
 class ActivePlanTests(TmpCase):
