@@ -2,8 +2,8 @@
 title: Governance e Architettura Multi-Canale - TurboAI
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-TDM-version: 1.5
-updated: 2026-12-27
+TDM-version: 1.5.1
+updated: 2026-12-28
 ---
 
 # TurboAI - Governance Agentica Multi-Canale & Automazione Locale
@@ -595,6 +595,9 @@ I rate-limit sui piani gratuiti e basic (Claude, Grok, Gemini) bloccano l'operat
 3. **Il piano è di proprietà dell'utente (Piano fuori dal contesto ricorrente):** L'LLM esecutore non legge né modifica mai l'intero file del piano (`Piano-Multi-Task.md`). Riceve esclusivamente l'estratto del task attivo (`info_next_task.md`), delimitato da `<next_task>` (TDM 1.0) o `<task tid="...">` (TDM ≥ 1.1). Le modifiche al piano restano un'operazione dell'utente o di uno script di editing atomico (`plan-apply.py`); per la lettura fanno eccezione i soli ruoli plan-definer e plan-updater (§12.7).
 4. **Risparmio dell'80%+ dei token:** L'isolamento del task singolo garantisce un abbattimento drastico del consumo di token per sessione, consentendo di operare in modo continuativo anche su free-tier.
 
+5. **Lettura per range:** l'LLM individua le righe con `rg -n` e le richiede con un context-request a range (`path:start-end[,start2-end2]`) invece dell'intero file (skill `turbo-core` del canale C, `documenter`, `prepare-expert-system`, `expert-system`, `bug-hunter-killer`).
+6. **Documento sintetico esclusivo:** la base di conoscenza di un componente sta in `<component-root>/.ai-context/EXPERT_KB.md`. La produce solo `prepare-expert-system`; `expert-system` e `documenter` la consumano senza ricostruirla.
+
 ---
 
 ### 11.3 Tecniche di Compressione Linguistica e Strutturale
@@ -607,7 +610,7 @@ Per limitare il consumo viene estratto dal documento di Piano-Multi-Task.md solo
 
 ## 12. Stato, Ruoli e Skill Modulari
 
-Questa sezione descrive ciò che esiste nel codice di `.turbo-ai/` (Milestone M2, M3, M4 e interventi TurboAI completati in M5; TDM 1.5).
+Questa sezione descrive ciò che esiste nel codice di `.turbo-ai/` (Milestone M2, M3, M4 e interventi TurboAI completati in M5 e nella Tranche 1 di M6; TDM 1.5.1).
 
 ### 12.1 Stato di sessione: `tai-state.json` e comando `tais`
 
@@ -641,9 +644,9 @@ La lista dei ruoli base è mantenuta esplicita. `role` e `role-recover` accettan
 | `plan-executor` | operativo | Esegue il task corrente (`tid`). È il ruolo di default. |
 | `plan-definer` | operativo | Definisce un nuovo piano, applicando la regola di co-evoluzione della mappa architetturale e delle dipendenze di contesto (§12.7). |
 | `plan-updater` | operativo | Modifica il piano: handoff dall'executor, conversione dei piani legacy, correzione degli errori strutturali e co-evoluzione della mappa architetturale (§12.7). |
-| `prepare-expert-system` | operativo | Prepara basi di conoscenza e mappe architetturali sintetiche tramite lettura mirata on-demand su richiesta utente, con `role-recover` predefinito su `expert-system` (salvo `--recover`). |
-| `expert-system` | operativo (senza task) | Esegue reverse-engineering mirato sul codice reale e allinea la mappa architetturale a chiusura piano/milestone o on-demand. Resta un ruolo senza task (`NO_TASK_ROLES`); `advance` è riservato ai ruoli con task. |
-| `documenter` (`documenter:<plug-in>`) | operativo | Produce documentazione mirata per competenza tramite plug-in in `.turbo-ai/aux-skills/documenters/`. Esegue task del piano (`advance` abilitato senza cambio ruolo implicito). Invocato senza plug-in materializza l'indice dei plug-in e propone quale usare. |
+| `prepare-expert-system` | operativo | Prepara ed è il solo a produrre la base di conoscenza `EXPERT_KB.md`, tramite lettura mirata on-demand, con `role-recover` predefinito su `expert-system` (salvo `--recover`). Se `Documentation/` è assente, incompleta o stantia elenca i gap e, solo se il riuso ripaga il costo in token, propone `.\tais enter-role documenter:<plug-in> --recover prepare-expert-system` o la pianificazione dei task documentali. |
+| `expert-system` | operativo (senza task) | Parte da `EXPERT_KB.md`, legge il codice solo per confermare e corregge la KB solo su errori verificati, senza ricostruirla. Resta un ruolo senza task (`NO_TASK_ROLES`); `advance` è riservato ai ruoli con task. |
+| `documenter` (`documenter:<plug-in>`) | operativo | Produce documentazione mirata per competenza tramite plug-in in `.turbo-ai/aux-skills/documenters/`. Esegue task del piano (`advance` abilitato senza cambio ruolo implicito). Usa `EXPERT_KB.md`, se presente, come mappa del codice: ne aggiorna solo puntatori e gap documentali e non la cita nella documentazione. Invocato senza plug-in materializza l'indice dei plug-in e propone quale usare. |
 | `bug-hunter-killer` | operativo (v1.1.0) | Isola la correzione di un bug o di una regressione urgente fuori dal task, senza modificare il piano e senza `advance`. All'ingresso salva ruolo e `tid` correnti (`role-recover`, `tid-recover`); si rientra con `restore` (§12.5). Skill unica in `skills/default/`, valida per i canali B, C e AB. |
 
 Il cambio di ruolo lo propone l'LLM e lo esegue l'utente:
@@ -653,7 +656,7 @@ Il cambio di ruolo lo propone l'LLM e lo esegue l'utente:
 - Entrare in `plan-executor` (anche con `restore`) con `tid` vuoto, `end` o assente dal piano è rifiutato (exit 2, `S04`) e vengono stampate le opzioni di cambio ruolo.
 - `.\tais set`: modifica puntuale dei campi (`--channel`, `--role`, `--tid`, `--role-recover`, `--solution-id`).
 
-A fine piano le opzioni sono `plan-updater | plan-definer | expert-system`.
+A fine piano (`tid: end`, N01/N02) le opzioni sono `plan-updater | plan-definer | prepare-expert-system`. `expert-system` resta raggiungibile con `enter-role prepare-expert-system` seguito da `restore`, oppure con `enter-role` diretto.
 
 ### 12.3 Skill: `skills/default`, `skills/<channel>` e `<include>`
 
@@ -674,7 +677,7 @@ Le skill di piano (`plan-common`, `plan-definer`, `plan-updater`, `plan-executor
 
 #### Mappa architetturale sintetica e plug-in `documenter`
 
-- **Mappa architetturale sintetica:** le skill `prepare-expert-system` ed `expert-system` adottano un formato sintetico (< 150–200 righe) con adattamento multi-project e .NET, sezioni obbligatorie (identità/vincoli, grafo moduli/dipendenze, flusso dati/lifecycle, stato binario `[IMPLEMENTATO]` vs `[PIANIFICATO - NON ASSUMERE ESISTENTE]`, known issues) per contenere i token.
+- **Mappa architetturale sintetica (`<component-root>/.ai-context/EXPERT_KB.md`):** le skill `prepare-expert-system` ed `expert-system` adottano un formato sintetico (< 150–200 righe) con adattamento multi-project e .NET, sezioni obbligatorie (identità/vincoli, grafo moduli/dipendenze, flusso dati/lifecycle, stato binario `[IMPLEMENTATO]` vs `[PIANIFICATO - NON ASSUMERE ESISTENTE]`, known issues) per contenere i token.
 - **Plug-in di `documenter`:** i plug-in risiedono in `.turbo-ai/aux-skills/documenters/<nome>.md` e sono scoperti dinamicamente; il front matter è facoltativo e il campo `description:` alimenta l'indice generato quando `documenter` è invocato senza plug-in. La skill base `skills/default/documenter.md` impone regole non indebolibili dai plug-in (nessun riferimento AI nella documentazione delle solution cliente; il Canale A non scrive in `Documentation/`). Plug-in disponibili: `database` e `bug-hunter-killer` (linee guida per documentare il ruolo, la sospensione con `tid-recover`, `restore` e il rientro via `plan-apply.py`; si invoca con `documenter:bug-hunter-killer`). I task documentali mappano un solo plug-in per task (`Role: documenter:<plug-in>`) con le relative doc-notes elencate sotto `##### Extra Startup Files`.
 
 ### 12.4 Avvio sessione e osservabilità `[TAI-OUTCOME]`
@@ -693,11 +696,11 @@ Le skill di piano (`plan-common`, `plan-definer`, `plan-updater`, `plan-executor
 ### 12.5 Ciclo del `tid` e task M.0
 
 - **Estrazione:** il task corrente è il `tid` dello stato; `extract-next-task.py` lo isola dal piano (§7.1.5).
-- **Chiusura (dopo verifica positiva):** lo ZIP di chiusura esegue `tais advance` e si ferma se l'exit code non è 0; poi `git add` dello scope verificato più `.ai-context/tai-state.json` (e `.ai-context/doc-notes/<COMPLETED_TID>.md` quando `Doc impact: note`, e `.ai-context/propagated/<plan-alias>-<COMPLETED_TID>.md` quando il task dichiara `PROPAGATE TO`); infine stampa per l'utente `git commit -m "<COMMIT_TAG> - <descrizione>"` e `.\tais check-commit --tid <COMPLETED_TID>`.
+- **Chiusura (dopo verifica positiva):** lo ZIP di chiusura esegue `tais advance` e si ferma se l'exit code non è 0; poi `git add` dello scope verificato più `.ai-context/tai-state.json` (e `.ai-context/doc-notes/<Alias>-<COMPLETED_TID>.md` quando `Doc impact: note`, lo spostamento in `processed/` delle note consumate quando chiude un task documentale, e `.ai-context/propagated/<plan-alias>-<COMPLETED_TID>.md` quando il task dichiara `PROPAGATE TO`); infine stampa per l'utente `git commit -m "<COMMIT_TAG> - <descrizione>"` e `.\tais check-commit --tid <COMPLETED_TID>`.
 - **`advance`:** richiede un ruolo con task (`plan-executor`, `documenter`, ecc.) e un `tid` da completare; legge piano attivo e alias da `SOLUTION_GOVERNANCE.md` (sezione `Active Plan`, campi `File` e `Alias`), stampa `COMPLETED_TID`, `NEXT_TID`, `COMMIT_TAG` (e `OPTIONS` quando il successivo è `end`) e scrive il nuovo `tid` nello stato. Il tag usa sempre il tid completato. `--dry-run` non scrive. Rifiuta (exit 2, stato intatto) con piano con errori, piano legacy `<next_task>`, `tid` assente dal piano, `solution-id` o alias mancanti, o valori di `PROPAGATE TO` mancanti (`S09`, §7.1.6).
 - **`end`:** il piano non ha altri task; il ruolo attivo propone il cambio di ruolo tra quelli elencati in §12.2.
 - **Sospensione per bug urgente:** vedi la sottosezione «Bug urgente: sospensione e rientro» sotto.
-- **Deviazione dal task:** l'executor si ferma, consegna l'handoff `.ai-context/temp/for-plan-updater.md` (layout fisso) e chiede `.\tais set --role plan-updater --role-recover plan-executor` (prima le modifiche, poi il cambio di stato, poi un commit singolo con i file modificati e `.ai-context/tai-state.json`, senza `git commit --amend`). Il `plan-updater` modifica il piano con `plan-apply.py` (v1.3/v1.4): se il `tid` corrente `X` non è ancora stato eseguito (`## Done` assente o `none`), `plan-apply.py` v1.3 ne consente la modifica diretta mantenendo `--tid X` al rientro (salvo inserimento di nuovi task `X.1`… dopo `X`); se invece `X` ha lavoro già completato resta protetto e i nuovi task vengono inseriti come `X.1`… (più `X.n` di completamento se `Remaining` non è `none`). Al termine `plan-apply.py` v1.4 stampa in `PROSSIMO PASSO` il comando di stato seguito da `git add` dei file esatti e `git commit` singolo con tag sul `tid` dell'handoff (o sul `tid` corrente senza handoff), senza eseguire `git` e senza `git commit --amend`. La chiusura normale del task con `.\tais advance` resta invariata.
+- **Deviazione dal task:** l'executor si ferma, consegna l'handoff `.ai-context/temp/for-plan-updater.md` (layout fisso) e chiede `.\tais set --role plan-updater --role-recover plan-executor` (prima le modifiche, poi il cambio di stato, poi un commit singolo con i file modificati e `.ai-context/tai-state.json`, senza `git commit --amend`). Il `plan-updater` modifica il piano con `plan-apply.py` (v1.3+, oggi v1.5): se il `tid` corrente `X` non è ancora stato eseguito (`## Done` assente o `none`), `plan-apply.py` v1.3 ne consente la modifica diretta mantenendo `--tid X` al rientro (salvo inserimento di nuovi task `X.1`… dopo `X`); se invece `X` ha lavoro già completato resta protetto e i nuovi task vengono inseriti come `X.1`… (più `X.n` di completamento se `Remaining` non è `none`). Al termine `plan-apply.py` (v1.4+) stampa in `PROSSIMO PASSO` il comando di stato seguito da `git add` dei file esatti e `git commit` singolo con tag sul `tid` dell'handoff (o sul `tid` corrente senza handoff), senza eseguire `git` e senza `git commit --amend`. Con `--message` / `-m` (v1.5) la descrizione passata, con escape di backslash e virgolette, entra nel `git commit` stampato; se omessa o vuota resta `<descrizione>`. La chiusura normale del task con `.\tais advance` resta invariata.
 
 #### Bug urgente: sospensione e rientro (M4)
 
@@ -705,7 +708,7 @@ Per un bug o una regressione urgente fuori dal task, che richiede una correzione
 
 1. L'executor si ferma e propone `.\tais enter-role bug-hunter-killer`: salva `role-recover` (ruolo corrente) e `tid-recover` (`tid` corrente, mantenuto se già valorizzato); `tid` non cambia. L'utente lo esegue e avvia una nuova sessione.
 2. La correzione gira in `bug-hunter-killer`, che non fa mai avanzare il piano. Il rientro è `.\tais restore`: `role` da `role-recover`, `tid` da `tid-recover`, entrambi svuotati. Verso `plan-executor` è rifiutato (`S04`) se `tid` è `end`, vuoto o assente dal piano.
-3. Se la correzione richiede modifiche al piano: handoff `.ai-context/temp/for-plan-updater.md` con `tid:` pari al `tid` sospeso, poi `.\tais set --role plan-updater --role-recover plan-executor` (`tid-recover` invariato), seguito da commit singolo con `.ai-context/tai-state.json` (senza `git commit --amend`). Dopo il `plan-updater` l'utente esegue il comando stampato in `PROSSIMO PASSO` da `plan-apply.py` (v1.2+, oggi v1.4) e poi il commit singolo indicato (`git add` dei file esatti + `git commit` senza `--amend`): al rientro in `plan-executor` svuota `tid-recover`, perché altrimenti un `restore` successivo ripristinerebbe un task ormai chiuso; al rientro in `bug-hunter-killer` lo sposta sul nuovo `tid` (con `role-recover` `plan-executor`). `tid-recover` non si modifica mai a mano.
+3. Se la correzione richiede modifiche al piano: handoff `.ai-context/temp/for-plan-updater.md` con `tid:` pari al `tid` sospeso, poi `.\tais set --role plan-updater --role-recover plan-executor` (`tid-recover` invariato), seguito da commit singolo con `.ai-context/tai-state.json` (senza `git commit --amend`). Dopo il `plan-updater` l'utente esegue il comando stampato in `PROSSIMO PASSO` da `plan-apply.py` (v1.2+, oggi v1.5) e poi il commit singolo indicato (`git add` dei file esatti + `git commit` senza `--amend`): al rientro in `plan-executor` svuota `tid-recover`, perché altrimenti un `restore` successivo ripristinerebbe un task ormai chiuso; al rientro in `bug-hunter-killer` lo sposta sul nuovo `tid` (con `role-recover` `plan-executor`). `tid-recover` non si modifica mai a mano.
 
 Le skill di piano riportano per esteso questo flusso. `plan-executor` non include `plan-common` (costo in token a ogni sessione): per i task dell'handoff lo si chiede con un context-request.
 
@@ -726,13 +729,13 @@ Le skill di piano riportano per esteso questo flusso. `plan-executor` non includ
   1. Executor (tid `M.0`): verifica sul codice reale i fatti che la bozza dà per scontati (context-request mirate), controlla le decisioni delle milestone precedenti e le riscrive per esteso nei task, scrive l'handoff.
   2. Layout handoff invariato (plan-executor §5). Mappatura: `tid: M.0`; Problem = "Definizione dei task di M<n>"; Suggested plan change = elenco completo dei task `M.1`…`M.n` in formato plan-common + cambio intestazione da `[BOZZA …]` a `[DETTAGLIATA]`.
   3. Consegna: ZIP con `.ai-context/temp/for-plan-updater.md` e script che esegue `tais enter-role plan-updater --recover plan-executor`. Nessun `advance`, nessun commit.
-  4. `plan-updater` applica con `plan-apply.py` (v1.4). Con handoff valido i task fino a `M.0` compreso sono protetti; il tool stampa in `PROSSIMO PASSO` il comando che porta il `tid` a `M.1` e il ruolo a `role-recover`, seguito da `git add` (piano modificato e `.ai-context/tai-state.json`) e `git commit` singolo.
+  4. `plan-updater` applica con `plan-apply.py` (v1.5). Con handoff valido i task fino a `M.0` compreso sono protetti; il tool stampa in `PROSSIMO PASSO` il comando che porta il `tid` a `M.1` e il ruolo a `role-recover`, seguito da `git add` (piano modificato e `.ai-context/tai-state.json`) e `git commit` singolo.
   5. Utente: esegue il comando di stato stampato, poi il commit singolo `git commit -m "[<tag>-M.0] - …"` (senza `--amend`) e `.\tais check-commit --tid M.0`.
 
 #### Note di documentazione (TDM 1.4 D4)
 
 - Ogni task dichiara `Doc impact: none` oppure `Doc impact: note`.
-- Con `note`, lo ZIP di chiusura include `.ai-context/doc-notes/<tid>.md` (un file per tid, mai append) e il `git add` lo comprende.
+- Con `note`, lo ZIP di chiusura include `.ai-context/doc-notes/<Alias>-<tid>.md` (`<Alias>` = valore esatto di `Alias` sotto `## Active Plan`; un file per coppia `(Alias, tid)`, mai append) e il `git add` lo comprende.
 - Formato, massimo 15 righe:
   - prima riga `tid: <tid>`
   - `## Cosa cambia`
@@ -741,6 +744,13 @@ Le skill di piano riportano per esteso questo flusso. `plan-executor` non includ
   - `## Decisioni e motivo`
   - `## Documenti da aggiornare`
 - Le note sono il contesto dei task di documentazione: quel task elenca i file note dei tid che copre sotto `##### Extra Startup Files` (path espliciti).
+- Dopo il consumo, i soli file letti come input vengono spostati in `.ai-context/doc-notes/processed/` con lo spostamento incluso in Git; non si sposta la nota appena prodotta dal task corrente.
+
+#### Struttura di `Documentation/`
+
+- `00-Indice-Documentazione.md`: indice unico, senza indici paralleli.
+- `Changelog.md`.
+- Documenti numerati `nn-<Argomento>.md`.
 
 #### Propagazione automatica dei valori tra task (TDM 1.5)
 
@@ -753,7 +763,7 @@ Il formato è `[<solution-id>-<alias>-<tid>]`, con il tid completato (esempio: `
 
 ### 12.7 Accesso al piano e co-evoluzione della mappa architetturale
 
-Il piano è di proprietà dell'utente. Il `plan-executor` riceve solo il task corrente. Leggono il piano, perché il manifest lo include, i soli ruoli `plan-definer` e `plan-updater`, e lo modificano esclusivamente con `plan-apply.py` (v1.4): il tool valida il candidato o le modifiche con la diagnostica dell'estrattore, si ferma lasciando il piano intatto in caso di errori, rifiuta di cambiare i task già completati (`tid < current`, oppure `tid == current` solo quando l'handoff dichiara lavoro già completato sotto `## Done`, v1.3) e stampa in `PROSSIMO PASSO` il comando `.\tais` seguito da `git add` e `git commit` singolo (senza eseguire `git` né usare `--amend`).
+Il piano è di proprietà dell'utente. Il `plan-executor` riceve solo il task corrente. Leggono il piano, perché il manifest lo include, i soli ruoli `plan-definer` e `plan-updater`, e lo modificano esclusivamente con `plan-apply.py` (v1.5): il tool valida il candidato o le modifiche con la diagnostica dell'estrattore, si ferma lasciando il piano intatto in caso di errori, rifiuta di cambiare i task già completati (`tid < current`, oppure `tid == current` solo quando l'handoff dichiara lavoro già completato sotto `## Done`, v1.3) e stampa in `PROSSIMO PASSO` il comando `.\tais` seguito da `git add` e `git commit` singolo (senza eseguire `git` né usare `--amend`).
 
 Nelle skill di piano (`plan-common`, `plan-definer`, `plan-updater`), la modifica a confini, moduli, dipendenze o contratti richiede la co-evoluzione della mappa architetturale sintetica e delle relative dipendenze di contesto (`##### Extra Startup Files`), mantenendo `SOLUTION_GOVERNANCE.md` minimale e invariata. `SOLUTION_GOVERNANCE.md` non viene mai modificata dai tool.
 

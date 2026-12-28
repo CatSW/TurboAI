@@ -5,7 +5,7 @@ author: IK0VCK
 type: changelog
 product: Turbo-AI Tools
 license: MIT
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 # Changelog TurboAI
 
@@ -13,10 +13,23 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-28
+
 > ATTENZIONE: TAIGUI e relativa milestone ZebraVerde-M5 sono stati sospesi e congelati perchè potrebbero violare i contratti con possibile ban profilo! Tali limiti sono pensati contro crawler ed usi intensivi non contro questo tool che sarebbe utile solo sul free-tier dove i limiti di token non consentirebbero un abuso reale. Però per come sono state scritte le regole si potrebbe incorrere nel ban.
+
+### Added
+
+- [ZebraVerde-6.4] `plan-apply.py` v1.5: opzione `--message` / `-m` per la descrizione del `git commit` stampato in `PROSSIMO PASSO`, con escape di backslash e virgolette e fallback su `<descrizione>` se omessa o vuota; allineati i template di `plan-updater` e `plan-definer`
+- [ZebraVerde-6.6] Documento sintetico esclusivo del sistema esperto per ContextBundler (`Tools/ContextBundler/.ai-context/EXPERT_KB.md`)
 
 ### Changed
 
+- [ZebraVerde-6.2] `documenter`: struttura fissa di `Documentation/` (`00-Indice-Documentazione.md`, `Changelog.md`, documenti `nn-<Argomento>.md`), doc-note rinominate `.ai-context/doc-notes/<Alias>-<tid>.md` e spostate in `processed/` dopo il consumo; allineate le skill di piano, `expert-system`, `prepare-expert-system` e il plug-in `bug-hunter-killer`
+- [ZebraVerde-6.3] A fine piano (`tid: end`, N01/N02) le opzioni proposte includono `prepare-expert-system` al posto di `expert-system` (`tai-state.py`, `startup-llm-session.py`, skill default)
+- [ZebraVerde-6.5] Skill `turbo-core` C, `documenter`, `prepare-expert-system`, `expert-system` e `bug-hunter-killer`: `rg -n` prima dei context-request con range `path:start-end[,start2-end2]`
+- [ZebraVerde-6.6] `prepare-expert-system` 1.3.0: `documenter` proposto quando `Documentation/` è assente, incompleta o stantia, solo se il riuso ripaga il costo in token
+- [ZebraVerde-6.7] `expert-system` 1.3.0 parte da `<component-root>/.ai-context/EXPERT_KB.md` e legge il codice solo per confermare; `documenter` 1.2.0 la usa come mappa del codice; `prepare-expert-system` 1.3.1 ne fissa il path
+- [ZebraVerde-6.6.2] ContextBundler 1.6.0: entry escluse e avvisi sui segreti nell'header del bundle, exit code 2 con entry escluse, newline originali nei range
 - [ZebraVerde-5.6.1] Propagazione automatica dei valori tra task (TDM 1.5): `PROPAGATE TO` resta dichiarazione nel piano e i valori reali stanno in `.ai-context/propagated/<plan-alias>-<tid>.md`; `tai-state.py` v2.1 rifiuta `advance` (S09) senza i valori, `startup-llm-session.py` v2.7 li inserisce in `info_next_task.md` sotto `##### Ereditato dai task chiusi`; nuova libreria `propagated.py` v1.0 e test `ToolsTests/UnitTests/Propagated/test_propagated.py`; allineate le skill di piano e `turbo-core` B, AB e C e il TDM (`.turbo-ai/docs/TurboAI.md`, `.ai-context/spec/tdm-1.5-propagazione.md`)
 - [ZebraVerde-5.6.1] Percorsi espliciti `.turbo-ai/artifacts/tai-state.py` e `.turbo-ai/artifacts/extract-next-task.py` nelle skill dei canali `B`, `AB`, `C` e `default` (`plan-executor`, `plan-common`, `documenter`, `expert-system`, `prepare-expert-system`): gli script in `.turbo-ai/temp/` cercavano `tai-state.py` nella root di `.turbo-ai/`
 - [ZebraVerde-5.5.2] Skill Canale C (`turbo-core.md` v2.3.0): rilevamento del canale per capacità (§0, solo Gemini) con avviso se la sessione potrebbe operare come Canale A o B, e marker `filename` per AI Studio (§6.7) negli artefatti: generatore, context-request e istruzione utente
@@ -30,6 +43,10 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 ### Fixed
 
 - Ordine modifiche -> cambio di stato (`.\tais set` / `enter-role` / `restore`) -> commit singolo con i file modificati e `.ai-context/tai-state.json` (senza `git commit --amend`): `plan-apply.py` v1.4 stampa in `PROSSIMO PASSO` il comando di stato seguito da `git add` dei file esatti e `git commit` con tag sul `tid` dell'handoff (o `tid` corrente senza handoff), senza eseguire `git`; allineate `turbo-core` (`B` v3.1.1, `C` v2.4.1, inclusa da `AB`), `plan-updater` v1.6.0, `plan-executor` v1.6.1 (§5 deviazione e §6 M.0; chiusura normale con `advance` invariata), `bug-hunter-killer` v1.2.1, `plan-definer` v1.3.1 e `ToolsTests/UnitTests/PlanRoles/test_plan_roles.py`
+
+### Security
+
+- [ZebraVerde-6.6.1] ContextBundler 1.6.0 rifiuta le entry con path radicati o esterni a `rootPath` (avviso in console, file non aperto); junction e symlink non vengono risolti (limite noto)
 
 ### Deprecated
 
