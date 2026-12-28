@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.4.1
+# Version 1.5.0
 
+import codecs
 import json
 import os
 import re
@@ -43,7 +44,12 @@ configure_utf8_stdio()
 
 CLR_GREEN = "\033[92m"
 CLR_YELLOW = "\033[93m"
+CLR_RED = "\033[91m"
 CLR_CYAN = "\033[96m"
+CLR_BOLD_GREEN = "\033[1;92m"
+CLR_BOLD_YELLOW = "\033[1;93m"
+CLR_BOLD_RED = "\033[1;91m"
+CLR_BOLD_CYAN = "\033[1;96m"
 CLR_RESET = "\033[0m"
 
 BANNER = f"{CLR_GREEN}=================== [ NEW LOG DETECTED ] ==================={CLR_RESET}"
@@ -55,6 +61,147 @@ GET_WIN_POS_SCRIPT = SCRIPT_DIR / "get-win-pos.ps1"
 
 _WT_POS_RE = re.compile(r'set "WT_POS=(-?\d+),(-?\d+)"')
 _WT_SIZE_RE = re.compile(r'set "WT_SIZE=(\d+),(\d+)"')
+
+_CRITICAL_ERROR_RE = re.compile(
+    r"(?:\bRISULTATO\s*:\s*(?:FAIL|ERROR)\b"
+    r"|^\s*\[TAI-DIAG\]\s+ERROR\b"
+    r"|^\s*\[TAI-OUTCOME\].*\bstatus=(?:ERROR|REFUSED|INVALID|FAIL)\b"
+    r"|^\s*CHECK-COMMIT:\s*FAIL\b)"
+)
+_ERROR_RE = re.compile(
+    r"(?:^\s*(?:ERRORE|ERROR|FAIL|FAILED)\b(?:\s*[:!]|$|\s*\()"
+    r"|^\s*\[(?:ERROR|FAIL)\]"
+    r"|^\s*[-*]\s*\[ERROR\b"
+    r"|^\s*(?:Traceback \(most recent call last\):|(?:Assertion|Runtime|Syntax|Value|Type|Key|Attribute|OSError|FileNotFound)\w*(?:Error|Exception):))"
+)
+_CRITICAL_WARNING_RE = re.compile(
+    r"(?:^\s*\[TAI-DIAG\]\s+WARNING\b"
+    r"|^\s*\[TAI-OUTCOME\].*\bstatus=WARNING\b)"
+)
+_WARNING_RE = re.compile(
+    r"(?:^\s*(?:WARNING|ATTENZIONE|WARN)\b(?:\s*[:!]|$)"
+    r"|^\s*\[(?:WARNING|WARN)\]"
+    r"|^\s*[-*]\s*\[WARNING\b"
+    r"|\bRISULTATO\s*:\s*WARNING\b"
+    r"|^\s*\[TAI-DIAG\]\s+ACTION:)"
+)
+_HEADER_RE = re.compile(
+    r"(?:^\s*PROSSIMO PASSO\s*:"
+    r"|^\s*={3,}.*={3,}\s*$"
+    r"|^\s*---\s+.*\s+---\s*$)"
+)
+_COMMAND_RE = re.compile(r"^\s*(?:\.\\tais\b|tais(?:\.cmd)?\b|git\b)")
+_CRITICAL_OK_RE = re.compile(
+    r"(?:\bRISULTATO\s*:\s*OK\b"
+    r"|^\s*CHECK-COMMIT:\s*PASS\b)"
+)
+_OK_RE = re.compile(
+    r"(?:^\s*(?:OK\s*:|OK\s*$|OK\s*\(|PASS\s*:|PASS\s*$|PASSED\b|\[PASS\]|\[OK\]|Done\.?\s*$)"
+    r"|^\s*\[TAI-OUTCOME\].*\bstatus=OK\b"
+    r"|\b(?:PASS|PASSED)\b)"
+)
+
+
+def _split_line_ending(line: str) -> tuple[str, str]:
+    if line.endswith("\r\n"):
+        return line[:-2], "\r\n"
+    if line.endswith("\n"):
+        return line[:-1], "\n"
+    if line.endswith("\r"):
+        return line[:-1], "\r"
+    return line, ""
+
+
+def format_log_line(line: str) -> str:
+    """Applica evidenziazione ANSI a una singola riga preservandone il terminatore."""
+    if not line:
+        return line
+    body, ending = _split_line_ending(line)
+    if not body.strip() or "\033[" in body:
+        return line
+
+    if _CRITICAL_ERROR_RE.search(body):
+        color = CLR_BOLD_RED
+    elif _ERROR_RE.search(body):
+        color = CLR_RED
+    elif _CRITICAL_WARNING_RE.search(body):
+        color = CLR_BOLD_YELLOW
+    elif _WARNING_RE.search(body):
+        color = CLR_YELLOW
+    elif _HEADER_RE.search(body):
+        color = CLR_BOLD_CYAN
+    elif _COMMAND_RE.search(body):
+        color = CLR_CYAN
+    elif _CRITICAL_OK_RE.search(body):
+        color = CLR_BOLD_GREEN
+    elif _OK_RE.search(body):
+        color = CLR_GREEN
+    else:
+        return line
+
+    return f"{color}{body}{CLR_RESET}{ending}"
+
+
+def format_log_text(text: str) -> str:
+    """Applica format_log_line a tutte le righe di un blocco di testo."""
+    if not text:
+        return ""
+    return "".join(format_log_line(line) for line in text.splitlines(keepends=True))
+
+
+class LineChunkFormatter:
+    """Decodifica chunk UTF-8 incrementali e formatta solo righe complete fino a flush/timeout."""
+
+    def __init__(self) -> None:
+        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        self._pending = ""
+        self._pending_since: Optional[float] = None
+
+    def feed(self, data: bytes, now: Optional[float] = None) -> str:
+        if not data:
+            return ""
+        text = self._decoder.decode(data, final=False)
+        if not text:
+            return ""
+        buf = self._pending + text
+        if buf.endswith("\r"):
+            self._pending = buf
+            if self._pending_since is None:
+                self._pending_since = now
+            return ""
+        last_nl = buf.rfind("\n")
+        if last_nl == -1:
+            self._pending = buf
+            if self._pending_since is None:
+                self._pending_since = now
+            return ""
+        complete = buf[: last_nl + 1]
+        self._pending = buf[last_nl + 1 :]
+        self._pending_since = now if self._pending else None
+        return format_log_text(complete)
+
+    def flush(self, final: bool = False) -> str:
+        tail = self._decoder.decode(b"", final=final)
+        buf = self._pending + tail
+        self._pending = ""
+        self._pending_since = None
+        if not buf:
+            return ""
+        return format_log_text(buf)
+
+    def flush_if_stale(self, now: float, grace_seconds: float = 0.7) -> str:
+        if (
+            self._pending
+            and self._pending_since is not None
+            and (now - self._pending_since) >= grace_seconds
+        ):
+            return self.flush(final=False)
+        return ""
+
+    def reset(self) -> str:
+        out = self.flush(final=True)
+        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        return out
 
 
 def get_current_win_geometry(ps1_path: Path) -> Optional[tuple[int, int, int, int]]:
@@ -176,7 +323,7 @@ def show_last_lines(file_path: Path, n: int = 50) -> tuple[int, bytes]:
             lines = text.splitlines(keepends=True)
             last = lines[-n:] if len(lines) > n else lines
             if last:
-                print("".join(last), end="", flush=True)
+                print(format_log_text("".join(last)), end="", flush=True)
             return size, header
         finally:
             os.close(fd)
@@ -203,7 +350,7 @@ def main():
         print(f"Errore: Il file '{file_path}' non esiste.")
         sys.exit(1)
 
-    print(f"{CLR_CYAN}=== tail-watch V1.4 su: {file_path.name} ==={CLR_RESET}")
+    print(f"{CLR_BOLD_CYAN}=== tail-watch V1.5 su: {file_path.name} ==={CLR_RESET}")
     print(f"Avviso inattività: {inactivity_limit}s")
     print(f"{CLR_CYAN}💡 Per personalizzare posizione/dimensione: sposta e ridimensiona la finestra, poi premi Ctrl+C{CLR_RESET}\n")
 
@@ -211,6 +358,7 @@ def main():
     last_update = time.time()
     warning_active = False
     poll_interval = 0.35
+    formatter = LineChunkFormatter()
 
     while True:
         try:
@@ -219,20 +367,30 @@ def main():
             if not file_path.exists():
                 continue
 
+            now = time.time()
             data, new_offset, was_reset, current_header = read_file_direct(file_path, last_offset, last_header)
 
             if data or was_reset:
-                text = data.decode("utf-8", errors="replace")
+                if was_reset:
+                    stale = formatter.reset()
+                    if stale:
+                        print(stale, end="", flush=True)
                 if was_reset or warning_active:
                     print(f"\n{BANNER}")
                     warning_active = False
 
-                print(text, end="", flush=True)
+                if data:
+                    formatted = formatter.feed(data, now=now)
+                    if formatted:
+                        print(formatted, end="", flush=True)
                 last_offset = new_offset
                 last_header = current_header
-                last_update = time.time()
+                last_update = now
             else:
-                elapsed = int(time.time() - last_update)
+                flushed = formatter.flush_if_stale(now)
+                if flushed:
+                    print(flushed, end="", flush=True)
+                elapsed = int(now - last_update)
                 if elapsed >= inactivity_limit and not warning_active:
                     time_str = datetime.fromtimestamp(last_update).strftime("%H:%M:%S")
                     print(

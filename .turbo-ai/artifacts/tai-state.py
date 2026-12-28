@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 2.1
+# Version 2.2
 """
 Read, validate and update .ai-context/tai-state.json (schema v1).
 
@@ -459,10 +459,8 @@ def advance(state_path: Path, root: Path, plan_arg: Optional[str], dry_run: bool
     out.extend(warnings)
     if dry_run:
         out.append("DRY-RUN: stato non modificato")
-        out.append(format_outcome("advance", "OK", 0, diag="none", detail=f"dry-run completed={tid} next={nxt} tag={tag}"))
     else:
         write_state(state_path, apply_set(data, {"tid": nxt}))
-        out.append(format_outcome("advance", "OK", 0, diag="none", detail=f"completed={tid} next={nxt} tag={tag}"))
     return out
 
 
@@ -631,20 +629,20 @@ def _flow_main(args) -> int:
             new = enter_role(state, root, args.plan, args.role, args.recover)
             tid_rec = new.get(TID_RECOVER_KEY, "")
             detail = f"{summary(new)} role-recover={new.get('role-recover')} tid-recover={tid_rec}"
-            return [f"OK: {detail}", format_outcome("enter-role", "OK", 0, diag="none", detail=detail)]
+            return [f"OK: {detail}"]
         if args.cmd == "restore":
             new = restore(state, root, args.plan)
             tid_rec = new.get(TID_RECOVER_KEY, "")
             detail = f"{summary(new)} role-recover={new.get('role-recover')} tid-recover={tid_rec}"
-            return [f"OK: {detail}", format_outcome("restore", "OK", 0, diag="none", detail=detail)]
+            return [f"OK: {detail}"]
         if args.cmd == "tag":
             data = load_valid_state(state)
             solution_id, alias = tag_sources(data, root)
             tid = resolve_tag_tid(data, args.tid)
             tag = commit_tag(solution_id, alias, tid)
-            return [tag, format_outcome("tag", "OK", 0, diag="none", detail=f"tid={tid} tag={tag}")]
+            return [tag]
         msg = check_commit(state, root, args.tid, args.ref)
-        return [msg, format_outcome("check-commit", "OK", 0, diag="none", detail=f"tid={args.tid} ref={args.ref}")]
+        return [msg]
 
     return _run_refusable(go, args.cmd)
 
@@ -660,7 +658,6 @@ def main(argv=None) -> int:
         if data is None:
             return _fail(problems, "show")
         print(json.dumps(canonical(data), ensure_ascii=False))
-        print(format_outcome("show", "OK", 0, diag="none", detail=summary(data)))
         return 0
 
     if args.cmd == "validate":
@@ -669,7 +666,6 @@ def main(argv=None) -> int:
             return _fail(problems, "validate")
         detail = summary(data)
         print(f"OK: {detail}")
-        print(format_outcome("validate", "OK", 0, diag="none", detail=detail))
         return 0
 
     changes = {
@@ -702,7 +698,6 @@ def main(argv=None) -> int:
     write_state(path, new)
     detail = summary(new)
     print(f"OK: {detail}")
-    print(format_outcome("set", "OK", 0, diag="none", detail=detail))
     return 0
 
 

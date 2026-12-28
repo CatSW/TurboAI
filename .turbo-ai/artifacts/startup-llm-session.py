@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 2.7
+# Version 2.8
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "2.7"
+VERSION = "2.8"
 
 
 def configure_utf8_stdio() -> None:
@@ -306,8 +306,12 @@ def log_critical_outcome(
     diag: str = "none",
     detail: str = "",
 ) -> str:
-    """Registra su stdout e ToLlm.txt l'esito deterministico di un'operazione critica."""
-    line = format_critical_outcome(op, status, exit_code, diag=diag, detail=detail)
+    """Registra su stdout e ToLlm.txt l'esito delle operazioni critiche (omette OK senza diagnostica)."""
+    norm_status = status.strip().upper()
+    norm_diag = diag.strip() if diag and diag.strip() else "none"
+    if norm_status == "OK" and norm_diag.lower() == "none":
+        return ""
+    line = format_critical_outcome(op, norm_status, exit_code, diag=norm_diag, detail=detail)
     log(line)
     return line
 
@@ -431,10 +435,7 @@ def inspect_tai_state(state_path: Path, artefacts_root: Path) -> tuple[str, str,
     if suspended_tid:
         detail_parts.append(f"tid-recover={suspended_tid}")
     detail_text = " ".join(detail_parts)
-    outcome = format_critical_outcome(
-        "inspect-state", "OK", 0, diag="none", detail=detail_text
-    )
-    return f"tai-state: {detail_text}", "", outcome
+    return f"tai-state: {detail_text}", "", ""
 
 
 NO_TASK_OPTIONS = "plan-updater | plan-definer | prepare-expert-system"
@@ -922,7 +923,8 @@ def main() -> int:
     state_src = ai_context_dir / "tai-state.json"
     state_line, state_diag_text, state_outcome = inspect_tai_state(state_src, artefacts_root)
     log(state_line)
-    log(state_outcome)
+    if state_outcome:
+        log(state_outcome)
 
     try:
         session_skills = prepare_session_skills(
@@ -1045,6 +1047,8 @@ def main() -> int:
                     insert_idx = 1 if lines_nt and lines_nt[0].startswith("TID:") else 0
                     lines_nt.insert(insert_idx, susp_line)
                     info_next_task_path.write_text("".join(lines_nt), encoding="utf-8")
+            if ext_status == "OK":
+                log(f"Next task estratto: {info_next_task_path.name} ({detail})")
             log_critical_outcome(
                 "extract-next-task", ext_status, result.returncode, diag="none", detail=detail
             )

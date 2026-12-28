@@ -143,6 +143,7 @@ class Scrittura(StateCase):
         before = json.loads(self.path.read_text(encoding="utf-8"))
         rc, out, err = self.run_cli("set", "--state", self.path, "--tid", "2.2")
         self.assertEqual((rc, err), (0, ""))
+        self.assertEqual(out, "OK: channel=B role=plan-executor tid=2.2\n")
         after = json.loads(self.path.read_text(encoding="utf-8"))
         expected = dict(before)
         expected["tid"] = "2.2"
@@ -179,6 +180,7 @@ class Scrittura(StateCase):
         self.path.write_bytes(VALID_TEXT.encode("utf-8"))
         rc, _, err = self.run_cli("set", "--state", self.path, "--tid", "01")
         self.assertEqual((rc, self.diag_codes(err)), (2, ["S01"]))
+        self.assertIn("[TAI-OUTCOME] op=set status=INVALID exit_code=2 diag=S01", err)
         self.assertEqual(self.path.read_bytes(), VALID_TEXT.encode("utf-8"))
 
     def test_set_senza_opzioni_exit1(self):
@@ -221,7 +223,8 @@ class Cli(StateCase):
         self.put(valid())
         rc, out, err = self.run_cli("validate", "--state", self.path)
         self.assertEqual(rc, 0)
-        self.assertTrue(out.startswith("OK: channel=B role=plan-executor tid=2.2\n"), out)
+        self.assertEqual(out, "OK: channel=B role=plan-executor tid=2.2\n")
+        self.assertNotIn("[TAI-OUTCOME]", out)
         self.assertEqual(err, "")
 
     def test_validate_errori_s01_exit2(self):
@@ -229,6 +232,7 @@ class Cli(StateCase):
         rc, _, err = self.run_cli("validate", "--state", self.path)
         self.assertEqual((rc, self.diag_codes(err)), (2, ["S01", "S01"]))
         self.assertRegex(err, r"(?m)^\[TAI-DIAG\] ERROR S01: ")
+        self.assertIn("[TAI-OUTCOME] op=validate status=INVALID exit_code=2 diag=S01", err)
 
     def test_validate_assente_exit2(self):
         rc, _, err = self.run_cli("validate", "--state", self.path)
@@ -238,6 +242,7 @@ class Cli(StateCase):
         self.put(valid(extra=1))
         rc, out, _ = self.run_cli("show", "--state", self.path)
         self.assertEqual(rc, 0)
+        self.assertEqual(len(out.splitlines()), 1)
         self.assertEqual(json.loads(out.splitlines()[0]), valid(extra=1))
 
     def test_show_assente_exit2(self):
@@ -296,6 +301,7 @@ class FlowCase(unittest.TestCase):
         rc, out, err = rc_out_err
         self.assertEqual(rc, 2, err)
         self.assertIn(f"[TAI-DIAG] ERROR {code}:", err)
+        self.assertIn(f"status=REFUSED exit_code=2 diag={code}", err)
         self.assertEqual(out, "")
         if state_before is not None:
             self.assertEqual(self.state.read_bytes(), state_before)
@@ -308,6 +314,7 @@ class Avanzamento(FlowCase):
         self.assertIn("COMPLETED_TID: 2.3", out)
         self.assertIn("NEXT_TID: 2.3.1", out)
         self.assertIn("COMMIT_TAG: [TAI-Zebra-2.3]", out)
+        self.assertNotIn("[TAI-OUTCOME]", out)
         self.assertEqual(self.data()["tid"], "2.3.1")
         rc, out, _ = self.cli("advance")
         self.assertIn("COMPLETED_TID: 2.3.1", out)
@@ -338,6 +345,7 @@ class Avanzamento(FlowCase):
         self.assertEqual(rc, 0)
         self.assertIn("NEXT_TID: 2.3.1", out)
         self.assertIn("DRY-RUN", out)
+        self.assertNotIn("[TAI-OUTCOME]", out)
         self.assertEqual(self.state.read_bytes(), before)
 
     def test_piano_con_E03_stato_intatto(self):
@@ -433,16 +441,16 @@ class Tag(FlowCase):
     def test_tag_dal_tid_dello_stato(self):
         rc, out, err = self.cli("tag")
         self.assertEqual(rc, 0)
-        self.assertTrue(out.startswith("[TAI-Zebra-2.3]\n"), out)
+        self.assertEqual(out, "[TAI-Zebra-2.3]\n")
         self.assertEqual(err, "")
 
     def test_tag_con_tid_esplicito(self):
-        self.assertTrue(self.cli("tag", "--tid", "2.9")[1].startswith("[TAI-Zebra-2.9]\n"))
+        self.assertEqual(self.cli("tag", "--tid", "2.9")[1], "[TAI-Zebra-2.9]\n")
 
     def test_tag_senza_tid_utilizzabile(self):
         self.put_state(tid="end")
         self.assert_refused(self.cli("tag"), "S04")
-        self.assertTrue(self.cli("tag", "--tid", "2.9")[1].startswith("[TAI-Zebra-2.9]\n"))
+        self.assertEqual(self.cli("tag", "--tid", "2.9")[1], "[TAI-Zebra-2.9]\n")
         self.assert_refused(self.cli("tag", "--tid", "x"), "S04")
 
     def test_tag_senza_solution_id_o_alias(self):
@@ -471,7 +479,7 @@ class CheckCommit(FlowCase):
         self.commit("[TAI-Zebra-2.3] - fatto")
         rc, out, err = self.cli("check-commit", "--tid", "2.3")
         self.assertEqual((rc, err), (0, ""))
-        self.assertTrue(out.startswith("CHECK-COMMIT: PASS tag=[TAI-Zebra-2.3]"))
+        self.assertEqual(out, "CHECK-COMMIT: PASS tag=[TAI-Zebra-2.3] ref=HEAD\n")
 
     def test_tag_errato_fail(self):
         self.commit("[TAI-Zebra-2.2] - fatto")
@@ -518,6 +526,7 @@ class Ruoli(FlowCase):
         self.assertEqual((rc, err), (0, ""))
         self.assertTrue(out.startswith("OK: channel=B role=bug-hunter-killer tid=2.3 role-recover=plan-executor"), out)
         self.assertIn("tid-recover=2.3", out)
+        self.assertNotIn("[TAI-OUTCOME]", out)
         d = self.data()
         self.assertEqual((d["role"], d["role-recover"], d["tid"]), ("bug-hunter-killer", "plan-executor", "2.3"))
 
@@ -542,6 +551,7 @@ class Ruoli(FlowCase):
         rc, out, _ = self.cli("restore")
         self.assertEqual(rc, 0)
         self.assertTrue(out.startswith("OK: channel=B role=plan-executor tid=2.3 role-recover="), out)
+        self.assertNotIn("[TAI-OUTCOME]", out)
         d = self.data()
         self.assertEqual((d["role"], d["role-recover"]), ("plan-executor", ""))
 

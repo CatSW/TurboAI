@@ -9,11 +9,14 @@ Test T6.9/T6.10: discovery dei plug-in documenter e specifiche."""
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[3]
 ARTIFACTS = ROOT / ".turbo-ai" / "artifacts"
@@ -431,6 +434,37 @@ class TaskGateTests(unittest.TestCase):
             state.write_text(json.dumps(st(tid="2.4")), encoding="utf-8")
             self.assertIsNone(S._startup_task_gate(state, plan, ARTIFACTS))
             self.assertIsNone(S._startup_task_gate(tmp / "assente.json", plan, ARTIFACTS))
+
+
+class CriticalOutcomeTests(TmpCase):
+    def test_skips_redundant_ok_none_outcome_but_keeps_diagnostics(self):
+        tolm = self.tmp / "ToLlm.txt"
+        buf = io.StringIO()
+        with mock.patch.object(S, "TO_LLM_PATH", tolm), redirect_stdout(buf):
+            tolm.write_text("", encoding="utf-8")
+            self.assertEqual(S.log_critical_outcome("active-plan", "OK", 0, diag="none", detail="x"), "")
+            self.assertEqual(S.log_critical_outcome("prepare-skills", "WARNING", 0, diag="S02", detail="core-only"),
+                             "[TAI-OUTCOME] op=prepare-skills status=WARNING exit_code=0 diag=S02 detail=core-only")
+            self.assertEqual(S.log_critical_outcome("task-gate", "ERROR", 0, diag="N02", detail="bad tid"),
+                             "[TAI-OUTCOME] op=task-gate status=ERROR exit_code=0 diag=N02 detail=bad tid")
+        written = tolm.read_text(encoding="utf-8")
+        self.assertNotIn("op=active-plan", written)
+        self.assertIn("diag=S02", written)
+        self.assertIn("diag=N02", written)
+
+    def test_inspect_tai_state_omits_outcome_when_valid(self):
+        state = self.tmp / "tai-state.json"
+        state.write_text(json.dumps(st()), encoding="utf-8")
+        line, diag, outcome = S.inspect_tai_state(state, ARTIFACTS)
+        self.assertTrue(line.startswith("tai-state: channel=B"))
+        self.assertEqual(diag, "")
+        self.assertEqual(outcome, "")
+
+        state.write_text(json.dumps(st(tid="bad")), encoding="utf-8")
+        line_err, diag_err, outcome_err = S.inspect_tai_state(state, ARTIFACTS)
+        self.assertIn("schema invalido", line_err)
+        self.assertIn("ERROR S01", diag_err)
+        self.assertIn("status=ERROR exit_code=2 diag=S01", outcome_err)
 
 
 if __name__ == "__main__":
