@@ -2,7 +2,7 @@
 title: Governance e Architettura Multi-Canale - TurboAI
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-TDM-version: 1.5.1
+TDM-version: 1.5.2
 updated: 2026-12-28
 ---
 
@@ -373,7 +373,7 @@ extract-next-task.py <Piano.md> --diagnose | --list | --next-after X
 - **stderr:** righe `[TAI-DIAG] <ERROR|WARNING> <codice> (riga N): <messaggio>` seguite da una riga `ACTION`. Gli ERROR (E01-E11) sono anomalie strutturali: tag malformati, `tid` duplicati o non crescenti, tag non chiusi, `tai-state.json` assente o non valido. I WARNING (W01-W04) segnalano la fase legacy o transitoria.
 - **Exit code:** `0` payload prodotto (anche con warning), `2` errori di diagnostica, `1` uso scorretto o piano non trovato.
 
-`startup-llm-session.py` (v2.7) invoca l'estrattore con `--state .ai-context/tai-state.json`, accetta exit `0` e `2`, scrive sempre stderr in `ToLlm.txt` e accoda a `info_next_task.md` un blocco `TAI-DIAGNOSTICS`. Il blocco non fa parte del piano: i parser di Extra Startup Files e `OverrideChangeLogPath` leggono solo il corpo del task. In presenza di ERROR il piano va corretto in modalità plan-updater.
+`startup-llm-session.py` (v2.8) invoca l'estrattore con `--state .ai-context/tai-state.json`, accetta exit `0` e `2`, scrive sempre stderr in `ToLlm.txt` e accoda a `info_next_task.md` un blocco `TAI-DIAGNOSTICS`. Il blocco non fa parte del piano: i parser di Extra Startup Files e `OverrideChangeLogPath` leggono solo il corpo del task. In presenza di ERROR il piano va corretto in modalità plan-updater.
 
 Prima dell'estrazione un gate sullo stato salta il task quando `tid` è `end` (WARNING N01) o, per il plan-executor con piano a tag `<task>`, quando `tid` è vuoto o assente dal piano (ERROR N02): `info_next_task.md` riporta allora `TID: end` o `TID: (nessuno)` con il motivo e l'`ACTION` (§12.4).
 
@@ -517,6 +517,15 @@ Il benchmark integrato si basa sul pacchetto `TurboAI-Benchmark`:
   - `A_PLUS_B`: Canale B governa e controlla; Canale A esegue i task di codice.
 - **Convenzione di Naming:** Le cartelle di run vengono nominate riflettendo modello e versione (es. `TurboAI-Benchmark-Grok_4_6-turboai_1_0_4`).
 - **Regole Non Negoziabili:** I file in `GoldenFiles/Expected/` non si rigenerano mai automaticamente durante la run. Il primo task (T0.1) richiede sempre un assessment preliminare della coerenza della baseline prima di produrre codice.
+---
+
+### 8.5 Benchmark M6: Baseline Monolitica vs Flusso Multi-Ruolo (`ContextBundler` `.NET 10`)
+
+In chiusura della milestone M6 è stato eseguito un benchmark riproducibile su `Tools/ContextBundler/` (`.NET 10`, `PublishAot=True`, report in `.ai-context/ZebraVerde/M6-benchmark-baseline-vs-ruoli.md`) confrontando la baseline monolitica (`d7394ed`, TurboAI `1.2.1`: `B = 12.067 B`, `C = 13.452 B`, `AB = 13.761 B` più lettura obbligatoria del piano intero `52.602 B` storici / `281.382 B` attuali) con il flusso multi-ruolo `1.5.2`:
+
+- **Set replicabile e 4 metriche:** definiti 4 task di prova standardizzati su `ContextBundler` (`CB-T1` `plan-executor`, `CB-T2` `prepare-expert-system`, `CB-T3` `documenter:<plug-in>`, `CB-T4` `expert-system`) misurati su consegna al primo tentativo (%), prompt per chiudere il task, byte ricorrenti (skill + metadati fissi di startup `11.455 B`) e interventi manuali richiesti.
+- **Esclusioni strutturali e snellimenti M6:** l'isolamento del task corrente rimuove `281.382 B` di piano dal contesto ricorrente di tutti i ruoli operativi (`plan-executor`, `documenter`, `prepare-expert-system`, `expert-system`, `bug-hunter-killer`). Lo snellimento applicato alle skill in `6.17` (`C/turbo-core.md` `-35,0%` a `11.416 B`, `B/turbo-core.md` `-28,8%` a `7.948 B`, `documenter.md` `-21,7%` a `2.003 B`, `prepare-expert-system.md` `-10,8%` a `2.474 B`, `expert-system.md` `-5,1%` a `1.106 B`) porta il solo peso `core + ruolo` sotto la baseline `d7394ed` per `documenter` (`-17,5%` B / `-0,2%` C), `prepare-expert-system` (`-13,6%` B), `expert-system` (`-25,0%` B / `-6,9%` C) e `bug-hunter-killer` (`-11,0%` B).
+- **Esito propedeutico a M7:** `plan-executor.md` (`9.212 B`; totale `core + ruolo` `17.160 B` su B e `20.628 B` su C) resta la voce singola più pesante nei task esecutivi. I criteri pronti per M7 prevedono confronti a parità di task (`CB-T1`..`CB-T4`), soglia byte ricorrenti `core + ruolo <= d7394ed` sui ruoli frequenti, riduzione mirata di `plan-executor.md` e nessuna regressione su `ToolsTests/` e contratti di canale.
 
 ---
 
@@ -610,7 +619,7 @@ Per limitare il consumo viene estratto dal documento di Piano-Multi-Task.md solo
 
 ## 12. Stato, Ruoli e Skill Modulari
 
-Questa sezione descrive ciò che esiste nel codice di `.turbo-ai/` (Milestone M2, M3, M4 e interventi TurboAI completati in M5 e nella Tranche 1 di M6; TDM 1.5.1).
+Questa sezione descrive ciò che esiste nel codice di `.turbo-ai/` (Milestone M2, M3, M4, interventi completati in M5 e chiusura completa di M6; TDM 1.5.2).
 
 ### 12.1 Stato di sessione: `tai-state.json` e comando `tais`
 
@@ -626,7 +635,7 @@ Questa sezione descrive ciò che esiste nel codice di `.turbo-ai/` (Milestone M2
 
 Chiave extra `tid-recover` (dopo le chiavi note): conserva il `tid` sospeso quando si entra in `bug-hunter-killer` (§12.5). Si valorizza con `enter-role bug-hunter-killer`, si svuota con `restore` e non si modifica a mano: lo cambiano solo `tais` e i comandi stampati da `plan-apply.py`.
 
-Lo scrive solo `tai-state.py` (v2.1, con verifica `S09`/`S10` per TDM 1.5 §7.1.6, direttamente o tramite `switch-skill.py`): scrittura atomica, UTF-8 senza BOM, LF; `set` scrive solo se lo stato risultante è valido. Gli script operativi in `.turbo-ai/temp/` invocano esplicitamente `.turbo-ai/artifacts/tai-state.py` (così come `.turbo-ai/artifacts/extract-next-task.py`). L'LLM non modifica mai `tai-state.json`: propone il comando e lo esegue l'utente.
+Lo scrive solo `tai-state.py` (v2.2, con verifica `S09`/`S10` per TDM 1.5 §7.1.6 e output `[TAI-OUTCOME]` compatto, direttamente o tramite `switch-skill.py`): scrittura atomica, UTF-8 senza BOM, LF; `set` scrive solo se lo stato risultante è valido. Gli script operativi in `.turbo-ai/temp/` invocano esplicitamente `.turbo-ai/artifacts/tai-state.py` (così come `.turbo-ai/artifacts/extract-next-task.py`). L'LLM non modifica mai `tai-state.json`: propone il comando e lo esegue l'utente.
 
 **Convenzione utente:** i comandi di stato si lanciano da PowerShell nella cartella `.turbo-ai` come `.\tais <comando>`.  
 `.turbo-ai/tais.cmd` è un wrapper che esegue `python "%~dp0artifacts\tai-state.py" %*`, propaga l'exit code e usa UTF-8 come gli altri `.cmd`. Senza argomenti stampa l'uso ed esce con 1. I messaggi rivolti all'utente (plan-apply e skill plan-executor) stampano `.\tais ...`.
@@ -673,16 +682,16 @@ Una riga `<include path="default/plan-common.md" />` da sola sulla riga viene so
 
 `switch-skill.py` (v2.1) propone i canali di `--list-channels` e scrive la scelta in `channel` con `tais set`; se lo stato manca lo crea con `role` `plan-executor`, `tid` e `solution-id` vuoti.
 
-Le skill di piano (`plan-common`, `plan-definer`, `plan-updater`, `plan-executor`) applicano la numerazione dei tid definita in TDM 1.4 (D1) — i task di una milestone partono da `M.1`, il terzo livello è riservato agli inserimenti (`3.1.1`), `M.0` è il task di definizione della milestone (D2) — e le regole di propagazione TDM 1.5 (`PROPAGATE TO`, §7.1.6). Sul Canale C, `turbo-core.md` (v2.4.1) integra il formato `<<<FILE path="..." bytes="..." sha256="...">>>`, la catena automatica del watcher, il rilevamento per capacità su Gemini (§0) e i marker `filename` per AI Studio (§6.7, `aistudio-rename.py` + `from-llm-watcher.py` v1.6).
+Le skill di piano (`plan-common`, `plan-definer`, `plan-updater`, `plan-executor`) applicano la numerazione dei tid definita in TDM 1.4 (D1) — i task di una milestone partono da `M.1`, il terzo livello è riservato agli inserimenti (`3.1.1`), `M.0` è il task di definizione della milestone (D2) — e le regole di propagazione TDM 1.5 (`PROPAGATE TO`, §7.1.6). Sul Canale C, `turbo-core.md` (v2.4.2; Canale B v3.1.2) integra il formato `<<<FILE path="..." bytes="..." sha256="...">>>`, la catena automatica del watcher, il rilevamento per capacità su Gemini (§0) e i marker `filename` per AI Studio (§6.7, `aistudio-rename.py` + `from-llm-watcher.py` v1.6).
 
 #### Mappa architetturale sintetica e plug-in `documenter`
 
 - **Mappa architetturale sintetica (`<component-root>/.ai-context/EXPERT_KB.md`):** le skill `prepare-expert-system` ed `expert-system` adottano un formato sintetico (< 150–200 righe) con adattamento multi-project e .NET, sezioni obbligatorie (identità/vincoli, grafo moduli/dipendenze, flusso dati/lifecycle, stato binario `[IMPLEMENTATO]` vs `[PIANIFICATO - NON ASSUMERE ESISTENTE]`, known issues) per contenere i token.
-- **Plug-in di `documenter`:** i plug-in risiedono in `.turbo-ai/aux-skills/documenters/<nome>.md` e sono scoperti dinamicamente; il front matter è facoltativo e il campo `description:` alimenta l'indice generato quando `documenter` è invocato senza plug-in. La skill base `skills/default/documenter.md` impone regole non indebolibili dai plug-in (nessun riferimento AI nella documentazione delle solution cliente; il Canale A non scrive in `Documentation/`). Plug-in disponibili: `database` e `bug-hunter-killer` (linee guida per documentare il ruolo, la sospensione con `tid-recover`, `restore` e il rientro via `plan-apply.py`; si invoca con `documenter:bug-hunter-killer`). I task documentali mappano un solo plug-in per task (`Role: documenter:<plug-in>`) con le relative doc-notes elencate sotto `##### Extra Startup Files`.
+- **Plug-in di `documenter`:** i plug-in risiedono in `.turbo-ai/aux-skills/documenters/<nome>.md` e sono scoperti dinamicamente; il front matter è facoltativo e il campo `description:` alimenta l'indice generato quando `documenter` è invocato senza plug-in. La skill base `skills/default/documenter.md` (v1.3.1) impone regole non indebolibili dai plug-in (nessun riferimento AI nella documentazione delle solution cliente; il Canale A non scrive in `Documentation/`), riconosce `Documentation/Specifiche/` e impone di dichiarare le parti di codice non ispezionate. Set completo dei 7 plug-in disponibili: `architecture` (architettura e confini), `bug-hunter-killer` (sospensione con `tid-recover`, `restore` e rientro via `plan-apply.py`), `database` (schema e tracciabilità al codice), `file-flows` (I/O su file/stream, encoding/EOL e gestione errori), `functional-specs` (specifiche funzionali invarianti e stack-agnostic in `Documentation/Specifiche/`), `security` (validazione input, path traversal, segreti, permessi e dipendenze) e `technical-specs` (specifiche tecniche legate allo stack, build/publish/test e debito di porting in `Documentation/Specifiche/`). I task documentali mappano un solo plug-in per task (`Role: documenter:<plug-in>`) con le relative doc-notes elencate sotto `##### Extra Startup Files`.
 
 ### 12.4 Avvio sessione e osservabilità `[TAI-OUTCOME]`
 
-`aaa-startup-llm-session.cmd` (v1.6) verifica stato e canale (`startup-llm-session.py --check-state`, exit 3 se mancano o non sono validi: richiama `switch-skill.cmd`), ruota la history, avvia i watcher e lancia `startup-llm-session.py` (v2.7), che:
+`aaa-startup-llm-session.cmd` (v1.6) verifica stato e canale (`startup-llm-session.py --check-state`, exit 3 se mancano o non sono validi: richiama `switch-skill.cmd`), ruota la history, avvia i watcher e lancia `startup-llm-session.py` (v2.8), che:
 
 1. scrive `info_git.txt`;
 2. legge lo stato (schema non valido: diagnostica `S01`);
@@ -691,7 +700,7 @@ Le skill di piano (`plan-common`, `plan-definer`, `plan-updater`, `plan-executor
 5. scrive `info_Changelog.md` con l'ultima sezione del changelog;
 6. compone il manifest e invoca ContextBundler. Il manifest contiene la governance, `info_git.txt`, `info_Changelog.md`, `info_next_task.md`, le skill materializzate (core, poi ruolo), il piano attivo per plan-definer e plan-updater, l'handoff `.ai-context/temp/for-plan-updater.md` per plan-updater se esiste, e gli Extra Startup Files del task.
 
-`tai-state.py` e `startup-llm-session.py` tracciano in modo deterministico verso `ToLlm.txt` l'esito delle operazioni critiche con righe `[TAI-OUTCOME]`, riportando stato, exit code, eventuali diagnostiche `Sxx`/`Nxx` e dettagli utili al monitoraggio e ai watcher.
+`tai-state.py` (v2.2) e `startup-llm-session.py` (v2.8) tracciano in modo deterministico verso `ToLlm.txt` l'esito delle operazioni critiche con righe `[TAI-OUTCOME]` compatte (rimossa la seconda riga ridondante `status=OK diag=none`, mantenendo il tracciamento esplicito per `WARNING`/`ERROR`/`REFUSED`/`INVALID` e codici `Sxx`/`Nxx`). `tail-watch.py` (v1.5) gestisce lo streaming di `ToLlm.txt` con buffering a riga completa per chunk spezzati, decodifica UTF-8 incrementale ed evidenziazione ANSI per stati `OK`/`PASS`, warning, errori/`FAIL`, intestazioni `PROSSIMO PASSO:` e comandi `.\tais`/`git`.
 
 ### 12.5 Ciclo del `tid` e task M.0
 
@@ -751,11 +760,12 @@ Le skill di piano riportano per esteso questo flusso. `plan-executor` non includ
 - `00-Indice-Documentazione.md`: indice unico, senza indici paralleli.
 - `Changelog.md`.
 - Documenti numerati `nn-<Argomento>.md`.
+- `Specifiche/`: sottocartella dedicata alle specifiche funzionali invarianti (`01-Specifiche-Funzionali.md` e allegati `01A`..`01C`) e alle specifiche tecniche legate allo stack (`02-Specifiche-Tecniche.md` e allegati `02A`..`02B`), adottata in M6 per `Tools/ContextBundler/ContextBundler/Documentation/Specifiche/`.
 
 #### Propagazione automatica dei valori tra task (TDM 1.5)
 
 - In TDM 1.5 il piano dichiara `PROPAGATE TO <tid>[, <tid>...]`, mentre i valori reali risiedono in `.ai-context/propagated/<plan-alias>-<tid>.md` (§7.1.6, `.ai-context/spec/tdm-1.5-propagazione.md`).
-- `tai-state.py` v2.1 (`advance`) verifica la presenza dei valori propagati verso destinazioni ancora aperte (`S09`/`S10`) e `startup-llm-session.py` v2.7 li inietta in `info_next_task.md` sotto `##### Ereditato dai task chiusi`.
+- `tai-state.py` v2.2 (`advance`) verifica la presenza dei valori propagati verso destinazioni ancora aperte (`S09`/`S10`) e `startup-llm-session.py` v2.8 li inietta in `info_next_task.md` sotto `##### Ereditato dai task chiusi`.
 
 ### 12.6 Tag di commit
 

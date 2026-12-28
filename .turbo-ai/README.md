@@ -2,8 +2,8 @@
 title: Readme - Manuale Utente & Architettura TurboAI
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.6
-versione-turbo-ai: 1.5.2-alpha
+version: 1.7
+versione-turbo-ai: 1.5.2
 updated: 2026-12-28
 license: MIT
 ---
@@ -32,11 +32,11 @@ Per avviare una sessione TurboAI, eseguire `aaa-startup-llm-session.cmd` dalla c
 Lo script apre automaticamente due finestre di supporto:
 
 - **`from-llm-watcher.cmd`** — monitora la cartella Downloads in attesa di uno zip `FromLlm-*` (o di uno script `FromC-*` per il Canale C); quando lo trova, lo elabora automaticamente generando il context-out corrispondente.
-- **`tail-watch.cmd`** — mostra in tempo reale il log/output corrente, per seguire l'elaborazione senza dover aprire manualmente i file di log.
+- **`tail-watch.cmd`** — mostra in tempo reale il log/output corrente (`tail-watch.py` v1.5 con buffering a riga UTF-8 ed evidenziazione ANSI di stati `OK`/`PASS`, warning, errori, `PROSSIMO PASSO:` e comandi `.\tais`/`git`), con output compatto `[TAI-OUTCOME]` in `ToLlm.txt`.
 
 Entrambe le finestre restano aperte per tutta la sessione di lavoro.
 
-All'avvio lo script rigenera `.ai-context/info_start_session/` (stato git, ultima sezione del changelog, `info_next_task.md`) e il bundle di avvio. Le skill del canale e del ruolo indicati in `tai-state.json` (`turbo-core` più la skill del ruolo) vengono materializzate da `skills/` in `info_start_session/info_skill_*.md`, con le direttive `<include path="..." />` espanse. Se l'estrazione del task segnala anomalie o la fase transitoria `<next_task>`, le righe `[TAI-DIAG]` compaiono in `ToLlm.txt` e in coda a `info_next_task.md`, nel blocco `TAI-DIAGNOSTICS`.
+All'avvio lo script rigenera `.ai-context/info_start_session/` (stato git, ultima sezione del changelog, `info_next_task.md` incluso eventuale blocco `##### Ereditato dai task chiusi`) e il bundle di avvio. Le skill del canale e del ruolo indicati in `tai-state.json` (`turbo-core` più la skill del ruolo) vengono materializzate da `skills/` in `info_start_session/info_skill_*.md`, con le direttive `<include path="..." />` espanse. Se l'estrazione del task segnala anomalie o la fase transitoria `<next_task>`, le righe `[TAI-DIAG]` compaiono in `ToLlm.txt` e in coda a `info_next_task.md`, nel blocco `TAI-DIAGNOSTICS`.
 
 Al primo avvio:
 - se `.ai-context/tai-state.json` manca o il `channel` non è valido, viene richiesta la selezione della skill tramite `switch-skill.cmd`;
@@ -71,7 +71,7 @@ context-request-<descrizione>.md
 
 Download: Scaricare il file context-request-*.md fornito dall'LLM.
 
-Elaborazione automatica: Il daemon watcher (from-llm-watcher) rileva il file nella cartella Downloads e avvia l'orchestratore (process-from-llm), che invoca ContextBundler.exe.
+Elaborazione automatica: Il daemon watcher (from-llm-watcher) rileva il file nella cartella Downloads e avvia l'orchestratore (process-from-llm), che invoca `ContextBundler.exe` (v1.6: rifiuta path radicati/esterni, segnala `# ExcludedEntries` e `# SecretWarnings` senza esporre segreti, exit code 2 con entry escluse).
 
 Output generato: Viene creato automaticamente il file context-out-<descrizione>.md dentro la cartella .turbo-ai.
 
@@ -131,7 +131,8 @@ Layout delle Utility
   ├── genera-zip.cmd         # Converte context-out-*.md in FromLlm-*.zip
   ├── purga-output.cmd       # Svuota la cartella output/ dagli ZIP generati
   ├── tais.cmd               # Wrapper per tai-state.py (comandi di stato: show, advance, enter-role, …)
-  ├── aux-skills/            # Micro-skill ausiliarie per LLM (es. conversione piano `<next_task>` -> `<task tid>`)
+  ├── aux-skills.cmd         # Menu interattivo per copiare una micro-skill da aux-skills/ in Downloads
+  ├── aux-skills/            # Micro-skill ausiliarie e plug-in documenter (documenters/: architecture, bug-hunter-killer, database, file-flows, functional-specs, security, technical-specs)
   ├── skills/                # Skill per canale e ruolo (default/ + override per canale), materializzate all'avvio in .ai-context/info_start_session/
   ├── artifacts/
   │   ├── unbundler.py       # Motore di decompressione bundle (Format v3 e legacy)
@@ -167,7 +168,9 @@ Guida rapida all'uso di genera-zip.cmd:
 
 - info_next_task.md: estratto del task corrente, con eventuale blocco TAI-DIAGNOSTICS; generato all'avvio in `.ai-context/info_start_session/`.
 
-- tai-state.json: stato di sessione in `.ai-context/` (`channel`, `role`, `tid`, `role-recover`, `solution-id`), gestito con `tais` (vedi TDM §12).
+- tai-state.json: stato di sessione in `.ai-context/` (`channel`, `role`, `tid`, `role-recover`, `solution-id`, eventuale `tid-recover`), gestito con `tais` (vedi TDM §12).
+
+- doc-notes / propagated / EXPERT_KB.md: in `.ai-context/doc-notes/<Alias>-<tid>.md` (archiviate in `processed/` dopo il consumo), `.ai-context/propagated/<plan-alias>-<tid>.md` (`PROPAGATE TO`) e `<component-root>/.ai-context/EXPERT_KB.md`.
 
 ## 9. Licenza & Note Legali
 

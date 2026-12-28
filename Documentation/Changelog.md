@@ -11,7 +11,25 @@ updated: 2026-12-28
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
 
-## [Unreleased]
+## [1.5.2] - 2026-12-28
+
+### Added
+
+- [ZebraVerde-6.9] Nuovi plug-in tecnici per `documenter` in `.turbo-ai/aux-skills/documenters/`: `architecture.md`, `file-flows.md` e `security.md`, con tracciabilità esplicita al codice e dichiarazione delle parti non ispezionate; aggiornati `.turbo-ai/README.md` (`1.5.2-alpha`) e `ToolsTests/UnitTests/StartupSkills/test_startup_skills.py`
+- [ZebraVerde-6.10] Plug-in di specifica per `documenter` in `.turbo-ai/aux-skills/documenters/`: `functional-specs.md` (specifiche funzionali invarianti e stack-agnostic) e `technical-specs.md` (specifiche tecniche dipendenti dallo stack, build/publish e debito per porting), con riconoscimento di `Documentation/Specifiche/` in `.turbo-ai/skills/default/documenter.md` e test in `test_startup_skills.py`
+- [ZebraVerde-6.11] Documentazione architetturale completa di ContextBundler (`Tools/ContextBundler/ContextBundler/Documentation/02-Architettura.md`), allineamento di `00-Indice-Documentazione.md` e puntatori in `Tools/ContextBundler/.ai-context/EXPERT_KB.md`
+- [ZebraVerde-6.12] Documentazione dei flussi file di ContextBundler (`Tools/ContextBundler/ContextBundler/Documentation/03-Flussi-File.md`) con mappatura I/O, gestione encoding/BOM/EOL, `SmartAssFileResolver` e criteri binari (`8000` byte / `0x00`), allineamento di `00-Indice-Documentazione.md` e puntatori in `EXPERT_KB.md`
+- [ZebraVerde-6.13] Documentazione di sicurezza di ContextBundler (`Tools/ContextBundler/ContextBundler/Documentation/04-Sicurezza.md`) su validazione input, path traversal (`TryResolveInsideRoot` e limite junction/symlink), euristica `SecretScanner`, esecuzione `git` e superficie dipendenze, con aggiornamento di `00-Indice-Documentazione.md` e puntatori in `EXPERT_KB.md`
+- [ZebraVerde-6.14] Specifiche funzionali di ContextBundler in `Tools/ContextBundler/ContextBundler/Documentation/Specifiche/`: `01-Specifiche-Funzionali.md`, `01A-Contratto-Formato-Bundle-v3.md`, `01B-Diagnostiche-Warning-ExitCode.md` e `01C-Matrice-Tracciabilita-Funzionale.md`, con aggiornamento di `00-Indice-Documentazione.md` e puntatori in `EXPERT_KB.md`
+- [ZebraVerde-6.15] Specifiche tecniche di ContextBundler in `Tools/ContextBundler/ContextBundler/Documentation/Specifiche/`: `02-Specifiche-Tecniche.md`, `02A-Stack-Build-Publish-Test.md` e `02B-Debito-Tecnico-e-Porting.md` su `.NET 10`, `PublishAot=True`, build/publish e debito tecnico di porting, con aggiornamento di `00-Indice-Documentazione.md` e puntatori in `EXPERT_KB.md`
+- [ZebraVerde-6.17] Report di benchmark M6 (`.ai-context/ZebraVerde/M6-benchmark-baseline-vs-ruoli.md`) tra baseline monolitica (`d7394ed`, TurboAI `1.2.1`) e flusso multi-ruolo su `ContextBundler` `.NET 10`, con set replicabile `CB-T1`..`CB-T4` e criteri di confronto per M7
+
+### Changed
+
+- [ZebraVerde-6.9] Esteso il plug-in `.turbo-ai/aux-skills/documenters/database.md` con tracciabilità al codice, output `nn-<Argomento>.md` e dichiarazione esplicita dell'ambito non ispezionato
+- [ZebraVerde-6.16] `tail-watch.py` v1.5 con evidenziazione ANSI a riga completa (`OK`/`PASS`, warning, errori/`FAIL`, `PROSSIMO PASSO:`, comandi `.\tais`/`git`), buffering su chunk spezzati e decodifica UTF-8 incrementale (`ToolsTests/UnitTests/TailWatch/test_tail_watch.py`); `startup-llm-session.py` v2.8 e `tai-state.py` v2.2 rimuovono la riga ridondante `[TAI-OUTCOME] ... status=OK diag=none` mantenendo espliciti `WARNING`/`ERROR`/`REFUSED`/`INVALID` e codici `Sxx`/`Nxx`
+- [ZebraVerde-6.17] Snellimento delle skill operative senza perdita di contratti: `C/turbo-core.md` (`2.4.1` -> `2.4.2`, `-35,0%`), `B/turbo-core.md` (`3.1.1` -> `3.1.2`, `-28,8%`), `documenter.md` (`1.3.0` -> `1.3.1`, `-21,7%`), `prepare-expert-system.md` (`1.3.1` -> `1.3.2`, `-10,8%`) ed `expert-system.md` (`1.3.0` -> `1.3.1`, `-5,1%`)
+- [ZebraVerde-6.18] Taglio release `TurboAI 1.5.2` a chiusura di M6: allineati `.turbo-ai/README.md` (`versione-turbo-ai: 1.5.2`), `.turbo-ai/docs/TurboAI.md` (`TDM-version: 1.5.2`, §8.5, §12) e archiviate le doc-notes della Tranche 2 (`ZebraVerde-6.9.md`–`ZebraVerde-6.17.md`) in `.ai-context/doc-notes/processed/`
 
 ## [1.5.1] - 2026-12-28
 
