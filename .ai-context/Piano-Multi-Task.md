@@ -2845,3 +2845,34 @@ Intestazione: M7 — Caso di Studio `ContextBundler` (.NET 11 Native AOT / C# 15
 - .ai-context/spec/tdm-1.4-numerazione-m0.md
 - .ai-context/spec/tdm-1.5-propagazione.md
 </task>
+
+### Watcher AI Studio (*.x-python) e bonifica test_tw_writer
+<task tid="7.1">
+7.1 - Estensione watcher AI Studio per file .x-python e bonifica test_tw_writer
+
+Objective: estendere il watcher dei download per riconoscere ed elaborare solo i file `Generated File *.x-python` generati da AI Studio (escludendo `.octet-stream` o euristiche generiche) e allineare `ToolsTests/UnitTests/test-tw-writer.py` (rinomina in `test_tw_writer.py` o rimozione se obsoleto), preservando i 168 test esistenti.
+Risk: R2. Dependencies: 7.0. Doc impact: note
+
+Target Paths:
+- .turbo-ai/artifacts/from-llm-watcher.py
+- .turbo-ai/artifacts/aistudio-rename.py
+- ToolsTests/UnitTests/test-tw-writer.py
+
+Actions:
+1. Verificare con `rg` e `context-request` mirate il watcher dei download e il modulo di rinomina AI Studio; aggiungere il riconoscimento esplicito per `Generated File *.x-python` senza introdurre `.octet-stream` né euristiche generiche.
+2. Verificare `ToolsTests/UnitTests/test-tw-writer.py` (escluso dal discovery per i trattini nel nome): rinominarlo in `test_tw_writer.py` (con test validi) oppure rimuoverlo se obsoleto, mantenendo verdi i 168 test esistenti.
+3. Scrivere `.ai-context/doc-notes/ZebraVerde-7.1.md` (max 15 righe, formato D4).
+
+Acceptance criteria:
+- Solo `Generated File *.x-python` viene riconosciuto come nuovo candidato AI Studio; `.octet-stream` e euristiche generiche restano esclusi.
+- Discovery dei test unitari senza debito su `test-tw-writer.py` e 168+ test verdi.
+- `.ai-context/doc-notes/ZebraVerde-7.1.md` inclusa nello ZIP di chiusura.
+
+Out of scope: upgrade di `ContextBundler` a `.NET 11` / `C# 15`, modifica del perimetro di M7 (che resta in bozza e partirà da `7.2` in poi).
+Rollback: `git restore` dei file modificati e rimozione della doc-note.
+
+##### Extra Startup Files
+- .turbo-ai/artifacts/from-llm-watcher.py
+- .turbo-ai/artifacts/aistudio-rename.py
+- ToolsTests/UnitTests/test-tw-writer.py
+</task>
