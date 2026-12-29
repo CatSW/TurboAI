@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.1
+# Version 1.2
 """Tests for plan-definer / plan-updater skills, the handoff manifest and plan-apply.py.
 
 Run: python -m unittest ToolsTests/UnitTests/PlanRoles/test_plan_roles.py   (or pytest)
@@ -35,7 +35,7 @@ def _find_root() -> Path:
 ROOT = _find_root()
 ART = ROOT / ".turbo-ai" / "artifacts"
 SKILLS = ROOT / ".turbo-ai" / "skills"
-TOOLS = ("plan-apply.py", "extract-next-task.py", "tai-state.py", "startup-llm-session.py")
+TOOLS = ("plan-apply.py", "extract-next-task.py", "tai-state.py", "startup-llm-session.py", "propagated.py")
 
 
 def _load(mod_name: str, file_name: str):
@@ -191,6 +191,12 @@ class SkillMaterializationTests(unittest.TestCase):
         body = files["info_skill_plan-updater.md"]
         self.assertIn("git commit", body)
         self.assertIn("never amend", body)
+
+    def test_plan_definer_defaults_to_root_plan_and_archive_previous(self):
+        _res, files = self._materialize("plan-definer")
+        body = files["info_skill_plan-definer.md"]
+        self.assertIn(".ai-context/Piano-Multi-Task.md", body)
+        self.assertIn("--archive-previous", body)
 
     def test_executor_has_deviation_handoff(self):
         _res, files = self._materialize("plan-executor")
@@ -501,6 +507,201 @@ class PlanApplyTests(unittest.TestCase):
         r = sol.apply("--edits", sol.edits([]), "-m", raw)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn('Line1 Line2 \\"quoted\\" \\\\ path', r.stdout)
+
+
+
+    def test_init_archive_previous_reuses_default_plan_with_folder_and_propagated(self):
+        sol = Solution(self.tmp)
+        old_plan = PLAN
+        new_plan = PLAN.replace("Title: First", "Title: NewFirst")
+        sol.plan.write_text(old_plan, encoding="utf-8", newline="\n")
+        sol.write_governance(alias="ZebraVerde", plan_rel=".ai-context/Piano-Multi-Task.md")
+
+        alias_dir = sol.root / ".ai-context" / "ZebraVerde"
+        (alias_dir / "sub").mkdir(parents=True)
+        (alias_dir / "notes.md").write_text("note", encoding="utf-8", newline="\n")
+        (alias_dir / "sub" / "extra.md").write_text("extra", encoding="utf-8", newline="\n")
+
+        prop_dir = sol.root / ".ai-context" / "propagated"
+        prop_dir.mkdir(parents=True)
+        (prop_dir / "zebra-verde-1.1.md").write_text("tid: 1.1\n", encoding="utf-8", newline="\n")
+        (prop_dir / "zebra-verde-2.0.md").write_text("tid: 2.0\n", encoding="utf-8", newline="\n")
+        (prop_dir / "altro-piano-1.0.md").write_text("tid: 1.0\n", encoding="utf-8", newline="\n")
+
+        cand = sol.write_temp("plan-candidate.md", new_plan)
+        r = sol.apply("--plan", ".ai-context/Piano-Multi-Task.md", "--candidate", cand,
+                      "--message", "Inizializzazione nuovo piano", "--init", "--archive-previous")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(sol.plan.read_text(encoding="utf-8"), new_plan)
+        self.assertFalse((sol.root / cand).exists())
+
+        archived_plan = sol.root / ".ai-context" / "PianiCompletati" / "Piano-Multi-Task-ZebraVerde.md"
+        self.assertEqual(archived_plan.read_text(encoding="utf-8"), old_plan)
+        self.assertFalse(alias_dir.exists())
+        self.assertEqual((sol.root / ".ai-context" / "PianiCompletati" / "ZebraVerde" / "notes.md").read_text(encoding="utf-8"), "note")
+        self.assertEqual((sol.root / ".ai-context" / "PianiCompletati" / "ZebraVerde" / "sub" / "extra.md").read_text(encoding="utf-8"), "extra")
+
+        self.assertFalse((prop_dir / "zebra-verde-1.1.md").exists())
+        self.assertFalse((prop_dir / "zebra-verde-2.0.md").exists())
+        self.assertTrue((prop_dir / "altro-piano-1.0.md").is_file())
+        self.assertTrue((sol.root / ".ai-context" / "PianiCompletati" / "ZebraVerde" / "propagated" / "zebra-verde-1.1.md").is_file())
+        self.assertTrue((sol.root / ".ai-context" / "PianiCompletati" / "ZebraVerde" / "propagated" / "zebra-verde-2.0.md").is_file())
+
+        self.assertIn(".\\tais set --role plan-executor --role-recover= --tid 1.0", r.stdout)
+        self.assertIn('git commit -m "[TAI-<alias>-1.0] - Inizializzazione nuovo piano"', r.stdout)
+        git_add_line = next(line for line in r.stdout.splitlines() if line.strip().startswith("git add "))
+        for expected in (
+            ".ai-context/Piano-Multi-Task.md",
+            ".ai-context/SOLUTION_GOVERNANCE.md",
+            ".ai-context/tai-state.json",
+            ".ai-context/PianiCompletati/Piano-Multi-Task-ZebraVerde.md",
+            ".ai-context/ZebraVerde/notes.md",
+            ".ai-context/ZebraVerde/sub/extra.md",
+            ".ai-context/PianiCompletati/ZebraVerde/notes.md",
+            ".ai-context/PianiCompletati/ZebraVerde/sub/extra.md",
+            ".ai-context/propagated/zebra-verde-1.1.md",
+            ".ai-context/propagated/zebra-verde-2.0.md",
+            ".ai-context/PianiCompletati/ZebraVerde/propagated/zebra-verde-1.1.md",
+            ".ai-context/PianiCompletati/ZebraVerde/propagated/zebra-verde-2.0.md",
+        ):
+            self.assertIn(expected, git_add_line)
+
+    def test_init_archive_previous_old_plan_inside_alias_subfolder(self):
+        for with_extra in (True, False):
+            with self.subTest(with_extra=with_extra), tempfile.TemporaryDirectory() as subtmp:
+                sol = Solution(subtmp)
+                sol.plan.unlink()  # old plan lives inside .ai-context/AlphaBeta/
+                old_dir = sol.root / ".ai-context" / "AlphaBeta"
+                old_dir.mkdir(parents=True)
+                old_plan_path = old_dir / "Piano-Multi-Task.md"
+                old_plan_path.write_text(PLAN, encoding="utf-8", newline="\n")
+                if with_extra:
+                    (old_dir / "report.md").write_text("report", encoding="utf-8", newline="\n")
+                sol.write_governance(alias="AlphaBeta", plan_rel=".ai-context/AlphaBeta/Piano-Multi-Task.md")
+
+                new_plan = PLAN.replace("Title: First", "Title: NextPlan")
+                cand = sol.write_temp("plan-candidate.md", new_plan)
+                r = sol.apply("--candidate", cand, "--init", "--archive-previous")
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(sol.plan.read_text(encoding="utf-8"), new_plan)
+                self.assertFalse(old_dir.exists())
+                archived_plan = sol.root / ".ai-context" / "PianiCompletati" / "Piano-Multi-Task-AlphaBeta.md"
+                self.assertEqual(archived_plan.read_text(encoding="utf-8"), PLAN)
+                self.assertFalse((sol.root / ".ai-context" / "PianiCompletati" / "AlphaBeta" / "Piano-Multi-Task.md").exists())
+
+                git_add_line = next(line for line in r.stdout.splitlines() if line.strip().startswith("git add "))
+                self.assertIn(".ai-context/AlphaBeta/Piano-Multi-Task.md", git_add_line)
+                self.assertIn(".ai-context/PianiCompletati/Piano-Multi-Task-AlphaBeta.md", git_add_line)
+                self.assertIn(".ai-context/Piano-Multi-Task.md", git_add_line)
+                if with_extra:
+                    self.assertTrue((sol.root / ".ai-context" / "PianiCompletati" / "AlphaBeta" / "report.md").is_file())
+                    self.assertIn(".ai-context/AlphaBeta/report.md", git_add_line)
+                    self.assertIn(".ai-context/PianiCompletati/AlphaBeta/report.md", git_add_line)
+                else:
+                    self.assertFalse((sol.root / ".ai-context" / "PianiCompletati" / "AlphaBeta").exists())
+
+    def test_init_archive_previous_without_subfolder_or_propagated(self):
+        sol = Solution(self.tmp)
+        sol.write_governance(alias="SoloPiano", plan_rel=".ai-context/Piano-Multi-Task.md")
+        new_plan = PLAN.replace("Title: First", "Title: Fresh")
+        cand = sol.write_temp("plan-candidate.md", new_plan)
+        r = sol.apply("--plan", ".ai-context/Piano-Multi-Task.md", "--candidate", cand, "--init", "--archive-previous")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(sol.plan.read_text(encoding="utf-8"), new_plan)
+        self.assertEqual(
+            (sol.root / ".ai-context" / "PianiCompletati" / "Piano-Multi-Task-SoloPiano.md").read_text(encoding="utf-8"),
+            PLAN,
+        )
+        self.assertFalse((sol.root / ".ai-context" / "PianiCompletati" / "SoloPiano").exists())
+        git_add_line = next(line for line in r.stdout.splitlines() if line.strip().startswith("git add "))
+        self.assertIn(".ai-context/Piano-Multi-Task.md", git_add_line)
+        self.assertIn(".ai-context/PianiCompletati/Piano-Multi-Task-SoloPiano.md", git_add_line)
+
+    def test_init_archive_previous_missing_governance_alias_or_plan_aborts(self):
+        cases = ("no_gov", "no_alias", "no_file", "missing_old_plan", "without_init")
+        for case in cases:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as subtmp:
+                sol = Solution(subtmp)
+                cand = sol.write_temp("plan-candidate.md", PLAN.replace("Title: First", "Title: New"))
+                if case == "no_alias":
+                    (sol.root / ".ai-context" / "SOLUTION_GOVERNANCE.md").write_text(
+                        "# Gov\n\n## Active Plan\n- File: `.ai-context/Piano-Multi-Task.md`\n",
+                        encoding="utf-8", newline="\n",
+                    )
+                elif case == "no_file":
+                    (sol.root / ".ai-context" / "SOLUTION_GOVERNANCE.md").write_text(
+                        "# Gov\n\n## Active Plan\n- Alias: ZebraVerde\n",
+                        encoding="utf-8", newline="\n",
+                    )
+                elif case == "missing_old_plan":
+                    sol.write_governance(alias="ZebraVerde", plan_rel=".ai-context/Piano-Multi-Task.md")
+                    sol.plan.unlink()
+                elif case == "without_init":
+                    sol.write_governance(alias="ZebraVerde", plan_rel=".ai-context/Piano-Multi-Task.md")
+
+                args = ["--candidate", cand, "--archive-previous"]
+                if case != "without_init":
+                    args.append("--init")
+                r = sol.apply(*args)
+                self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertTrue((sol.root / cand).is_file())
+                self.assertFalse((sol.root / ".ai-context" / "PianiCompletati").exists())
+                if case != "missing_old_plan":
+                    self.assertEqual(sol.plan.read_text(encoding="utf-8"), PLAN)
+
+    def test_init_archive_previous_destination_conflicts_abort_cleanly(self):
+        for conflict in ("plan_exists", "alias_dir_exists", "prop_exists", "new_target_exists"):
+            with self.subTest(conflict=conflict), tempfile.TemporaryDirectory() as subtmp:
+                sol = Solution(subtmp)
+                sol.write_governance(alias="ZebraVerde", plan_rel=".ai-context/Piano-Multi-Task.md")
+                alias_dir = sol.root / ".ai-context" / "ZebraVerde"
+                alias_dir.mkdir(parents=True)
+                (alias_dir / "notes.md").write_text("note", encoding="utf-8", newline="\n")
+                prop_dir = sol.root / ".ai-context" / "propagated"
+                prop_dir.mkdir(parents=True)
+                (prop_dir / "zebra-verde-1.1.md").write_text("tid: 1.1\n", encoding="utf-8", newline="\n")
+
+                completed = sol.root / ".ai-context" / "PianiCompletati"
+                target_rel = ".ai-context/Piano-Multi-Task.md"
+                if conflict == "plan_exists":
+                    completed.mkdir(parents=True)
+                    (completed / "Piano-Multi-Task-ZebraVerde.md").write_text("existing", encoding="utf-8")
+                elif conflict == "alias_dir_exists":
+                    (completed / "ZebraVerde").mkdir(parents=True)
+                elif conflict == "prop_exists":
+                    (completed / "ZebraVerde" / "propagated").mkdir(parents=True)
+                elif conflict == "new_target_exists":
+                    target_rel = ".ai-context/OtherPlan.md"
+                    (sol.root / target_rel).write_text("occupied", encoding="utf-8")
+
+                cand = sol.write_temp("plan-candidate.md", PLAN.replace("Title: First", "Title: New"))
+                r = sol.apply("--plan", target_rel, "--candidate", cand, "--init", "--archive-previous")
+                self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(sol.plan.read_text(encoding="utf-8"), PLAN)
+                self.assertTrue((alias_dir / "notes.md").is_file())
+                self.assertTrue((prop_dir / "zebra-verde-1.1.md").is_file())
+                self.assertTrue((sol.root / cand).is_file())
+
+    def test_init_archive_previous_dry_run_leaves_everything_untouched(self):
+        sol = Solution(self.tmp)
+        sol.write_governance(alias="ZebraVerde", plan_rel=".ai-context/Piano-Multi-Task.md")
+        alias_dir = sol.root / ".ai-context" / "ZebraVerde"
+        alias_dir.mkdir(parents=True)
+        (alias_dir / "notes.md").write_text("note", encoding="utf-8", newline="\n")
+        prop_dir = sol.root / ".ai-context" / "propagated"
+        prop_dir.mkdir(parents=True)
+        (prop_dir / "zebra-verde-1.1.md").write_text("tid: 1.1\n", encoding="utf-8", newline="\n")
+
+        cand = sol.write_temp("plan-candidate.md", PLAN.replace("Title: First", "Title: New"))
+        r = sol.apply("--plan", ".ai-context/Piano-Multi-Task.md", "--candidate", cand, "--init", "--archive-previous", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(sol.plan.read_text(encoding="utf-8"), PLAN)
+        self.assertTrue((alias_dir / "notes.md").is_file())
+        self.assertTrue((prop_dir / "zebra-verde-1.1.md").is_file())
+        self.assertTrue((sol.root / cand).is_file())
+        self.assertFalse((sol.root / ".ai-context" / "PianiCompletati").exists())
+        git_add_line = next(line for line in r.stdout.splitlines() if line.strip().startswith("git add "))
+        self.assertIn(".ai-context/PianiCompletati/Piano-Multi-Task-ZebraVerde.md", git_add_line)
 
 
 if __name__ == "__main__":

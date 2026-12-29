@@ -1,7 +1,7 @@
 ---
 title: plan-definer
-version: 1.4.1
-updated: 2026-12-27
+version: 1.5.0
+updated: 2026-12-29
 audience: LLM
 mode: Role plan-definer
 ---
@@ -13,7 +13,7 @@ mode: Role plan-definer
 ## Entry
 
 - A missing plan or `E09`/`E10` diagnostics are the expected state here: ignore their `ACTION` (switch to plan-updater).
-- If a completed plan exists, tell the user to move it to `.ai-context/PianiCompletati/` before activating the new one.
+- If a completed active plan exists in `.ai-context/SOLUTION_GOVERNANCE.md` (`## Active Plan`), include `--archive-previous` in `plan-apply.py --init`: the tool archives it into `.ai-context/PianiCompletati/` (along with any `.ai-context/<old-alias>/` and `.ai-context/propagated/<old-plan-alias>-*.md`) before writing the new plan; omit `--archive-previous` only when initializing a first plan with no active plan in governance.
 
 ## Definition protocol
 
@@ -26,9 +26,9 @@ mode: Role plan-definer
 
 ## Delivery and closure
 
-- ZIP `FromLlm-plan-<alias>.zip`: the plan candidate at `.ai-context/temp/plan-candidate.md` plus `.turbo-ai/temp/FromLlm-plan-<alias>.py` (template below, only `<plan path>` changes). Plan path: `.ai-context/<alias>/Piano-Multi-Task.md`, or the path set in governance.
-- The tool validates, writes the plan, removes the candidate and prints the exact `.\tais set` command (`plan-executor`, first `tid`, empty `role-recover`). Never write `tai-state.json` yourself.
-- Ask the user to set `## Active Plan` (`File`, `Alias`) in `.ai-context/SOLUTION_GOVERNANCE.md`, run the printed `.\tais set` command, and then run the printed `git add` and `git commit` in one commit (including the new plan, `.ai-context/SOLUTION_GOVERNANCE.md` and `.ai-context/tai-state.json`; never amend).
+- ZIP `FromLlm-plan-<alias>.zip`: the plan candidate at `.ai-context/temp/plan-candidate.md` plus `.turbo-ai/temp/FromLlm-plan-<alias>.py` (template below; keep `--archive-previous` when an outgoing active plan is in governance, omit it only if none exists). Default plan path: `.ai-context/Piano-Multi-Task.md` (outside `<alias>/`), unless governance specifies another path.
+- The tool validates, archives any previous plan (with `--archive-previous`), writes the new plan, removes the candidate and prints the exact `.\tais set` command (`plan-executor`, first `tid`, empty `role-recover`). Never write `tai-state.json` yourself.
+- Ask the user to set `## Active Plan` (`File`, `Alias`) in `.ai-context/SOLUTION_GOVERNANCE.md`, run the printed `.\tais set` command, and then run the printed `git add` and `git commit` in one commit (including the new plan, any archived plan/folder/propagated files, `.ai-context/SOLUTION_GOVERNANCE.md` and `.ai-context/tai-state.json`; never amend).
 - Report the tool output in full.
 
 ```python
@@ -36,6 +36,6 @@ import os, subprocess, sys
 from pathlib import Path
 tool = Path(__file__).resolve().parent.parent / "artifacts" / "plan-apply.py"
 env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
-args = ["--plan", "<plan path>", "--candidate", ".ai-context/temp/plan-candidate.md", "--message", "Inizializzazione piano <alias>", "--init"]
+args = ["--plan", ".ai-context/Piano-Multi-Task.md", "--candidate", ".ai-context/temp/plan-candidate.md", "--message", "Inizializzazione piano <alias>", "--init", "--archive-previous"]
 sys.exit(subprocess.run([sys.executable, str(tool), *args], env=env).returncode)
 ```

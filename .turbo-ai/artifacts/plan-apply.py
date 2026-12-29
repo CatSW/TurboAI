@@ -1,24 +1,28 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.5
+# Version 1.6
 """
 Validate and apply a plan change, then print the tai-state command to run next.
 
 Usage:
-    plan-apply.py (--edits FILE | --candidate FILE) [--plan PATH] [--init]
+    plan-apply.py (--edits FILE | --candidate FILE) [--plan PATH] [--init] [--archive-previous]
                   [--tid X] [--message DESC] [--no-restore] [--allow-completed-changes] [--dry-run]
 
 All paths are relative to TurboAiWorkingRoot. --plan defaults to the governance
-Active Plan. --edits: JSON list of {old, new} applied in order, each `old` must
-occur exactly once at that point (an empty list only validates). --candidate: the
-complete new plan. --init: the plan does not exist yet (plan-definer).
+Active Plan (or .ai-context/Piano-Multi-Task.md with --init). --edits: JSON list
+of {old, new} applied in order, each `old` must occur exactly once at that point
+(an empty list only validates). --candidate: the complete new plan. --init: the
+plan does not exist yet (plan-definer). --archive-previous (with --init): archives
+the outgoing Active Plan (and any .ai-context/<old-alias>/ and
+.ai-context/propagated/<old-plan-alias>-*.md) into .ai-context/PianiCompletati/
+before writing the new plan.
 
 Order: build candidate -> extract-next-task diagnostics (0 errors) -> completed-task
-guard -> backup + atomic write -> remove candidate/edits file and the handoff ->
-print the `.\tais set`, `git add` and `git commit` commands. Any failure before the write leaves everything
-untouched. Output goes to stdout and to Downloads/ToLlm.txt (override: env
-TURBOAI_TOLLM_PATH).
+guard -> (optional archive-previous preflight) -> backup + atomic write -> remove
+candidate/edits file and the handoff -> print the `.\tais set`, `git add` and
+`git commit` commands. Any failure before the write leaves everything untouched.
+Output goes to stdout and to Downloads/ToLlm.txt (override: env TURBOAI_TOLLM_PATH).
 
 State command: a suspended task (`tid-recover`, set when bug-hunter-killer was entered)
 is never carried over: the printed command clears it, because the plan change ends the
@@ -36,10 +40,12 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 _HERE = Path(__file__).resolve().parent
 
@@ -47,10 +53,28 @@ HANDOFF_REL = ".ai-context/temp/for-plan-updater.md"
 BACKUP_REL = ".ai-context/temp/plan-prev.md"
 TEMP_DIR_REL = ".ai-context/temp"
 DEFAULT_PLAN_REL = ".ai-context/Piano-Multi-Task.md"
+GOVERNANCE_REL = ".ai-context/SOLUTION_GOVERNANCE.md"
+COMPLETED_DIR_REL = ".ai-context/PianiCompletati"
+PROPAGATED_DIR_REL = ".ai-context/propagated"
 DEFAULT_ROLE = "plan-executor"
 FINAL_ROLE = "prepare-expert-system"
 END_TID = "end"
 SUSPENDER_ROLE = "bug-hunter-killer"
+
+_COMP = r"(?:0|[1-9]\d*)"
+_TID_PAT = rf"{_COMP}(?:\.{_COMP})*"
+_ACTIVE_PLAN_RE = re.compile(r"^\s{0,3}#{1,6}\s+Active\s+Plan\s*$", re.IGNORECASE)
+_ANY_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+\S")
+_GOV_FIELD_RE = re.compile(r"^\s*(?:[-*+]\s+)?(?P<k>File|Alias)\s*[:=]\s*(?P<v>.+?)\s*$", re.IGNORECASE)
+_RESERVED_ALIAS_DIRS = {
+    "pianicompletati",
+    "propagated",
+    "temp",
+    "doc-notes",
+    "info_start_session",
+    "spec",
+    "canale-a",
+}
 
 TO_LLM_PATH = Path(os.environ.get("TURBOAI_TOLLM_PATH") or (Path.home() / "Downloads" / "ToLlm.txt"))
 
@@ -60,6 +84,24 @@ class ApplyError(Exception):
         super().__init__(message)
         self.message = message
         self.code = code
+
+
+@dataclass
+class ArchivePlan:
+    old_alias: str
+    old_plan_alias: str
+    old_plan_path: Path
+    old_plan_rel: str
+    dest_plan_path: Path
+    dest_plan_rel: str
+    old_alias_dir: Optional[Path]
+    dest_alias_dir: Optional[Path]
+    move_alias_dir: bool
+    cleanup_empty_alias_dir: bool
+    alias_file_moves: List[Tuple[str, str]]
+    prop_files: List[Path]
+    dest_prop_dir: Optional[Path]
+    prop_file_moves: List[Tuple[str, str]]
 
 
 def log(msg: str = "") -> None:
@@ -91,6 +133,21 @@ def _load_sibling(mod_name: str, file_name: str):
     return mod
 
 
+def _slugify_alias(alias: str) -> str:
+    if (_HERE / "propagated.py").is_file():
+        prop = _load_sibling("propagated", "propagated.py")
+        try:
+            return prop.slugify_alias(alias)
+        except ValueError as exc:
+            raise ApplyError(str(exc), 1) from exc
+    s = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "-", alias or "")
+    s = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", "-", s)
+    s = re.sub(r"[^A-Za-z0-9]+", "-", s).strip("-").lower()
+    if not s:
+        raise ApplyError(f"alias del piano non utilizzabile: {alias!r}", 1)
+    return s
+
+
 def discover_working_root(start: Path) -> Path:
     for candidate in (start, *start.parents):
         if (candidate / ".turbo-ai").is_dir() and (candidate / ".ai-context").is_dir():
@@ -108,6 +165,10 @@ def resolve_rel(root: Path, rel: str, what: str) -> Path:
     if not rel or rel.startswith("/") or re.match(r"^[A-Za-z]:", rel) or ".." in parts:
         raise ApplyError(f"{what}: path non valido (atteso relativo a TurboAiWorkingRoot): {rel!r}", 1)
     return root / rel
+
+
+def normalize_rel(rel: str) -> str:
+    return Path(rel.strip().replace("\\", "/")).as_posix()
 
 
 def read_text_nl(path: Path):
@@ -235,16 +296,19 @@ def format_git_path(rel: str) -> str:
     return f'"{rel}"' if any(ch.isspace() for ch in rel) else rel
 
 
-def build_commit_tag(ts, ent, state: dict, root: Path, tag_tid: str) -> str:
+def build_commit_tag(
+    ts, ent, state: dict, root: Path, tag_tid: str, ignore_governance_alias: bool = False
+) -> str:
     solution_id = str(state.get("solution-id") or "").strip()
     alias: Optional[str] = None
-    try:
-        startup = _load_sibling("startup_llm_session", "startup-llm-session.py")
-        candidate = startup.read_active_plan_field(root, "Alias")
-        if candidate and ts._ALIAS_RE.match(candidate):
-            alias = candidate
-    except ApplyError:
-        alias = None
+    if not ignore_governance_alias:
+        try:
+            startup = _load_sibling("startup_llm_session", "startup-llm-session.py")
+            candidate = startup.read_active_plan_field(root, "Alias")
+            if candidate and ts._ALIAS_RE.match(candidate):
+                alias = candidate
+        except ApplyError:
+            alias = None
     tid_valid = bool(tag_tid and tag_tid != END_TID and ent.TID_RE.match(tag_tid))
     if solution_id and alias and tid_valid:
         return ts.commit_tag(solution_id, alias, tag_tid)
@@ -275,14 +339,248 @@ def state_command(ts, role: str, tid: str, tid_recover: str) -> str:
     return command
 
 
+def read_active_plan_governance(root: Path) -> Tuple[str, str]:
+    gov_path = root / GOVERNANCE_REL
+    if not gov_path.is_file():
+        raise ApplyError(f"--archive-previous: {GOVERNANCE_REL} non trovato", 1)
+    try:
+        text = gov_path.read_text(encoding="utf-8-sig")
+    except OSError as exc:
+        raise ApplyError(f"--archive-previous: impossibile leggere {GOVERNANCE_REL}: {exc}", 1) from exc
+
+    fields: Dict[str, str] = {}
+    in_block = False
+    for line in text.splitlines():
+        if _ACTIVE_PLAN_RE.match(line):
+            in_block = True
+            continue
+        if in_block and _ANY_HEADING_RE.match(line):
+            break
+        if in_block:
+            m = _GOV_FIELD_RE.match(line)
+            if m:
+                key = m.group("k").lower()
+                val = m.group("v").strip()
+                if len(val) >= 2 and val[0] == val[-1] and val[0] in "`'\"":
+                    val = val[1:-1].strip()
+                if val and key not in fields:
+                    fields[key] = val
+
+    old_alias = fields.get("alias", "")
+    old_file = fields.get("file", "")
+    if not old_alias:
+        raise ApplyError(
+            f"--archive-previous: Alias mancante in '## Active Plan' di {GOVERNANCE_REL}",
+            1,
+        )
+    if not old_file:
+        raise ApplyError(
+            f"--archive-previous: File mancante in '## Active Plan' di {GOVERNANCE_REL}",
+            1,
+        )
+    return old_file, old_alias
+
+
+def prepare_archive_previous(root: Path, ts, new_plan_path: Path, new_plan_rel: str) -> ArchivePlan:
+    old_plan_raw, old_alias = read_active_plan_governance(root)
+    if (
+        not ts._ALIAS_RE.match(old_alias)
+        or "/" in old_alias
+        or "\\" in old_alias
+        or ".." in old_alias
+        or old_alias.lower() in _RESERVED_ALIAS_DIRS
+    ):
+        raise ApplyError(f"--archive-previous: Alias non valido per archiviazione: {old_alias!r}", 1)
+    old_plan_alias = _slugify_alias(old_alias)
+
+    old_plan_path = resolve_rel(root, old_plan_raw, "Active Plan File")
+    if not old_plan_path.is_file():
+        raise ApplyError(f"--archive-previous: piano uscente non trovato: {old_plan_raw}", 1)
+    old_plan_rel = normalize_rel(old_plan_raw)
+
+    if new_plan_path.exists() and new_plan_path.resolve() != old_plan_path.resolve():
+        raise ApplyError(
+            f"--init: il piano esiste gia ({new_plan_rel}); usare plan-updater o spostarlo",
+            1,
+        )
+
+    completed_dir = root / COMPLETED_DIR_REL
+    if completed_dir.exists() and not completed_dir.is_dir():
+        raise ApplyError(f"--archive-previous: {COMPLETED_DIR_REL} non e una directory", 1)
+
+    dest_plan_rel = f"{COMPLETED_DIR_REL}/Piano-Multi-Task-{old_alias}.md"
+    dest_plan_path = root / dest_plan_rel
+    if dest_plan_path.exists() or dest_plan_path.is_symlink():
+        raise ApplyError(f"--archive-previous: destinazione gia esistente: {dest_plan_rel}", 1)
+
+    old_alias_dir = root / ".ai-context" / old_alias
+    move_alias_dir = False
+    cleanup_empty_alias_dir = False
+    dest_alias_dir: Optional[Path] = None
+    alias_file_moves: List[Tuple[str, str]] = []
+
+    if old_alias_dir.is_symlink() or (old_alias_dir.exists() and not old_alias_dir.is_dir()):
+        raise ApplyError(
+            f"--archive-previous: .ai-context/{old_alias} esiste ma non e una directory",
+            1,
+        )
+    if old_alias_dir.is_dir():
+        old_plan_resolved = old_plan_path.resolve()
+        other_files = sorted(
+            (
+                p
+                for p in old_alias_dir.rglob("*")
+                if (p.is_file() or p.is_symlink()) and p.resolve() != old_plan_resolved
+            ),
+            key=lambda p: p.relative_to(root).as_posix(),
+        )
+        if other_files:
+            move_alias_dir = True
+            dest_alias_dir = completed_dir / old_alias
+            if dest_alias_dir.exists() or dest_alias_dir.is_symlink():
+                raise ApplyError(
+                    f"--archive-previous: destinazione gia esistente: {COMPLETED_DIR_REL}/{old_alias}",
+                    1,
+                )
+            for p in other_files:
+                src_rel = p.relative_to(root).as_posix()
+                dst_rel = f"{COMPLETED_DIR_REL}/{old_alias}/{p.relative_to(old_alias_dir).as_posix()}"
+                alias_file_moves.append((src_rel, dst_rel))
+        else:
+            cleanup_empty_alias_dir = True
+
+    propagated_dir = root / PROPAGATED_DIR_REL
+    prop_re = re.compile(rf"^{re.escape(old_plan_alias)}-{_TID_PAT}\.md$")
+    prop_files: List[Path] = []
+    if propagated_dir.is_dir():
+        prop_files = sorted(
+            (p for p in propagated_dir.iterdir() if p.is_file() and prop_re.match(p.name)),
+            key=lambda p: p.name,
+        )
+
+    dest_prop_dir: Optional[Path] = None
+    prop_file_moves: List[Tuple[str, str]] = []
+    if prop_files:
+        alias_archive_root = completed_dir / old_alias
+        dest_prop_dir = alias_archive_root / "propagated"
+        if not move_alias_dir:
+            if alias_archive_root.exists() and not alias_archive_root.is_dir():
+                raise ApplyError(
+                    f"--archive-previous: {COMPLETED_DIR_REL}/{old_alias} esiste e non e una directory",
+                    1,
+                )
+            if dest_prop_dir.exists() or dest_prop_dir.is_symlink():
+                raise ApplyError(
+                    f"--archive-previous: destinazione gia esistente: {COMPLETED_DIR_REL}/{old_alias}/propagated",
+                    1,
+                )
+        else:
+            inner_prop = old_alias_dir / "propagated"
+            if inner_prop.is_symlink() or (inner_prop.exists() and not inner_prop.is_dir()):
+                raise ApplyError(
+                    f"--archive-previous: conflitto destinazione {COMPLETED_DIR_REL}/{old_alias}/propagated",
+                    1,
+                )
+            if inner_prop.is_dir():
+                for pf in prop_files:
+                    if (inner_prop / pf.name).exists() or (inner_prop / pf.name).is_symlink():
+                        raise ApplyError(
+                            f"--archive-previous: destinazione gia esistente: "
+                            f"{COMPLETED_DIR_REL}/{old_alias}/propagated/{pf.name}",
+                            1,
+                        )
+        for pf in prop_files:
+            prop_file_moves.append(
+                (
+                    f"{PROPAGATED_DIR_REL}/{pf.name}",
+                    f"{COMPLETED_DIR_REL}/{old_alias}/propagated/{pf.name}",
+                )
+            )
+
+    return ArchivePlan(
+        old_alias=old_alias,
+        old_plan_alias=old_plan_alias,
+        old_plan_path=old_plan_path,
+        old_plan_rel=old_plan_rel,
+        dest_plan_path=dest_plan_path,
+        dest_plan_rel=dest_plan_rel,
+        old_alias_dir=old_alias_dir if old_alias_dir.is_dir() else None,
+        dest_alias_dir=dest_alias_dir,
+        move_alias_dir=move_alias_dir,
+        cleanup_empty_alias_dir=cleanup_empty_alias_dir,
+        alias_file_moves=alias_file_moves,
+        prop_files=prop_files,
+        dest_prop_dir=dest_prop_dir,
+        prop_file_moves=prop_file_moves,
+    )
+
+
+def _ensure_dir_tracked(path: Path, created_dirs: List[Path]) -> None:
+    missing: List[Path] = []
+    cur = path
+    while not cur.exists():
+        missing.append(cur)
+        cur = cur.parent
+    for d in reversed(missing):
+        d.mkdir(exist_ok=True)
+        created_dirs.append(d)
+
+
+def apply_archive_and_write(
+    archive: ArchivePlan, plan_path: Path, new_text: str, nl: str
+) -> None:
+    moved: List[Tuple[Path, Path]] = []
+    created_dirs: List[Path] = []
+    try:
+        _ensure_dir_tracked(archive.dest_plan_path.parent, created_dirs)
+        shutil.move(str(archive.old_plan_path), str(archive.dest_plan_path))
+        moved.append((archive.old_plan_path, archive.dest_plan_path))
+
+        if archive.move_alias_dir and archive.old_alias_dir and archive.dest_alias_dir:
+            _ensure_dir_tracked(archive.dest_alias_dir.parent, created_dirs)
+            shutil.move(str(archive.old_alias_dir), str(archive.dest_alias_dir))
+            moved.append((archive.old_alias_dir, archive.dest_alias_dir))
+        elif archive.cleanup_empty_alias_dir and archive.old_alias_dir and archive.old_alias_dir.is_dir():
+            remaining = [p for p in archive.old_alias_dir.rglob("*") if p.is_file() or p.is_symlink()]
+            if not remaining:
+                shutil.rmtree(archive.old_alias_dir)
+
+        if archive.prop_files and archive.dest_prop_dir:
+            _ensure_dir_tracked(archive.dest_prop_dir, created_dirs)
+            for pf in archive.prop_files:
+                dst = archive.dest_prop_dir / pf.name
+                shutil.move(str(pf), str(dst))
+                moved.append((pf, dst))
+
+        write_atomic(plan_path, new_text, nl)
+    except BaseException:
+        for src, dst in reversed(moved):
+            try:
+                src.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(dst), str(src))
+            except OSError:
+                pass
+        for d in reversed(created_dirs):
+            try:
+                d.rmdir()
+            except OSError:
+                pass
+        raise
+
+
 def run(args) -> int:
     ent = _load_sibling("extract_next_task", "extract-next-task.py")
     ts = _load_sibling("tai_state", "tai-state.py")
     root = discover_working_root(_HERE)
     state_path = root / ".ai-context" / "tai-state.json"
 
+    if args.archive_previous and not args.init:
+        raise ApplyError("--archive-previous richiede --init", 1)
+
     if args.plan:
-        plan_rel = args.plan.strip().replace("\\", "/")
+        plan_rel = normalize_rel(args.plan)
+    elif args.init:
+        plan_rel = DEFAULT_PLAN_REL
     else:
         plan_rel = DEFAULT_PLAN_REL
         try:
@@ -298,13 +596,16 @@ def run(args) -> int:
     if not src_path.is_file():
         raise ApplyError(f"file non trovato: {src_rel}", 1)
 
-    log(f"plan-apply v1.5 | piano: {plan_rel} | modalita: {mode}{' (init)' if args.init else ''}")
+    log(f"plan-apply v1.6 | piano: {plan_rel} | modalita: {mode}{' (init)' if args.init else ''}")
 
+    archive_plan: Optional[ArchivePlan] = None
     if args.init:
-        if plan_path.exists():
-            raise ApplyError(f"--init: il piano esiste gia ({plan_rel}); usare plan-updater o spostarlo", 1)
         if mode != "candidate":
             raise ApplyError("--init richiede --candidate", 1)
+        if args.archive_previous:
+            archive_plan = prepare_archive_previous(root, ts, plan_path, plan_rel)
+        elif plan_path.exists():
+            raise ApplyError(f"--init: il piano esiste gia ({plan_rel}); usare plan-updater o spostarlo", 1)
         old_text, old_model, nl = None, None, "\n"
     else:
         if not plan_path.is_file():
@@ -402,14 +703,28 @@ def run(args) -> int:
         command = state_command(ts, role, tid, tid_recover)
 
     if args.dry_run:
+        if archive_plan is not None:
+            log(f"dry-run archivio piano uscente: {archive_plan.old_plan_rel} -> {archive_plan.dest_plan_rel}")
+            if archive_plan.move_alias_dir:
+                log(f"dry-run archivio cartella alias: .ai-context/{archive_plan.old_alias} -> {COMPLETED_DIR_REL}/{archive_plan.old_alias}")
+            if archive_plan.prop_files:
+                log(f"dry-run archivio propagated: {len(archive_plan.prop_files)} file -> {COMPLETED_DIR_REL}/{archive_plan.old_alias}/propagated")
         log("dry-run: nessuna modifica scritta")
     else:
-        if plan_path.is_file():
-            backup = root / BACKUP_REL
-            backup.parent.mkdir(parents=True, exist_ok=True)
-            backup.write_bytes(plan_path.read_bytes())
-            log(f"backup: {BACKUP_REL}")
-        write_atomic(plan_path, new_text, nl)
+        if archive_plan is not None:
+            apply_archive_and_write(archive_plan, plan_path, new_text, nl)
+            log(f"archivio piano uscente: {archive_plan.old_plan_rel} -> {archive_plan.dest_plan_rel}")
+            if archive_plan.move_alias_dir:
+                log(f"archivio cartella alias: .ai-context/{archive_plan.old_alias} -> {COMPLETED_DIR_REL}/{archive_plan.old_alias}")
+            if archive_plan.prop_files:
+                log(f"archivio propagated: {len(archive_plan.prop_files)} file -> {COMPLETED_DIR_REL}/{archive_plan.old_alias}/propagated")
+        else:
+            if plan_path.is_file():
+                backup = root / BACKUP_REL
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                backup.write_bytes(plan_path.read_bytes())
+                log(f"backup: {BACKUP_REL}")
+            write_atomic(plan_path, new_text, nl)
         log(f"piano scritto: {plan_rel}")
         if under_temp(root, src_path):
             src_path.unlink()
@@ -421,9 +736,21 @@ def run(args) -> int:
         tag_tid = handoff_tid if handoff_valid else (tids[0] if args.init else current)
         git_files = [plan_rel, ".ai-context/tai-state.json"]
         if args.init:
-            git_files.insert(1, ".ai-context/SOLUTION_GOVERNANCE.md")
+            git_files.insert(1, GOVERNANCE_REL)
+        if archive_plan is not None:
+            if archive_plan.old_plan_rel != plan_rel:
+                git_files.append(archive_plan.old_plan_rel)
+            git_files.append(archive_plan.dest_plan_rel)
+            for old_rel, new_rel in archive_plan.alias_file_moves:
+                git_files.append(old_rel)
+                git_files.append(new_rel)
+            for old_rel, new_rel in archive_plan.prop_file_moves:
+                git_files.append(old_rel)
+                git_files.append(new_rel)
         git_add_cmd = "git add " + " ".join(format_git_path(p) for p in dict.fromkeys(git_files))
-        tag = build_commit_tag(ts, ent, state, root, tag_tid)
+        tag = build_commit_tag(
+            ts, ent, state, root, tag_tid, ignore_governance_alias=bool(archive_plan is not None)
+        )
         msg_desc = sanitize_commit_message(args.message)
         git_commit_cmd = f'git commit -m "{tag} - {msg_desc}"'
         log("PROSSIMO PASSO:")
@@ -445,8 +772,9 @@ def build_parser() -> argparse.ArgumentParser:
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--edits", help="JSON list of {old, new}, relative to TurboAiWorkingRoot")
     src.add_argument("--candidate", help="complete new plan, relative to TurboAiWorkingRoot")
-    p.add_argument("--plan", help="plan path (default: governance Active Plan)")
+    p.add_argument("--plan", help="plan path (default: governance Active Plan, or .ai-context/Piano-Multi-Task.md with --init)")
     p.add_argument("--init", action="store_true", help="the plan does not exist yet")
+    p.add_argument("--archive-previous", action="store_true", help="with --init, archive the previous active plan in .ai-context/PianiCompletati/")
     p.add_argument("--tid", help="explicit tid for the printed state command")
     p.add_argument("-m", "--message", help="short commit description for PROSSIMO PASSO")
     p.add_argument("--no-restore", action="store_true", help="stay in the current role: no state command")

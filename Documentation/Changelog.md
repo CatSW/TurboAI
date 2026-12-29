@@ -11,6 +11,12 @@ updated: 2026-12-29
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
 
+## [Unreleased]
+
+### Added
+
+- [ZebraVerde-7.10] Supporto `--archive-previous` in `plan-apply.py --init` per archiviare in `.ai-context/PianiCompletati/` il piano uscente (`Piano-Multi-Task-<old-alias>.md`), l'eventuale cartella `.ai-context/<old-alias>/` e i relativi file `.ai-context/propagated/<old-plan-alias>-*.md` (con validazione preventiva contro missing/conflitti e inclusione nel `git add` di `PROSSIMO PASSO`), aggiornamento di `plan-definer.md` (path operativo `.ai-context/Piano-Multi-Task.md`), test in `ToolsTests/UnitTests/PlanRoles/test_plan_roles.py` e documentazione in `.turbo-ai/docs/TurboAI.md`
+
 ## [1.5.3] - 2026-12-29
 
 ### Added
