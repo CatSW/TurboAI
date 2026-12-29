@@ -3100,3 +3100,139 @@ Rollback:
 - ToolsTests/UnitTests/PlanRoles/test_plan_roles.py
 - .turbo-ai/docs/TurboAI.md
 </task>
+
+### Migliorie expert-system, freshness KB primaria, fine-tuning EXPERT_KB e nota Channel C
+<task tid="7.11">
+7.11 - Migliorie expert-system, freshness KB primaria, fine-tuning EXPERT_KB e nota Channel C
+
+Objective: aggiornare `expert-system`, `prepare-expert-system`, `startup-llm-session.py` (con helper condiviso per auto-inclusione della sola KB primaria e filtro `fresh`/`stale` anti-rumore), aggiungere la nota AI Studio con Code Execution ON in `skills/C/turbo-core.md`, completare il fine-tuning di `.ai-context/EXPERT_KB.md`, aggiornare `Documentation/Changelog.md` e coprire il nuovo comportamento con test unitari.
+Risk: R2. Dependencies: 7.10. Doc impact: note.
+
+Target Paths:
+- .turbo-ai/skills/default/expert-system.md
+- .turbo-ai/skills/default/prepare-expert-system.md
+- .turbo-ai/skills/C/turbo-core.md
+- .turbo-ai/artifacts/startup-llm-session.py
+- .turbo-ai/artifacts/expert_kb.py
+- .ai-context/EXPERT_KB.md
+- Documentation/Changelog.md
+- .turbo-ai/Readme.md
+- ToolsTests/UnitTests/StartupSkills/test_startup_skills.py
+- .ai-context/doc-notes/ZebraVerde-7.11.md
+
+Actions:
+1. Helper condiviso anti-rumore (nuovo modulo aciclico `.turbo-ai/artifacts/expert_kb.py`, solo stdlib, UTF-8 LF, importabile con `importlib` come gli altri helper in `.turbo-ai/artifacts/`):
+   - legge il marker baseline (commit SHA) registrato in `.ai-context/EXPERT_KB.md`;
+   - determina lo stato `missing` | `fresh` | `stale` confrontando i commit successivi al baseline: marca `stale` solo se esistono commit che toccano direttamente file di logica o dati, ignorando commit di solo rumore (changelog, piani, file di stato/sessione, doc minori, `EXPERT_KB.md` stessa);
+   - riusato da `startup-llm-session.py` e coerente con le regole di `prepare-expert-system.md` ed `expert-system.md`.
+2. `.turbo-ai/artifacts/startup-llm-session.py`:
+   - seguire il pattern di `resolve_handoff` (`:819-822`) e `build_manifest_lines` (`:825-851`, dove entra `plan_rel` per `PLAN_ROLES`);
+   - quando `role == "expert-system"`, auto-includere nel bundle di start-session solo la KB primaria della solution (`.ai-context/EXPERT_KB.md`), escludendo sempre le KB secondarie dei tool (es. `Tools/ContextBundler/.ai-context/EXPERT_KB.md`, attivabili avviando TurboAI dal `.turbo-ai` del tool oppure su richiesta esplicita `context-request`);
+   - emettere diagnostica startup dedicata (in `info_next_task.md` / output startup) se la KB primaria e' `missing` o `stale`, utilizzando un nuovo codice diagnostico distinto da `S01`/`N01`/`N02`.
+3. `.turbo-ai/skills/default/expert-system.md` (incrementare `version` e `updated`):
+   - **Registro adattivo automatico** (senza richiesta esplicita): domanda generica/ampia -> risposta accessibile a non esperto (cosa fa l'utente vs cosa fa TurboAI, scenari concreti passo passo, gergo ridotto al minimo); domanda mirata/dettagliata -> dedurre utente esperto e rispondere in modo tecnico (file, simboli, linee, vincoli, edge case);
+   - **Consapevolezza del canale attivo**: mostrare prioritariamente il flusso del canale attivo (`channel` in `tai-state.json`) e segnalare esplicitamente che esistono variazioni per gli altri canali (`AB`/`B`/`C` e sottocaso AI Studio);
+   - **Autodiagnosi allo startup**: KB primaria `missing` -> segnalare errore e chiedere conferma per `.\tais enter-role prepare-expert-system` (generazione); KB primaria `stale` -> segnalare motivo/commit rilevanti e chiedere conferma per `.\tais enter-role prepare-expert-system` (aggiornamento); KB primaria `fresh` -> saluto diretto e sintetico: `"Verificata KB risulta aggiornata - sistema esperto pronto"`.
+4. `.turbo-ai/skills/default/prepare-expert-system.md` (incrementare `version` e `updated`):
+   - **Short-circuit se KB gia' `fresh`**: quando si entra in `prepare-expert-system` (es. da `tid = end`) e l'autodiagnosi con filtro rumore rileva KB primaria gia' `fresh`, proporre o eseguire la commutazione diretta a `expert-system` senza rigenerare inutilmente la KB;
+   - **Marker baseline**: registrare/aggiornare in `.ai-context/EXPERT_KB.md` il riferimento baseline (commit SHA) utilizzato dal controllo `fresh`/`stale`.
+5. `.turbo-ai/skills/C/turbo-core.md` §0 branch 4 (incrementare `version` e `updated`): aggiungere nota breve che AI Studio con Code Execution sandbox ON resta `Channel C - AI Studio` (§6.7), con marker di rename richiesti su ogni artefatto (sia su disco sia inline `<4 KB`), in linea con `.turbo-ai/aux-skills/aistudio-system-instructions.md` (gia' committato in `98f6566`: preservarlo senza sovrascriverlo).
+6. `.ai-context/EXPERT_KB.md`:
+   - esplicitare che `aistudio-rename.py` e' solo su ramo opzionale AI Studio (ramo diretto `from-llm-watcher.py -> process-from-llm.py` per Channel B e C non-AI Studio) e chiarire il ruolo di `process-from-llm.cmd` vs `genera-zip.cmd` come fallback manuale (verifica su codice);
+   - aggiornare con i dati verificati: `from-llm-watcher.py` (`STABLE_SECONDS = 2.0` `:77`, `COOLDOWN_SECONDS = 15.0` `:79`, `load_aistudio_rename()` `:95-115`, `is_fromllm()` `:133-151`); `process-zip-and-scripts-from-llm.py` (`TURBOAI_TO_LLM_MANAGED = "1"` `:86`, `run_and_capture()` `:78-134`, `invoke_llm_script()` `:137-143`, `T4.1` `os.utime` per build incrementali MSBuild/dotnet, `T1.1` ZIP mantenuto in `history`, `T2.1-T2.3` `unlink()` in `finally`, flag `orchestrated`);
+   - chiudere §5.5 (slice verificate fino a EOF `311-376`);
+   - inserire il marker baseline `fresh`/`stale` concordato ai punti 1 e 4.
+7. `Documentation/Changelog.md`: aggiungere voce `[ZebraVerde-7.11]` sotto `## [Unreleased]` (mantenendo coerenza di `versione-turbo-ai` nel front-matter di `.turbo-ai/Readme.md` secondo `.ai-context/SOLUTION_GOVERNANCE.md`).
+8. Test unitari mirati (scoprire eventuali altri file test con `rg` in `ToolsTests/` senza inventare path; estendere `ToolsTests/UnitTests/StartupSkills/test_startup_skills.py` o nuovo file sotto `ToolsTests/UnitTests/`): filtro `fresh`/`stale` (rumore vs logica/dati), KB mancante, auto-inclusione della sola KB primaria ed esclusione KB secondarie; rieseguire l'intera suite `ToolsTests/` senza regressioni.
+9. Creare `.ai-context/doc-notes/ZebraVerde-7.11.md` (max 15 righe, prima riga `tid: 7.11`, formato D4).
+
+Acceptance criteria:
+- `startup-llm-session.py` auto-include solo `.ai-context/EXPERT_KB.md` per `role == "expert-system"` (mai KB secondarie dei tool) ed emette il nuovo codice diagnostico su KB `missing`/`stale`.
+- Filtro `fresh`/`stale` condiviso e anti-rumore verificato da unit test (commit rumore -> `fresh`, commit logica/dati -> `stale`, file assente -> `missing`).
+- `expert-system.md`, `prepare-expert-system.md` e `skills/C/turbo-core.md` aggiornati con `version`/`updated` incrementati e coerenti con `.turbo-ai/aux-skills/aistudio-system-instructions.md`.
+- `.ai-context/EXPERT_KB.md` aggiornata con tutti i dettagli verificati, §5.5 chiusa fino a EOF `311-376` e marker baseline presente.
+- `Documentation/Changelog.md` riporta `[ZebraVerde-7.11]` sotto `[Unreleased]`; suite `ToolsTests/` verde; `.ai-context/doc-notes/ZebraVerde-7.11.md` inclusa nello ZIP di chiusura e nel `git add`.
+- PROPAGATE TO 7.12: nome esatto e percorso dell'helper `fresh`/`stale`, sintassi esatta del marker baseline in `.ai-context/EXPERT_KB.md`, nuovo codice diagnostico startup introdotto e sezioni di `EXPERT_KB.md` da aggiornare dopo gli interventi su `from-llm-watcher.py` e `unbundler.py`.
+
+Out of scope:
+- Modifiche a `from-llm-watcher.py` (risoluzione `Downloads`), hardening `unbundler.py`, correzione `[ZebraVerde-7.8]` in `Documentation/Changelog.md`, root `Readme.md` e `Documentation/00-Indice-Documentazione.md` (task `7.12`); modifiche a `Tools/TAIGUI/` (`[CONGELATO - NON MANTENUTO]`).
+
+Rollback:
+- `git restore` dei file modificati e rimozione dei nuovi file (helper, eventuali test nuovi, doc-note) prima del commit.
+
+##### Extra Startup Files
+- .turbo-ai/skills/default/expert-system.md
+- .turbo-ai/skills/default/prepare-expert-system.md
+- .turbo-ai/skills/C/turbo-core.md
+- .turbo-ai/aux-skills/aistudio-system-instructions.md
+- .turbo-ai/artifacts/startup-llm-session.py
+- .turbo-ai/artifacts/from-llm-watcher.py
+- .turbo-ai/artifacts/process-zip-and-scripts-from-llm.py
+- .ai-context/EXPERT_KB.md
+- Documentation/Changelog.md
+- .turbo-ai/Readme.md
+- ToolsTests/UnitTests/StartupSkills/test_startup_skills.py
+</task>
+
+### Allineamento Downloads, hardening unbundler, Docs/Indice e verifica finale
+<task tid="7.12">
+7.12 - Allineamento Downloads, hardening unbundler, Docs/Indice e verifica finale
+
+Objective: allineare la risoluzione `Downloads` in `from-llm-watcher.py` a `process-zip-and-scripts-from-llm.py`, mettere in sicurezza `unbundler.py` contro drive letter Windows e symlink/junction escape, sanare il path `[ZebraVerde-7.8]` nel Changelog, aggiornare root `Readme.md`, creare `Documentation/00-Indice-Documentazione.md`, co-evolvere `.ai-context/EXPERT_KB.md` e predisporre la checklist di verifica finale in nuova sessione.
+Risk: R2. Dependencies: 7.11. Doc impact: note.
+
+Target Paths:
+- .turbo-ai/artifacts/from-llm-watcher.py
+- .turbo-ai/artifacts/process-zip-and-scripts-from-llm.py
+- .turbo-ai/artifacts/unbundler.py
+- .ai-context/EXPERT_KB.md
+- Documentation/Changelog.md
+- Readme.md
+- Documentation/00-Indice-Documentazione.md
+- .ai-context/doc-notes/ZebraVerde-7.12.md
+
+Actions:
+1. Discovery test esistenti: eseguire `rg -l "unbundler|from-llm-watcher" ToolsTests` (e `context-request` mirata per eventuali test trovati) prima di scrivere i nuovi test, senza inventare path.
+2. Allineare risoluzione `Downloads`:
+   - oggi `.turbo-ai/artifacts/from-llm-watcher.py:58` usa `Path(os.environ["USERPROFILE"]) / "Downloads"`, mentre `.turbo-ai/artifacts/process-zip-and-scripts-from-llm.py:46-60` interroga prima il Registro Windows (`{374DE290-123F-4565-9164-39C4925E467B}`) con fallback `Path.home() / "Downloads"`;
+   - allineare `from-llm-watcher.py` al medesimo comportamento (valutare un piccolo helper condiviso in `.turbo-ai/artifacts/` se pulito e aciclico).
+3. Hardening `.turbo-ai/artifacts/unbundler.py` (`safe_rel_path` e `write_file`, `:140-167`, KB §5.4):
+   - bloccare anche le drive letter Windows (es. `C:/...`, `C:\...`, `C:file`);
+   - verificare il containment post-`resolve()` di `target` rispetto a `base.resolve()` (protezione da symlink/junction escape) prima di qualsiasi scrittura o creazione cartelle.
+4. Co-evoluzione `.ai-context/EXPERT_KB.md`: aggiornare i riferimenti a `from-llm-watcher.py` (risoluzione `Downloads`), `unbundler.py` (chiusura rischio §5.4), `Documentation/00-Indice-Documentazione.md` e verificare/aggiornare il marker baseline secondo la sintassi ereditata da `7.11`.
+5. Sanamento documentazione e Changelog:
+   - `Documentation/Changelog.md`: correggere il path in `[ZebraVerde-7.8]` da `Tools/ContextBundler/...` a `Tools/TAIGUI/TAIGUI/Documentation/TAI-GUI-architettura-semi-agentica-e-valutazione-accordi.md` (senza toccare nulla dentro `Tools/TAIGUI/`, `[CONGELATO - NON MANTENUTO]`); aggiungere voce `[ZebraVerde-7.12]` sotto `## [Unreleased]`; verificare `versione-turbo-ai` in `.turbo-ai/Readme.md` secondo `.ai-context/SOLUTION_GOVERNANCE.md`;
+   - `Readme.md` (root, oggi obsoleto `version: 1`, `2026-08-09`): aggiornare allineandolo allo stato reale di TurboAI (`1.5.3` / `[Unreleased]`);
+   - creare `Documentation/00-Indice-Documentazione.md` minimale con link relativi a `Documentation/Changelog.md`, `.turbo-ai/Readme.md`, `.turbo-ai/docs/TurboAI.md` (TDM per utente) e (opzionalmente) `.ai-context/EXPERT_KB.md` e `Tools/ContextBundler/.ai-context/EXPERT_KB.md`.
+6. Unit test mirati:
+   - `unbundler.py`: path con drive letter (`C:/...`, `C:\...`, `C:file`), `..`, path assoluti, symlink/junction escape (simulato se senza privilegi Windows);
+   - `from-llm-watcher.py`: risoluzione `Downloads` allineata (Registro Windows mockato + fallback `Path.home() / "Downloads"`);
+   - rieseguire l'intera suite `ToolsTests/` senza regressioni.
+7. Creare `.ai-context/doc-notes/ZebraVerde-7.12.md` (max 15 righe, prima riga `tid: 7.12`, formato D4).
+8. Checklist di verifica finale post-commit in nuova sessione (da riportare nell'ESITO per l'utente):
+   - `expert-system` con KB primaria `fresh` -> auto-inclusa + saluto diretto sintetico;
+   - `tid = end -> .\tais enter-role prepare-expert-system` con KB gia' `fresh` -> proposta/commutazione diretta a `expert-system`;
+   - caso KB `stale` (commit su file logica/dati vs commit di solo rumore) e caso KB mancante;
+   - domanda generica (risposta user-friendly adattata al canale attivo + nota varianti) vs domanda tecnica mirata.
+
+Acceptance criteria:
+- `from-llm-watcher.py` e `process-zip-and-scripts-from-llm.py` risolvono `Downloads` in modo identico e testato.
+- `unbundler.py` blocca drive letter Windows e symlink/junction escape con containment post-`resolve()`.
+- `Documentation/Changelog.md` ha `[ZebraVerde-7.8]` corretto e `[ZebraVerde-7.12]` sotto `[Unreleased]`; `Readme.md` root aggiornato; `Documentation/00-Indice-Documentazione.md` creato con link relativi validi; `Tools/TAIGUI/` non modificato.
+- `.ai-context/EXPERT_KB.md` co-evoluta; suite `ToolsTests/` verde; `.ai-context/doc-notes/ZebraVerde-7.12.md` inclusa nello ZIP di chiusura e nel `git add`.
+
+Out of scope:
+- Modifiche a `Tools/TAIGUI/` (`[CONGELATO - NON MANTENUTO]`); modifiche alle skill `expert-system`, `prepare-expert-system`, `turbo-core` o a `startup-llm-session.py` (fatte in `7.11`).
+
+Rollback:
+- `git restore` dei file modificati e rimozione di `Documentation/00-Indice-Documentazione.md`, eventuali nuovi helper/test e `.ai-context/doc-notes/ZebraVerde-7.12.md` prima del commit.
+
+##### Extra Startup Files
+- .turbo-ai/artifacts/from-llm-watcher.py
+- .turbo-ai/artifacts/process-zip-and-scripts-from-llm.py
+- .turbo-ai/artifacts/unbundler.py
+- .ai-context/EXPERT_KB.md
+- Documentation/Changelog.md
+- Readme.md
+- .turbo-ai/Readme.md
+</task>
