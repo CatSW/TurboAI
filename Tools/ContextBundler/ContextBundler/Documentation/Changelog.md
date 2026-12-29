@@ -7,11 +7,17 @@ product: Turbo-AI Tools
 solution: ContextBundler
 project: ContextBundler
 license: MIT
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 # Changelog ContextBundler
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
+
+## [1.7.0] - 2026-12-29
+
+### Changed
+
+- aggiornamento a .NET 11 (`net11.0`, C# 15) con pubblicazione Native AOT
 
 ## [1.6.0] - 2026-12-27
 

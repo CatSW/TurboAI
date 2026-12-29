@@ -6,7 +6,7 @@ Docs index: `Documentation/00-Indice-Documentazione.md` (+ `01-Guida-CLI.md`, `0
 
 ## 1. Identity & constraints
 - CLI: request file (exact paths / line ranges) -> one Markdown bundle for LLM chats.
-- `net10.0`, `PublishAot=True`, nullable + implicit usings, version 1.6.0.0, MIT. No .NET 11 upgrade in scope.
+- `net11.0` (C# 15, `LangVersion` unset), `PublishAot=True`, nullable + implicit usings, version 1.7.0.0, MIT.
 - Logic types are `internal`; tests use `InternalsVisibleTo`.
 - Docs are at tool 1.2 (2026-08-12): where docs and code differ, code wins.
 
@@ -71,7 +71,7 @@ Outside root, missing, binary, secrets, mojibake, literal control, JSON, unclose
 - `PathContainmentTests.cs`: rejected and accepted paths (Windows path semantics).
 - `BundleReportingTests.cs`: header lines, exit code, range newlines.
 - No tests for CLI parsing, `EntryParser` ranges, smart-ass, session directive.
-- Run: `dotnet run --project ContextBundler.Tests` (plain `dotnet test` fails on .NET 10 SDK: MTP requires opt-in).
+- Run from `Tools/ContextBundler/`: `dotnet run --project ContextBundler.Tests` (verified on .NET 11 SDK). `dotnet test` needs MTP opt-in (`global.json` or `DOTNET_TEST_RUNNER`), not configured here.
 
 ## 4. Status of planned items
 - Path containment inside rootPath: `[IMPLEMENTATO]` (1.6.0).
