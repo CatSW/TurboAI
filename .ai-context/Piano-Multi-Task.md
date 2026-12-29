@@ -3304,3 +3304,65 @@ Rollback:
 - .ai-context/EXPERT_KB.md
 - Documentation/Changelog.md
 </task>
+
+### Transizione automatica a fine piano e ciclo plug-in documenter
+<task tid="7.14">
+7.14 - Transizione automatica a fine piano e ciclo plug-in documenter
+
+Objective: automatizzare la transizione a `prepare-expert-system` (con `role-recover="expert-system"`) quando `tai-state.py advance` raggiunge `tid="end"`, allineare `plan-apply.py` e le skill (`plan-executor.md`, `documenter.md`, `prepare-expert-system.md`), esporre i plug-in `documenter` disponibili in `advance`, e aggiornare test, documentazione, `EXPERT_KB.md` e `Documentation/Changelog.md`.
+Risk: R2. Dependencies: 7.13. Doc impact: none.
+
+Target Paths:
+- .turbo-ai/artifacts/tai-state.py
+- .turbo-ai/artifacts/plan-apply.py
+- .turbo-ai/skills/default/plan-executor.md
+- .turbo-ai/skills/default/documenter.md
+- .turbo-ai/skills/default/prepare-expert-system.md
+- ToolsTests/tai-state/test_tai_state.py
+- ToolsTests/UnitTests/PlanRoles/test_plan_roles.py
+- .turbo-ai/docs/TurboAI.md
+- .ai-context/EXPERT_KB.md
+- Documentation/Changelog.md
+
+Actions:
+1. `.turbo-ai/artifacts/tai-state.py` (incrementare `VERSION` da `2.3` a `2.4`):
+   - in `advance()`, quando `nxt == END_TID`: impostare `tid="end"`, `role="prepare-expert-system"`, `role-recover="expert-system"` (e svuotare `tid-recover` se valorizzato), senza aggiungere alcun riferimento a `expert_kb`;
+   - aggiornare docstring e output su `nxt == END_TID` indicando la transizione applicata (`prepare-expert-system`, `role-recover=expert-system`);
+   - quando `base_role_of(role_val) == "documenter"`, elencare i plug-in disponibili da `.turbo-ai/aux-skills/documenters/` riusando `discover_documenter_plugins` da `startup-llm-session.py` tramite `_load_startup()`.
+2. `.turbo-ai/artifacts/plan-apply.py` (incrementare `VERSION` da `1.6` a `1.7`):
+   - in `state_command()`, nel ramo `tid == END_TID` (non `bug-hunter-killer`), emettere `--role-recover expert-system` invece di `--role-recover=`;
+   - proteggere `first_tid_after()` / `handoff_valid` quando `current == "end"` evitando chiamate a `ent.tid_key("end")`.
+3. Skill (incrementare `version` e `updated` in ciascun file modificato):
+   - `.turbo-ai/skills/default/plan-executor.md` (§3): aggiornare `NEXT_TID: end` per riflettere la transizione automatica a `prepare-expert-system` con `role-recover=expert-system` (`.	ais enter-role <role>` solo come override);
+   - `.turbo-ai/skills/default/documenter.md` (`Modes and TID cycle`): a fine documentazione proporre la scelta esplicita tra altro plug-in da `.turbo-ai/aux-skills/documenters/` o proseguimento verso `prepare-expert-system`; documentare che su `tid=end` un eventuale secondo plug-in parte pulito ma non puo' richiamare un secondo `advance` (`S04`), chiudendo con `.	ais enter-role prepare-expert-system`;
+   - `.turbo-ai/skills/default/prepare-expert-system.md` (§5): aggiornare la nota su `advance` (`plan-executor` / `documenter[:<plug-in>]`).
+4. Test:
+   - `ToolsTests/tai-state/test_tai_state.py`: aggiornare `ts.VERSION` e `test_sotto_livelli_e_fine_piano`; aggiungere test per `documenter:<plug-in>` su task intermedio (nessun cambio ruolo) e su ultimo task (`tid=end`, transizione a `prepare-expert-system`, `role-recover=expert-system`, elenco plug-in);
+   - `ToolsTests/UnitTests/PlanRoles/test_plan_roles.py`: aggiornare `test_last_task_gives_end` a `--role-recover expert-system` e coprire la guardia su `current == "end"`;
+   - eseguire la suite completa `ToolsTests/` verificando assenza di regressioni.
+5. Documentazione, KB e Changelog:
+   - `.turbo-ai/docs/TurboAI.md`: allineare il comportamento di `advance` a fine piano (`prepare-expert-system`, `role-recover=expert-system`) e il ciclo `documenter`;
+   - `.ai-context/EXPERT_KB.md`: aggiornare riferimenti a `tai-state.py`, `plan-apply.py` e marker baseline;
+   - `Documentation/Changelog.md`: aggiungere voce `[ZebraVerde-7.14]` sotto `## [Unreleased]`.
+
+Acceptance criteria:
+- `tai-state.py advance` su `nxt == END_TID` imposta `tid="end"`, `role="prepare-expert-system"`, `role-recover="expert-system"` (senza importare `expert_kb.py`) e, se `role` e' `documenter[:<plug-in>]`, elenca i plug-in disponibili da `.turbo-ai/aux-skills/documenters/`.
+- `plan-apply.py` su `tid == "end"` emette `--role-recover expert-system` e gestisce `current == "end"` senza invocare `ent.tid_key("end")`.
+- `plan-executor.md`, `documenter.md` e `prepare-expert-system.md` aggiornate con `version`/`updated` incrementati e coerenti sul ciclo di chiusura e `tid=end`.
+- Suite `ToolsTests/` verde; `.turbo-ai/docs/TurboAI.md`, `.ai-context/EXPERT_KB.md` e `Documentation/Changelog.md` (`[Unreleased]`) allineati.
+
+Out of scope:
+- Modifiche a `startup-llm-session.py` (`WARNING N01` resta rete di sicurezza per stati manuali/legacy) o `resolve-skills.py`.
+
+Rollback:
+- `git restore` dei file modificati prima del commit.
+
+##### Extra Startup Files
+- .turbo-ai/artifacts/tai-state.py
+- .turbo-ai/artifacts/plan-apply.py
+- .turbo-ai/skills/default/plan-executor.md
+- .turbo-ai/skills/default/documenter.md
+- .turbo-ai/skills/default/prepare-expert-system.md
+- ToolsTests/tai-state/test_tai_state.py
+- ToolsTests/UnitTests/PlanRoles/test_plan_roles.py
+</task>
