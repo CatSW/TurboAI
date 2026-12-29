@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 2.9
+# Version 2.10
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "2.9"
+VERSION = "2.10"
 
 
 def configure_utf8_stdio() -> None:
@@ -439,7 +439,8 @@ def inspect_tai_state(state_path: Path, artefacts_root: Path) -> tuple[str, str,
     return f"tai-state: {detail_text}", "", ""
 
 
-NO_TASK_OPTIONS = "plan-updater | plan-definer | prepare-expert-system"
+NO_TASK_OPTIONS = "plan-updater | plan-definer | prepare-expert-system | bug-hunter-killer"
+EXPERT_AVAILABLE_ROLES = "bug-hunter-killer | plan-updater | plan-definer"
 
 
 def _get_suspended_tid(state: dict) -> str:
@@ -456,22 +457,25 @@ def _get_suspended_tid(state: dict) -> str:
 def task_gate(state: dict, plan_text: str | None, ent) -> tuple[str, str, str] | None:
     """Casi in cui NON si estrae: (etichetta TID, motivo, righe [TAI-DIAG]) oppure None.
 
-    - tid = end (qualunque ruolo): il piano non ha altri task.
+    - tid = end (qualunque ruolo): salta sempre l'estrazione (evita E08); WARNING N01 e
+      relativo action/TAI-OUTCOME sono emessi solo per plan-executor.
     - ruolo bug-hunter-killer con tid-recover valido: sospensione valida del task principale,
       nessun falso errore N02.
     - ruolo plan-executor, piano senza <next_task> con almeno un <task>, tid vuoto o assente
       dal piano: tid non risolvibile.
     Un piano legacy (<next_task>) o senza tag non passa di qui: resta all'estrattore."""
+    role = state.get("role")
     raw = state.get("tid")
     tid = raw.strip() if isinstance(raw, str) else ""
     if tid == "end":
         reason = "tid = end: il piano non ha altri task da eseguire"
-        return "end", reason, (
-            f"[TAI-DIAG] WARNING N01: {reason}\n"
-            f"[TAI-DIAG] ACTION: proporre il cambio ruolo ({NO_TASK_OPTIONS}), "
-            "da eseguire con tai-state.py enter-role <ruolo>\n"
-        )
-    role = state.get("role")
+        if role == DEFAULT_ROLE:
+            return "end", reason, (
+                f"[TAI-DIAG] WARNING N01: {reason}\n"
+                f"[TAI-DIAG] ACTION: proporre il cambio ruolo ({NO_TASK_OPTIONS}), "
+                "da eseguire con .\\tais enter-role <ruolo>\n"
+            )
+        return "end", reason, ""
     suspended_tid = _get_suspended_tid(state)
     if role == "bug-hunter-killer" and suspended_tid:
         if plan_text is None or ent is None:
@@ -495,8 +499,8 @@ def task_gate(state: dict, plan_text: str | None, ent) -> tuple[str, str, str] |
     reason = "tid vuoto in tai-state.json" if not tid else f"tid {tid!r} non presente nel piano ({len(tids)} task)"
     return "(nessuno)", reason, (
         f"[TAI-DIAG] ERROR N02: tid non risolvibile: {reason}\n"
-        f"[TAI-DIAG] ACTION: proporre il cambio ruolo ({NO_TASK_OPTIONS}) con tai-state.py enter-role <ruolo>, "
-        "oppure correggere il tid con tai-state.py set --tid <tid>\n"
+        f"[TAI-DIAG] ACTION: proporre il cambio ruolo ({NO_TASK_OPTIONS}) con .\\tais enter-role <ruolo>, "
+        "oppure correggere il tid con .\\tais set --tid <tid>\n"
     )
 
 
@@ -1013,14 +1017,20 @@ def main() -> int:
     gate = _startup_task_gate(state_src, plan_src, artefacts_root)
     if gate is not None:
         gate_label, gate_reason, gate_diag = gate
-        gate_code = "N01" if gate_label == "end" else "N02"
-        gate_status = "WARNING" if gate_code == "N01" else "ERROR"
         log(f"Nessuna estrazione: TID: {gate_label} ({gate_reason})")
-        log_critical_outcome("task-gate", gate_status, 0, diag=gate_code, detail=gate_reason)
+        if gate_diag:
+            gate_code = "N01" if gate_label == "end" else "N02"
+            gate_status = "WARNING" if gate_code == "N01" else "ERROR"
+            log_critical_outcome("task-gate", gate_status, 0, diag=gate_code, detail=gate_reason)
         header = f"# Next task – generated {datetime.now().isoformat(timespec='seconds')}\n\n"
         body = f"TID: {gate_label}\n\n# Nessun task estratto: {gate_reason}\n"
+        if session_skills.role == EXPERT_ROLE:
+            body += f"\nRuoli disponibili da expert-system: {EXPERT_AVAILABLE_ROLES}\n"
         diag_block = build_diagnostics_block(gate_diag + state_diag_text + session_skills.diag_text)
-        info_next_task_path.write_text(header + body + "\n" + diag_block, encoding="utf-8")
+        content = header + body
+        if diag_block:
+            content += "\n" + diag_block
+        info_next_task_path.write_text(content, encoding="utf-8")
         next_task_text = body
     elif not plan_src.exists():
         log(f"ATTENZIONE: Piano non trovato: {plan_src}")
@@ -1067,6 +1077,8 @@ def main() -> int:
                 if inherited_body != body:
                     log("Ereditato dai task chiusi: blocco inserito in info_next_task.md")
                 body = inherited_body
+            if session_skills.role == EXPERT_ROLE:
+                body += f"\nRuoli disponibili da expert-system: {EXPERT_AVAILABLE_ROLES}\n"
             if diag_block:
                 body += "\n" + diag_block
             info_next_task_path.write_text(header + body, encoding="utf-8")

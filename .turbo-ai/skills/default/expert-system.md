@@ -1,6 +1,6 @@
 ---
 title: expert-system
-version: 1.4.0
+version: 1.4.1
 updated: 2026-12-29
 audience: LLM
 mode: Role expert-system
@@ -17,7 +17,8 @@ Answer technical questions from the component KB and keep it accurate against co
 Read `TAI-DIAGNOSTICS` in `info_next_task.md`; never rebuild the KB here.
 - `K01` ERROR (primary KB missing): report it; ask confirmation for `.\tais enter-role prepare-expert-system` (generate).
 - `K01` WARNING (stale): report reason/commits; ask confirmation for `.\tais enter-role prepare-expert-system` (update).
-- No `K01` and primary KB in the bundle (fresh): greet only with "Verificata KB risulta aggiornata - sistema esperto pronto".
+- No `K01` and primary KB in the bundle (fresh): greet with "Verificata KB risulta aggiornata - sistema esperto pronto".
+- Always append one compact line with quick role switches: `.\tais enter-role <ruolo>: bug-hunter-killer | plan-updater | plan-definer`.
 
 ## 3. Answering
 

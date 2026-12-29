@@ -373,9 +373,9 @@ extract-next-task.py <Piano.md> --diagnose | --list | --next-after X
 - **stderr:** righe `[TAI-DIAG] <ERROR|WARNING> <codice> (riga N): <messaggio>` seguite da una riga `ACTION`. Gli ERROR (E01-E11) sono anomalie strutturali: tag malformati, `tid` duplicati o non crescenti, tag non chiusi, `tai-state.json` assente o non valido. I WARNING (W01-W04) segnalano la fase legacy o transitoria.
 - **Exit code:** `0` payload prodotto (anche con warning), `2` errori di diagnostica, `1` uso scorretto o piano non trovato.
 
-`startup-llm-session.py` (v2.8) invoca l'estrattore con `--state .ai-context/tai-state.json`, accetta exit `0` e `2`, scrive sempre stderr in `ToLlm.txt` e accoda a `info_next_task.md` un blocco `TAI-DIAGNOSTICS`. Il blocco non fa parte del piano: i parser di Extra Startup Files e `OverrideChangeLogPath` leggono solo il corpo del task. In presenza di ERROR il piano va corretto in modalità plan-updater.
+`startup-llm-session.py` (v2.10) invoca l'estrattore con `--state .ai-context/tai-state.json`, accetta exit `0` e `2`, scrive sempre stderr in `ToLlm.txt` e accoda a `info_next_task.md` un blocco `TAI-DIAGNOSTICS`. Il blocco non fa parte del piano: i parser di Extra Startup Files e `OverrideChangeLogPath` leggono solo il corpo del task. In presenza di ERROR il piano va corretto in modalità plan-updater.
 
-Prima dell'estrazione un gate sullo stato salta il task quando `tid` è `end` (WARNING N01) o, per il plan-executor con piano a tag `<task>`, quando `tid` è vuoto o assente dal piano (ERROR N02): `info_next_task.md` riporta allora `TID: end` o `TID: (nessuno)` con il motivo e l'`ACTION` (§12.4).
+Prima dell'estrazione un gate sullo stato salta il task quando `tid` è `end` (WARNING N01 e relativo `[TAI-OUTCOME]` emessi solo per `plan-executor`; esclusi `documenter` e i ruoli no-task, con riga informativa non-diagnostica dei ruoli disponibili per `expert-system`) o, per il plan-executor con piano a tag `<task>`, quando `tid` è vuoto o assente dal piano (ERROR N02): `info_next_task.md` riporta allora `TID: end` o `TID: (nessuno)` con il motivo e l'eventuale `ACTION` (`.\tais enter-role <ruolo>`, §12.4).
 
 #### 7.1.6 Propagazione automatica dei valori tra task (TDM 1.5)
 
@@ -635,7 +635,7 @@ Questa sezione descrive ciò che esiste nel codice di `.turbo-ai/` (Milestone M2
 
 Chiave extra `tid-recover` (dopo le chiavi note): conserva il `tid` sospeso quando si entra in `bug-hunter-killer` (§12.5). Si valorizza con `enter-role bug-hunter-killer`, si svuota con `restore` e non si modifica a mano: lo cambiano solo `tais` e i comandi stampati da `plan-apply.py`.
 
-Lo scrive solo `tai-state.py` (v2.2, con verifica `S09`/`S10` per TDM 1.5 §7.1.6 e output `[TAI-OUTCOME]` compatto, direttamente o tramite `switch-skill.py`): scrittura atomica, UTF-8 senza BOM, LF; `set` scrive solo se lo stato risultante è valido. Gli script operativi in `.turbo-ai/temp/` invocano esplicitamente `.turbo-ai/artifacts/tai-state.py` (così come `.turbo-ai/artifacts/extract-next-task.py`). L'LLM non modifica mai `tai-state.json`: propone il comando e lo esegue l'utente.
+Lo scrive solo `tai-state.py` (v2.3, con verifica `S09`/`S10` per TDM 1.5 §7.1.6 e output `[TAI-OUTCOME]` compatto, direttamente o tramite `switch-skill.py`): scrittura atomica, UTF-8 senza BOM, LF; `set` scrive solo se lo stato risultante è valido. Gli script operativi in `.turbo-ai/temp/` invocano esplicitamente `.turbo-ai/artifacts/tai-state.py` (così come `.turbo-ai/artifacts/extract-next-task.py`). L'LLM non modifica mai `tai-state.json`: propone il comando e lo esegue l'utente.
 
 **Convenzione utente:** i comandi di stato si lanciano da PowerShell nella cartella `.turbo-ai` come `.\tais <comando>`.  
 `.turbo-ai/tais.cmd` è un wrapper che esegue `python "%~dp0artifacts\tai-state.py" %*`, propaga l'exit code e usa UTF-8 come gli altri `.cmd`. Senza argomenti stampa l'uso ed esce con 1. I messaggi rivolti all'utente (plan-apply e skill plan-executor) stampano `.\tais ...`.
@@ -654,7 +654,7 @@ La lista dei ruoli base è mantenuta esplicita. `role` e `role-recover` accettan
 | `plan-definer` | operativo | Definisce un nuovo piano (path predefinito `.ai-context/Piano-Multi-Task.md` fuori da `<alias>/`, con archiviazione automatica del piano uscente via `plan-apply.py --init --archive-previous`), applicando la regola di co-evoluzione della mappa architetturale e delle dipendenze di contesto (§12.7). |
 | `plan-updater` | operativo | Modifica il piano: handoff dall'executor, conversione dei piani legacy, correzione degli errori strutturali e co-evoluzione della mappa architetturale (§12.7). |
 | `prepare-expert-system` | operativo | Prepara ed è il solo a produrre la base di conoscenza `EXPERT_KB.md`, tramite lettura mirata on-demand, con `role-recover` predefinito su `expert-system` (salvo `--recover`). Se `Documentation/` è assente, incompleta o stantia elenca i gap e, solo se il riuso ripaga il costo in token, propone `.\tais enter-role documenter:<plug-in> --recover prepare-expert-system` o la pianificazione dei task documentali. |
-| `expert-system` | operativo (senza task) | Parte da `EXPERT_KB.md`, legge il codice solo per confermare e corregge la KB solo su errori verificati, senza ricostruirla. Resta un ruolo senza task (`NO_TASK_ROLES`); `advance` è riservato ai ruoli con task. |
+| `expert-system` | operativo (senza task) | Parte da `EXPERT_KB.md`, legge il codice solo per confermare e corregge la KB solo su errori verificati, senza ricostruirla. Resta un ruolo senza task (`NO_TASK_ROLES`); `advance` è riservato ai ruoli con task. Al saluto affianca i cambi ruolo rapidi `bug-hunter-killer | plan-updater | plan-definer` (`prepare-expert-system` riservato a `K01`). |
 | `documenter` (`documenter:<plug-in>`) | operativo | Produce documentazione mirata per competenza tramite plug-in in `.turbo-ai/aux-skills/documenters/`. Esegue task del piano (`advance` abilitato senza cambio ruolo implicito). Usa `EXPERT_KB.md`, se presente, come mappa del codice: ne aggiorna solo puntatori e gap documentali e non la cita nella documentazione. Invocato senza plug-in materializza l'indice dei plug-in e propone quale usare. |
 | `bug-hunter-killer` | operativo (v1.1.0) | Isola la correzione di un bug o di una regressione urgente fuori dal task, senza modificare il piano e senza `advance`. All'ingresso salva ruolo e `tid` correnti (`role-recover`, `tid-recover`); si rientra con `restore` (§12.5). Skill unica in `skills/default/`, valida per i canali B, C e AB. |
 
@@ -665,7 +665,7 @@ Il cambio di ruolo lo propone l'LLM e lo esegue l'utente:
 - Entrare in `plan-executor` (anche con `restore`) con `tid` vuoto, `end` o assente dal piano è rifiutato (exit 2, `S04`) e vengono stampate le opzioni di cambio ruolo.
 - `.\tais set`: modifica puntuale dei campi (`--channel`, `--role`, `--tid`, `--role-recover`, `--solution-id`).
 
-A fine piano (`tid: end`, N01/N02) le opzioni sono `plan-updater | plan-definer | prepare-expert-system`. `expert-system` resta raggiungibile con `enter-role prepare-expert-system` seguito da `restore`, oppure con `enter-role` diretto.
+A fine piano (`tid: end`, N01/N02 su `plan-executor` e `OPTIONS:` di `tai-state.py` `NO_TASK_ROLES`) le opzioni sono `plan-updater | plan-definer | prepare-expert-system | bug-hunter-killer` (`.\tais enter-role <ruolo>`). Da `expert-system` la riga informativa espone `bug-hunter-killer | plan-updater | plan-definer` (senza `prepare-expert-system`, riservato a `K01`). `expert-system` resta raggiungibile con `enter-role prepare-expert-system` seguito da `restore`, oppure con `enter-role` diretto.
 
 ### 12.3 Skill: `skills/default`, `skills/<channel>` e `<include>`
 
@@ -691,16 +691,16 @@ Le skill di piano (`plan-common`, `plan-definer`, `plan-updater`, `plan-executor
 
 ### 12.4 Avvio sessione e osservabilità `[TAI-OUTCOME]`
 
-`aaa-startup-llm-session.cmd` (v1.6) verifica stato e canale (`startup-llm-session.py --check-state`, exit 3 se mancano o non sono validi: richiama `switch-skill.cmd`), ruota la history, avvia i watcher e lancia `startup-llm-session.py` (v2.8), che:
+`aaa-startup-llm-session.cmd` (v1.6) verifica stato e canale (`startup-llm-session.py --check-state`, exit 3 se mancano o non sono validi: richiama `switch-skill.cmd`), ruota la history, avvia i watcher e lancia `startup-llm-session.py` (v2.10), che:
 
 1. scrive `info_git.txt`;
 2. legge lo stato (schema non valido: diagnostica `S01`);
 3. materializza `turbo-core` del canale e la skill del ruolo (più l'indice dei plug-in o il plug-in selezionato per `documenter`) in `.ai-context/info_start_session/info_skill_<nome>.md`, con gli include espansi, a ogni avvio. Ruolo non risolvibile: WARNING `S02` e solo il core. Include non espandibile: errore `S03` e avvio interrotto;
-4. applica il gate sul task (§7.1.5; con `bug-hunter-killer` che sospende un `tid` valido non scatta un falso `N02`) e, se non scatta, estrae il task corrente con `extract-next-task.py --state`, scrivendo `info_next_task.md` con, subito dopo la riga `TID:`, l'eventuale blocco `##### Ereditato dai task chiusi` (§7.1.6) e in coda l'eventuale blocco `TAI-DIAGNOSTICS`;
+4. applica il gate sul task (§7.1.5: su `tid=end` salta sempre l'estrazione ma emette `WARNING N01` e relativo `TAI-OUTCOME` solo per `plan-executor`; per `expert-system` aggiunge la riga informativa non-diagnostica `Ruoli disponibili da expert-system: bug-hunter-killer | plan-updater | plan-definer` e include `TAI-DIAGNOSTICS` solo se presenti diagnostiche come `K01`/`S01`/`S02`; con `bug-hunter-killer` che sospende un `tid` valido non scatta un falso `N02`) e, se non scatta, estrae il task corrente con `extract-next-task.py --state`, scrivendo `info_next_task.md` con, subito dopo la riga `TID:`, l'eventuale blocco `##### Ereditato dai task chiusi` (§7.1.6) e in coda l'eventuale blocco `TAI-DIAGNOSTICS`;
 5. scrive `info_Changelog.md` con l'ultima sezione del changelog;
 6. compone il manifest e invoca ContextBundler. Il manifest contiene la governance, `info_git.txt`, `info_Changelog.md`, `info_next_task.md`, le skill materializzate (core, poi ruolo), il piano attivo per plan-definer e plan-updater, l'handoff `.ai-context/temp/for-plan-updater.md` per plan-updater se esiste, e gli Extra Startup Files del task.
 
-`tai-state.py` (v2.2) e `startup-llm-session.py` (v2.8) tracciano in modo deterministico verso `ToLlm.txt` l'esito delle operazioni critiche con righe `[TAI-OUTCOME]` compatte (rimossa la seconda riga ridondante `status=OK diag=none`, mantenendo il tracciamento esplicito per `WARNING`/`ERROR`/`REFUSED`/`INVALID` e codici `Sxx`/`Nxx`). `tail-watch.py` (v1.5.1) gestisce lo streaming di `ToLlm.txt` con buffering a riga completa per chunk spezzati, decodifica UTF-8 incrementale ed evidenziazione ANSI per stati `OK`/`PASS`, warning, errori/`FAIL`, intestazioni `PROSSIMO PASSO:` e comandi `.\tais`/`git`.
+`tai-state.py` (v2.3) e `startup-llm-session.py` (v2.10) tracciano in modo deterministico verso `ToLlm.txt` l'esito delle operazioni critiche con righe `[TAI-OUTCOME]` compatte (rimossa la seconda riga ridondante `status=OK diag=none`, mantenendo il tracciamento esplicito per `WARNING`/`ERROR`/`REFUSED`/`INVALID` e codici `Sxx`/`Nxx`). `tail-watch.py` (v1.5.1) gestisce lo streaming di `ToLlm.txt` con buffering a riga completa per chunk spezzati, decodifica UTF-8 incrementale ed evidenziazione ANSI per stati `OK`/`PASS`, warning, errori/`FAIL`, intestazioni `PROSSIMO PASSO:` e comandi `.\tais`/`git`.
 
 ### 12.5 Ciclo del `tid` e task M.0
 
@@ -765,7 +765,7 @@ Le skill di piano riportano per esteso questo flusso. `plan-executor` non includ
 #### Propagazione automatica dei valori tra task (TDM 1.5)
 
 - In TDM 1.5 il piano dichiara `PROPAGATE TO <tid>[, <tid>...]`, mentre i valori reali risiedono in `.ai-context/propagated/<plan-alias>-<tid>.md` (§7.1.6, `.ai-context/spec/tdm-1.5-propagazione.md`).
-- `tai-state.py` v2.2 (`advance`) verifica la presenza dei valori propagati verso destinazioni ancora aperte (`S09`/`S10`) e `startup-llm-session.py` v2.8 li inietta in `info_next_task.md` sotto `##### Ereditato dai task chiusi`.
+- `tai-state.py` v2.3 (`advance`) verifica la presenza dei valori propagati verso destinazioni ancora aperte (`S09`/`S10`) e `startup-llm-session.py` v2.10 li inietta in `info_next_task.md` sotto `##### Ereditato dai task chiusi`.
 
 ### 12.6 Tag di commit
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.2
+# Version 1.3
 """Test T2.4: include, skill di sessione per canale/ruolo, manifest, parser invariati.
 Test T2.9: lettura alias dal blocco Active Plan, gate sul tid (end / non risolvibile).
 Test T6.9/T6.10: discovery dei plug-in documenter e specifiche."""
@@ -379,13 +379,24 @@ class TaskGateTests(unittest.TestCase):
     def test_resolvable_tid_goes_to_extraction(self):
         self.assertIsNone(S.task_gate(st(), PLAN_TASKS, E))
 
-    def test_end_blocks_extraction_for_any_role(self):
-        for role in ("plan-executor", "plan-updater", "plan-definer"):
-            label, reason, diag = S.task_gate(st(tid="end", role=role), PLAN_TASKS, E)
+    def test_end_warns_n01_only_for_plan_executor(self):
+        label, reason, diag = S.task_gate(st(tid="end", role="plan-executor"), PLAN_TASKS, E)
+        self.assertEqual(label, "end")
+        self.assertIn("WARNING N01", diag)
+        self.assertIn("plan-updater | plan-definer | prepare-expert-system | bug-hunter-killer", diag)
+        self.assertIn(r".\tais enter-role <ruolo>", diag)
+        for role in (
+            "documenter",
+            "documenter:database",
+            "expert-system",
+            "prepare-expert-system",
+            "plan-updater",
+            "plan-definer",
+            "bug-hunter-killer",
+        ):
+            label, _reason, diag = S.task_gate(st(tid="end", role=role), PLAN_TASKS, E)
             self.assertEqual(label, "end", role)
-            self.assertIn("WARNING N01", diag)
-            self.assertIn("plan-updater | plan-definer | prepare-expert-system", diag)
-            self.assertIn("enter-role", diag)
+            self.assertEqual(diag, "", role)
 
     def test_end_does_not_need_the_plan(self):
         self.assertEqual(S.task_gate(st(tid="end"), None, E)[0], "end")
@@ -395,7 +406,8 @@ class TaskGateTests(unittest.TestCase):
         self.assertEqual(label, "(nessuno)")
         self.assertIn("'9.9'", reason)
         self.assertIn("ERROR N02", diag)
-        self.assertIn("plan-updater | plan-definer | prepare-expert-system", diag)
+        self.assertIn("plan-updater | plan-definer | prepare-expert-system | bug-hunter-killer", diag)
+        self.assertIn(r".\tais enter-role <ruolo>", diag)
         self.assertNotIn("E08", diag)
 
     def test_executor_empty_or_missing_tid(self):
@@ -465,6 +477,123 @@ class CriticalOutcomeTests(TmpCase):
         self.assertIn("schema invalido", line_err)
         self.assertIn("ERROR S01", diag_err)
         self.assertIn("status=ERROR exit_code=2 diag=S01", outcome_err)
+
+
+
+class StartupEndGateIntegrationTests(TmpCase):
+    """Integrazione end-to-end su S.main() per tid='end' (ZebraVerde-7.13)."""
+
+    def _run_main(self, role: str, kb_result: tuple[str | None, str, str, str]):
+        ai_ctx = self.tmp / ".ai-context"
+        info_dir = ai_ctx / "info_start_session"
+        art_dir = self.tmp / ".turbo-ai" / "artifacts"
+        info_dir.mkdir(parents=True, exist_ok=True)
+        art_dir.mkdir(parents=True, exist_ok=True)
+        (ai_ctx / "SOLUTION_GOVERNANCE.md").write_text(
+            "# Gov\n## Identity\n- DefaultChangeLogPath: `Documentation/`\n"
+            "## Active Plan\n- File: `.ai-context/Piano-Multi-Task.md`\n- Alias: Zebra\n",
+            encoding="utf-8",
+        )
+        (ai_ctx / "Piano-Multi-Task.md").write_text(PLAN_TASKS, encoding="utf-8")
+        (ai_ctx / "tai-state.json").write_text(json.dumps(st(tid="end", role=role)), encoding="utf-8")
+        fake_bundler = art_dir / "ContextBundler.exe"
+        fake_bundler.write_bytes(b"")
+        tolm = self.tmp / "ToLlm.txt"
+        fake_skills = S.SessionSkills("B", role)
+        fake_skills.outputs = ["info_skill_turbo-core.md"]
+
+        def fake_find(name: str, _root: Path):
+            if name == "ContextBundler.exe":
+                return fake_bundler
+            if name in ("tai-state.py", "extract-next-task.py"):
+                return ARTIFACTS / name
+            return None
+
+        def fake_subproc(cmd, **_kw):
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        buf = io.StringIO()
+        with (
+            mock.patch.object(S, "__file__", str(art_dir / "startup-llm-session.py")),
+            mock.patch.object(S, "TO_LLM_PATH", tolm),
+            mock.patch.object(S, "run", return_value=""),
+            mock.patch.object(S, "find_script", side_effect=fake_find),
+            mock.patch.object(S, "prepare_session_skills", return_value=fake_skills),
+            mock.patch.object(S, "resolve_expert_kb", return_value=kb_result),
+            mock.patch.object(S.subprocess, "run", side_effect=fake_subproc),
+            redirect_stdout(buf),
+        ):
+            rc = S.main()
+        info_text = (info_dir / "info_next_task.md").read_text(encoding="utf-8")
+        tolm_text = tolm.read_text(encoding="utf-8")
+        return rc, info_text, tolm_text
+
+    def test_end_expert_system_kb_fresh_no_n01_no_diag(self):
+        rc, info_text, tolm_text = self._run_main(
+            "expert-system", (".ai-context/EXPERT_KB.md", "fresh", "ok", "")
+        )
+        self.assertEqual(rc, 0)
+        self.assertNotIn("N01", info_text)
+        self.assertNotIn("E08", info_text)
+        self.assertNotIn("TAI-DIAGNOSTICS", info_text)
+        self.assertNotIn("prepare-expert-system", info_text)
+        self.assertIn(
+            "Ruoli disponibili da expert-system: bug-hunter-killer | plan-updater | plan-definer",
+            info_text,
+        )
+        self.assertNotIn("diag=N01", tolm_text)
+
+    def test_end_expert_system_kb_stale_and_missing_keep_k01(self):
+        cases = (
+            (
+                ".ai-context/EXPERT_KB.md",
+                "stale",
+                "commit abc",
+                "[TAI-DIAG] WARNING K01: KB non aggiornata (commit abc)\n"
+                "[TAI-DIAG] ACTION: proporre .\\tais enter-role prepare-expert-system\n",
+            ),
+            (
+                None,
+                "missing",
+                "EXPERT_KB.md assente",
+                "[TAI-DIAG] ERROR K01: KB primaria assente\n"
+                "[TAI-DIAG] ACTION: proporre .\\tais enter-role prepare-expert-system\n",
+            ),
+        )
+        for kb_res in cases:
+            with self.subTest(kb_state=kb_res[1]):
+                rc, info_text, tolm_text = self._run_main("expert-system", kb_res)
+                self.assertEqual(rc, 0)
+                self.assertNotIn("N01", info_text)
+                self.assertNotIn("E08", info_text)
+                self.assertIn("## TAI-DIAGNOSTICS", info_text)
+                self.assertIn("K01", info_text)
+                self.assertIn("prepare-expert-system", info_text)
+                self.assertIn(
+                    "Ruoli disponibili da expert-system: bug-hunter-killer | plan-updater | plan-definer",
+                    info_text,
+                )
+                self.assertNotIn("diag=N01", tolm_text)
+                self.assertIn("diag=K01", tolm_text)
+
+    def test_end_plan_executor_emits_n01_with_bug_hunter_killer(self):
+        rc, info_text, tolm_text = self._run_main("plan-executor", (None, "", "", ""))
+        self.assertEqual(rc, 0)
+        self.assertIn("WARNING N01", info_text)
+        self.assertIn("plan-updater | plan-definer | prepare-expert-system | bug-hunter-killer", info_text)
+        self.assertIn(r".\tais enter-role <ruolo>", info_text)
+        self.assertIn("diag=N01", tolm_text)
+
+    def test_end_documenter_and_no_task_roles_no_n01_no_e08(self):
+        for role in ("documenter", "plan-updater", "plan-definer", "prepare-expert-system", "bug-hunter-killer"):
+            with self.subTest(role=role):
+                rc, info_text, tolm_text = self._run_main(role, (None, "", "", ""))
+                self.assertEqual(rc, 0)
+                self.assertNotIn("N01", info_text)
+                self.assertNotIn("E08", info_text)
+                self.assertNotIn("TAI-DIAGNOSTICS", info_text)
+                self.assertNotIn("Ruoli disponibili da expert-system:", info_text)
+                self.assertNotIn("diag=N01", tolm_text)
 
 
 if __name__ == "__main__":

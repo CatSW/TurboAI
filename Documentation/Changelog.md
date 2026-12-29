@@ -22,6 +22,10 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 
 - [ZebraVerde-7.12] Risoluzione unica della cartella `Downloads` (`.turbo-ai/artifacts/downloads_path.py`: Registro Windows con fallback) per `from-llm-watcher.py` (`1.8`), `process-from-llm.py` (`1.12`) e `process-zip-and-scripts-from-llm.py` (`1.9`); aggiornato il `Readme.md` di root e creato `Documentation/00-Indice-Documentazione.md`
 
+### Fixed
+
+- [ZebraVerde-7.13] `startup-llm-session.py` (`2.10`) emette `WARNING N01` e relativo `[TAI-OUTCOME]` su `tid=end` solo per `plan-executor` (esclusi `documenter` e ruoli no-task), scrive `TAI-DIAGNOSTICS` solo se non vuoto (preservando `K01`/`S01`/`S02`), aggiunge in `info_next_task.md` la riga informativa `Ruoli disponibili da expert-system: bug-hunter-killer | plan-updater | plan-definer` (senza `prepare-expert-system`, riservato a `K01`) e uniforma i comandi suggeriti a `.\tais enter-role <ruolo>`; `tai-state.py` (`2.3`) aggiunge `bug-hunter-killer` a `NO_TASK_ROLES` (`NO_TASK_OPTIONS`, `advance()`, `guard_executor()`); aggiornata `expert-system.md` (`1.4.1`, §2), test (`StartupSkills`, `tai-state`), `.turbo-ai/docs/TurboAI.md` e `.ai-context/EXPERT_KB.md`
+
 ### Security
 
 - [ZebraVerde-7.12] `unbundler.py` (`1.2`) rifiuta drive letter e `:` nei path, verifica il contenimento dopo `resolve()` (symlink/junction) e valida tutte le entry prima di scrivere

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 2.2
+# Version 2.3
 """
 Read, validate and update .ai-context/tai-state.json (schema v1).
 
@@ -62,6 +62,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 _HERE = Path(__file__).resolve().parent
+VERSION = "2.3"
 
 
 def _load_extractor():
@@ -109,7 +110,7 @@ END_TID = "end"
 EXECUTOR_ROLE = "plan-executor"
 DOCUMENTER_ROLE = "documenter"
 ADVANCE_ROLES = (EXECUTOR_ROLE, DOCUMENTER_ROLE)
-NO_TASK_ROLES = ("plan-updater", "plan-definer", "prepare-expert-system")
+NO_TASK_ROLES = ("plan-updater", "plan-definer", "prepare-expert-system", "bug-hunter-killer")
 NO_TASK_OPTIONS = " | ".join(NO_TASK_ROLES)
 _SOLUTION_ID_RE = re.compile(r"^[A-Za-z0-9]*$")
 _ALIAS_RE = re.compile(r"^[A-Za-z0-9_.-]+$")

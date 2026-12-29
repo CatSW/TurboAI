@@ -262,6 +262,14 @@ class StatoDelRepo(unittest.TestCase):
         self.assertIsNotNone(data)
         self.assertEqual(problems, [])
 
+    def test_no_task_roles_e_disaccoppiamento_expert_kb(self):
+        self.assertEqual(
+            ts.NO_TASK_ROLES,
+            ("plan-updater", "plan-definer", "prepare-expert-system", "bug-hunter-killer"),
+        )
+        self.assertEqual(ts.VERSION, "2.3")
+        self.assertNotIn("expert_kb", SCRIPT.read_text(encoding="utf-8"))
+
 
 GOV = "# G\n\n## Active Plan\n- File: `.ai-context/Piano.md`\n- Alias: Zebra\n"
 PLAN = ('# Piano\n<task tid="2.3">\na\n</task>\n<task tid="2.3.1">\nb\n</task>\n'
@@ -326,7 +334,7 @@ class Avanzamento(FlowCase):
         self.assertIn("COMPLETED_TID: 2.4", out)
         self.assertIn("NEXT_TID: end", out)
         self.assertIn("COMMIT_TAG: [TAI-Zebra-2.4]", out)
-        self.assertIn("OPTIONS: plan-updater | plan-definer | prepare-expert-system", out)
+        self.assertIn("OPTIONS: plan-updater | plan-definer | prepare-expert-system | bug-hunter-killer", out)
         self.assertEqual(self.data()["tid"], "end")
 
     def test_cambia_solo_tid_formato_invariato(self):
@@ -388,7 +396,7 @@ class Avanzamento(FlowCase):
             rc, out, err = self.cli("advance")
             self.assertEqual((rc, out), (2, ""), t)
             self.assertIn("S04", err)
-            self.assertIn("plan-updater | plan-definer | prepare-expert-system", err)
+            self.assertIn("plan-updater | plan-definer | prepare-expert-system | bug-hunter-killer", err)
             self.assertEqual(self.state.read_bytes(), before)
 
     def test_solution_id_mancante_indica_il_comando(self):
@@ -580,13 +588,15 @@ class GuardiaPlanExecutor(FlowCase):
         rc, out, err = self.cli("enter-role", "plan-executor")
         self.assertEqual((rc, out), (2, ""))
         self.assertIn("tid end", err)
-        self.assertIn("plan-updater | plan-definer | prepare-expert-system", err)
+        self.assertIn("plan-updater | plan-definer | prepare-expert-system | bug-hunter-killer", err)
         self.assertEqual(self.state.read_bytes(), before)
 
     def test_entrare_con_tid_vuoto(self):
         self.put_state(role="plan-updater", tid="")
         before = self.state.read_bytes()
-        self.assert_refused(self.cli("enter-role", "plan-executor"), "S04", before)
+        rc_out_err = self.cli("enter-role", "plan-executor")
+        self.assert_refused(rc_out_err, "S04", before)
+        self.assertIn("bug-hunter-killer", rc_out_err[2])
 
     def test_entrare_con_tid_assente_dal_piano(self):
         self.put_state(role="plan-updater", tid="9.9")
@@ -594,6 +604,7 @@ class GuardiaPlanExecutor(FlowCase):
         rc, _, err = self.cli("enter-role", "plan-executor")
         self.assertEqual(rc, 2)
         self.assertIn("non presente nel piano", err)
+        self.assertIn("bug-hunter-killer", err)
         self.assertEqual(self.state.read_bytes(), before)
 
     def test_entrare_con_tid_valido(self):
