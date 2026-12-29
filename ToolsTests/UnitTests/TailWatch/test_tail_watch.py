@@ -148,6 +148,22 @@ class FileTailAndConfigTests(unittest.TestCase):
             self.assertEqual(data3, b"OK\n")
             self.assertEqual(off3, 3)
 
+    def test_reset_detected_when_first_64_bytes_match_after_rewrite(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "log.txt"
+            prefix = b"=== process-from-llm v1.11 - orchestratore unificato + FromC ===\n"
+            self.assertGreaterEqual(len(prefix), 64)
+            p.write_bytes(prefix + b"Esecuzione avviata: 2026-12-29 10:00:00\nPrima riga\n")
+            data1, off1, reset1, hdr1 = tw.read_file_direct(p, 0, b"")
+            self.assertFalse(reset1)
+            self.assertIn(b"Prima riga", data1)
+
+            p.write_bytes(prefix + b"Esecuzione avviata: 2026-12-29 10:05:00\nNuova riga piu' lunga\n")
+            data2, off2, reset2, _ = tw.read_file_direct(p, off1, hdr1)
+            self.assertTrue(reset2)
+            self.assertIn(b"Nuova riga", data2)
+            self.assertNotIn(b"Prima riga", data2)
+
     def test_show_last_lines_formats_ansi(self):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "log.txt"

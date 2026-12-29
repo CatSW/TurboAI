@@ -5,11 +5,38 @@ author: IK0VCK
 type: changelog
 product: Turbo-AI Tools
 license: MIT
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 # Changelog TurboAI
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
+
+## [1.5.3] - 2026-12-29
+
+### Added
+
+- [ZebraVerde-7.1] Supporto in `aistudio-rename.py` (`1.1`) e `from-llm-watcher.py` (`1.7`) per i download AI Studio `Generated File *.x-python` rinominati in `FromC-*.py` (con marker, esclusi `.octet-stream` ed euristiche) e relativi test unitari in `ToolsTests/UnitTests/test_aistudio_x_python.py`
+- [ZebraVerde-7.2] Suite di benchmark riproducibile per `ContextBundler` (`Tools/ContextBundler/Benchmarks/bench_contextbundler.py`) e baseline `net10.0` (`Tools/ContextBundler/Benchmarks/Baseline-net10.md`)
+- [ZebraVerde-7.4] Benchmark comparativo `net10.0` vs `net11.0` (`Tools/ContextBundler/Benchmarks/Confronto-net11.md`) con conferma di `net11.0` (`-6,4%`/`-8,2%` su `medium`, `-29,3%`/`-29,9%` su `large`)
+- [ZebraVerde-7.5] Profilo dei costi di `ContextBundler` (`Tools/ContextBundler/Benchmarks/Profilo-pipeline.md`) con verdetto NO-GO sulla pipeline a stadi (guadagno massimo stimato sotto soglia)
+- [ZebraVerde-7.8] Nuovo documento sull'architettura semi-agentica e valutazione accordi in `Tools/ContextBundler/ContextBundler/Documentation/`
+
+### Changed
+
+- [ZebraVerde-7.2] Rimossa l'esclusione `None Update` su `Golden/testo-italiano.txt` in `ContextBundler.Tests.csproj` (`44/44` test verdi su build pulita)
+- [ZebraVerde-7.3] Upgrade di `ContextBundler` (`1.7.0`) e `ContextBundler.Tests` da `net10.0` a `net11.0` (C# 15, `PublishAot=True`) con aggiornamento di `Tools/ContextBundler/.ai-context/EXPERT_KB.md` e `Tools/ContextBundler/ContextBundler/Documentation/Changelog.md`
+- [ZebraVerde-7.6] Micro-ottimizzazioni di `ContextBundler` (`GitInfoProvider.cs`, `BundleHeaderBuilder.cs`, `FileBlockBuilder.cs`, `BundleGenerator.cs`): esecuzione parallela di `git log` e `git status` con drenaggio `stderr`, parse unico per `.json` interi e trim in-place per `session_directive` (`-21,8`/`-26,2` ms sui casi misurati), con test in `BundleReportingTests.cs` (`46/46` verdi)
+- [ZebraVerde-7.7] Allineamento delle specifiche tecniche di `ContextBundler` (`02-Specifiche-Tecniche.md`, `02A-Stack-Build-Publish-Test.md`, `02B-Debito-Tecnico-e-Porting.md`) post-upgrade a `.NET 11`, con archiviazione delle doc-notes `ZebraVerde-7.2.md`–`7.4.md` in `.ai-context/doc-notes/processed/`
+- [ZebraVerde-7.8] Allineamento di `00-Indice-Documentazione.md` e `02-Architettura.md` di `ContextBundler` dopo M7, con archiviazione delle doc-notes `ZebraVerde-7.5.md`–`7.6.md` in `.ai-context/doc-notes/processed/`
+- [ZebraVerde-7.9] Taglio release `TurboAI 1.5.3` a chiusura di M7: aggiornato `.turbo-ai/artifacts/ContextBundler.exe` (`1.7.0`, `.NET 11` Native AOT), allineati `.turbo-ai/README.md` (`versione-turbo-ai: 1.5.3`) e `.turbo-ai/docs/TurboAI.md` (`TDM-version: 1.5.2` confermata invariata, riferimenti watcher AI Studio e riepilogo M7), e archiviata `.ai-context/doc-notes/ZebraVerde-7.1.md` in `processed/`
+
+### Fixed
+
+- [ZebraVerde-7.9] Eliminata la duplicazione dei messaggi in `ToLlm.txt` e `tail-watch`: `process-zip-and-scripts-from-llm.py` (`v1.8`, con `TURBOAI_TO_LLM_MANAGED=1`) previene il doppio accodamento quando uno script interno sovrascrive direttamente `ToLlm.txt`, `process-from-llm.py` (`v1.11`, con `TURBOAI_ORCHESTRATED=1`) evita doppio reset e doppia riga `==> Esecuzione completata.`, e `tail-watch.py` (`v1.5.1`) estende la firma di reset da `64` a `512` byte (test in `test_tail_watch.py` e `test_process_to_llm_dedup.py`)
+
+### Removed
+
+- [ZebraVerde-7.1] Rimosso lo script manuale obsoleto `ToolsTests/UnitTests/test-tw-writer.py`
 
 ## [1.5.2] - 2026-12-28
 

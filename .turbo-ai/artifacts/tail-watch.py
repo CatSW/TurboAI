@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.5.0
+# Version 1.5.1
 
 import codecs
 import json
@@ -53,6 +53,7 @@ CLR_BOLD_CYAN = "\033[1;96m"
 CLR_RESET = "\033[0m"
 
 BANNER = f"{CLR_GREEN}=================== [ NEW LOG DETECTED ] ==================={CLR_RESET}"
+HEADER_FINGERPRINT_BYTES = 512
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 CATSW_DIR = SCRIPT_DIR.parent
@@ -280,7 +281,7 @@ def read_file_direct(file_path: Path, offset: int, last_header: bytes):
         try:
             size = os.lseek(fd, 0, os.SEEK_END)
 
-            read_len = max(64, len(last_header))
+            read_len = max(HEADER_FINGERPRINT_BYTES, len(last_header))
             os.lseek(fd, 0, os.SEEK_SET)
             current_header = os.read(fd, read_len)
 
@@ -293,9 +294,9 @@ def read_file_direct(file_path: Path, offset: int, last_header: bytes):
             bytes_to_read = size - offset
             if bytes_to_read > 0:
                 data = os.read(fd, bytes_to_read)
-                return data, size, was_reset, current_header[:64]
+                return data, offset + len(data), was_reset, current_header[:HEADER_FINGERPRINT_BYTES]
 
-            return b"", size, was_reset, current_header[:64]
+            return b"", size, was_reset, current_header[:HEADER_FINGERPRINT_BYTES]
         finally:
             os.close(fd)
     except (OSError, FileNotFoundError):
@@ -311,7 +312,7 @@ def show_last_lines(file_path: Path, n: int = 50) -> tuple[int, bytes]:
         try:
             size = os.lseek(fd, 0, os.SEEK_END)
             os.lseek(fd, 0, os.SEEK_SET)
-            header = os.read(fd, 64)
+            header = os.read(fd, HEADER_FINGERPRINT_BYTES)
             if size == 0:
                 return 0, b""
 
@@ -350,7 +351,7 @@ def main():
         print(f"Errore: Il file '{file_path}' non esiste.")
         sys.exit(1)
 
-    print(f"{CLR_BOLD_CYAN}=== tail-watch V1.5 su: {file_path.name} ==={CLR_RESET}")
+    print(f"{CLR_BOLD_CYAN}=== tail-watch V1.5.1 su: {file_path.name} ==={CLR_RESET}")
     print(f"Avviso inattività: {inactivity_limit}s")
     print(f"{CLR_CYAN}💡 Per personalizzare posizione/dimensione: sposta e ridimensiona la finestra, poi premi Ctrl+C{CLR_RESET}\n")
 

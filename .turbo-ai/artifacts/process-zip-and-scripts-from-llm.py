@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.7
+# Version 1.8
 from __future__ import annotations
 
 import os
@@ -78,8 +78,16 @@ def latest_by_mtime(paths: list[Path]) -> Path | None:
 
 def run_and_capture(cmd: list[str], cwd: Path) -> int:
     """Esegue cmd, inoltrando ogni riga di stdout/stderr sia a console sia a
-    ToLlm.txt via log(). Ritorna l'exit code."""
-    process = subprocess.Popen(
+    ToLlm.txt via log(), prevenendo duplicazioni se lo script figlio
+    scrive o sovrascrive direttamente ToLlm.txt."""
+    pre_bytes = TO_LLM_PATH.read_bytes() if TO_LLM_PATH.exists() else b""
+    expected_size = len(pre_bytes)
+    external_write = False
+    captured: list[str] = []
+    env = utf8_child_env()
+    env["TURBOAI_TO_LLM_MANAGED"] = "1"
+
+    with subprocess.Popen(
         cmd,
         cwd=cwd,
         stdout=subprocess.PIPE,
@@ -88,13 +96,43 @@ def run_and_capture(cmd: list[str], cwd: Path) -> int:
         encoding="utf-8",
         errors="replace",
         bufsize=1,
-        env=utf8_child_env(),
-    )
-    assert process.stdout is not None
-    for line in process.stdout:
-        log(line.rstrip("\n"))
-    process.wait()
-    return process.returncode
+        env=env,
+    ) as process:
+        assert process.stdout is not None
+        for raw_line in process.stdout:
+            line = raw_line.rstrip("\r\n")
+            captured.append(line)
+            print(line)
+            try:
+                cur_size = TO_LLM_PATH.stat().st_size if TO_LLM_PATH.exists() else 0
+            except OSError:
+                cur_size = -1
+            if cur_size != expected_size:
+                external_write = True
+            if not external_write:
+                with TO_LLM_PATH.open("a", encoding="utf-8") as f:
+                    f.write(line + "\n")
+                try:
+                    expected_size = TO_LLM_PATH.stat().st_size
+                except OSError:
+                    external_write = True
+        process.wait()
+        returncode = process.returncode
+
+    if not external_write:
+        try:
+            cur_bytes = TO_LLM_PATH.read_bytes() if TO_LLM_PATH.exists() else b""
+            if len(cur_bytes) != expected_size or not cur_bytes.startswith(pre_bytes):
+                external_write = True
+        except OSError:
+            external_write = True
+
+    if external_write and captured:
+        eol = "\r\n" if b"\r\n" in pre_bytes or sys.platform == "win32" else "\n"
+        body_bytes = ("\n".join(captured) + "\n").replace("\n", eol).encode("utf-8")
+        TO_LLM_PATH.write_bytes(pre_bytes + body_bytes)
+
+    return returncode
 
 
 def invoke_llm_script(script: Path, target_location: Path) -> int:
@@ -200,8 +238,10 @@ def find_zip_declared_script(members: list[str]) -> str | None:
 
 
 def main() -> int:
-    TO_LLM_PATH.write_text("", encoding="utf-8")
-    log("=== process-zip-and-scripts-from-llm v1.6 (Python) ===")
+    orchestrated = os.environ.get("TURBOAI_ORCHESTRATED") == "1"
+    if not orchestrated:
+        TO_LLM_PATH.write_text("", encoding="utf-8")
+    log("=== process-zip-and-scripts-from-llm v1.8 (Python) ===")
     log(f"Esecuzione avviata: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     log(f"Solution Root: {SOLUTION_ROOT}")
 
@@ -244,7 +284,8 @@ def main() -> int:
             except OSError as exc:
                 log(f"==> WARNING: impossibile eliminare script standalone {dest_script.name}: {exc}")
 
-        log("==> Esecuzione completata.")
+        if not orchestrated:
+            log("==> Esecuzione completata.")
         return rc
 
     # --- Gestione ZIP (T1.1 + T1.2) ---
@@ -318,7 +359,8 @@ def main() -> int:
         except OSError as exc:
             log(f"==> WARNING: impossibile eliminare script estratto {declared_script_rel}: {exc}")
 
-    log("==> Esecuzione completata.")
+    if not orchestrated:
+        log("==> Esecuzione completata.")
     return rc
 
 
