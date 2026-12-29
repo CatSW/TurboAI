@@ -3236,3 +3236,71 @@ Rollback:
 - Readme.md
 - .turbo-ai/Readme.md
 </task>
+
+### Fix diagnostica N01 per ruolo e opzioni in expert-system
+<task tid="7.13">
+7.13 - Fix diagnostica N01 per ruolo e opzioni in expert-system
+
+Objective: eliminare il falso `WARNING N01` nei ruoli no-task (in particolare `expert-system`) e limitare `N01` al solo `plan-executor` quando `tid == "end"`, non proporre `prepare-expert-system` da `expert-system` quando la KB primaria e' gia' `fresh` (demandando a `K01`), esporre `bug-hunter-killer` come opzione rapida sia da `expert-system` sia in `NO_TASK_ROLES` / `N01` di `plan-executor`, e aggiornare test, documentazione e KB.
+Risk: R2. Dependencies: 7.12. Doc impact: none.
+
+Target Paths:
+- .turbo-ai/artifacts/startup-llm-session.py
+- .turbo-ai/artifacts/tai-state.py
+- .turbo-ai/skills/default/expert-system.md
+- ToolsTests/UnitTests/StartupSkills/test_startup_skills.py
+- ToolsTests/tai-state/test_tai_state.py
+- .turbo-ai/docs/TurboAI.md
+- .ai-context/EXPERT_KB.md
+- Documentation/Changelog.md
+
+Actions:
+1. Recuperare `.turbo-ai/skills/default/expert-system.md` via `context-request` a runtime (non inserito in `##### Extra Startup Files` per `turbo-core` §3.2).
+2. `.turbo-ai/artifacts/startup-llm-session.py` (incrementare `VERSION`, oggi `2.9`):
+   - su `tid == "end"` continuare a saltare l'estrazione (evitare `E08`), ma emettere `WARNING N01` e relativo `TAI-OUTCOME` **solo** per `role == "plan-executor"` (esclusi `documenter` e tutti i ruoli no-task: `expert-system`, `prepare-expert-system`, `plan-updater`, `plan-definer`, `bug-hunter-killer`);
+   - aggiornare `NO_TASK_OPTIONS` (usato da `plan-executor` su `N01` e `N02`) a `plan-updater | plan-definer | prepare-expert-system | bug-hunter-killer` e uniformare il comando suggerito a `.\tais enter-role <ruolo>`;
+   - per `expert-system`, `documenter` e gli altri ruoli no-task con `tid == "end"`: nessun `N01`; scrivere il blocco `TAI-DIAGNOSTICS` in `info_next_task.md` solo se `state_diag_text + session_skills.diag_text` (inclusi `K01`, `S01`, `S02`) non e' vuoto;
+   - per `role == "expert-system"`: aggiungere in `info_next_task.md` una riga informativa non-diagnostica `Ruoli disponibili da expert-system: bug-hunter-killer | plan-updater | plan-definer` (senza `prepare-expert-system`, riservato a `K01`).
+3. `.turbo-ai/artifacts/tai-state.py` (incrementare `VERSION`, oggi `2.2`):
+   - aggiungere `bug-hunter-killer` a `NO_TASK_ROLES` (`("plan-updater", "plan-definer", "prepare-expert-system", "bug-hunter-killer")`) per `OPTIONS:` di `advance()` e `guard_executor()`;
+   - mantenere `tai-state.py` disaccoppiato da `expert_kb.py` e invariata la FSM di `advance()` (nessun cambio ruolo automatico su `tid="end"`).
+4. `.turbo-ai/skills/default/expert-system.md` §2 (incrementare `version` e `updated`):
+   - aggiornare la regola di saluto: insieme all'esito KB (`fresh` oppure `K01` con conferma `prepare-expert-system`), mostrare una riga compatta con i cambi ruolo rapidi (`.\tais enter-role <ruolo>: bug-hunter-killer | plan-updater | plan-definer`).
+5. Test:
+   - aggiornare `ToolsTests/UnitTests/StartupSkills/test_startup_skills.py` (`N01`/`N02` con `bug-hunter-killer` incluso e filtro per ruolo) coprendo:
+     - `tid="end"` + `expert-system` + KB `fresh` -> nessun `N01`, nessun `E08`, nessun `TAI-DIAGNOSTICS`, riga ruoli disponibili senza `prepare-expert-system`;
+     - `tid="end"` + `expert-system` + KB `stale`/`missing` -> nessun `N01`, `K01` preservato con `prepare-expert-system`;
+     - `tid="end"` + `plan-executor` -> `WARNING N01` con `plan-updater | plan-definer | prepare-expert-system | bug-hunter-killer` e `.\tais enter-role <ruolo>`;
+     - `tid="end"` + `documenter` e altri ruoli no-task (`plan-updater`, `plan-definer`, `bug-hunter-killer`) -> nessun `N01`, nessun `E08`;
+   - aggiornare `ToolsTests/tai-state/test_tai_state.py` per la presenza di `bug-hunter-killer` in `NO_TASK_ROLES` (`advance()` `OPTIONS:` e `guard_executor()`);
+   - eseguire le suite `ToolsTests` (`StartupSkills`, `tai-state`, e verifica regressioni completa).
+6. Documentazione e KB:
+   - `.turbo-ai/docs/TurboAI.md` (`:378`, `:668`, `:699`): documentare `N01` limitato a `plan-executor`, inclusione di `bug-hunter-killer` in `NO_TASK_ROLES`/`OPTIONS:` e riga ruoli disponibili in `expert-system`;
+   - `.ai-context/EXPERT_KB.md`: allineare descrizione/righe di `task_gate`, `NO_TASK_ROLES` e verificare il marker baseline;
+   - `Documentation/Changelog.md`: aggiungere voce di fix `[ZebraVerde-7.13]` sotto `## [Unreleased]`.
+
+Acceptance criteria:
+- Con `tid="end"` e `role="expert-system"` su KB `fresh`: nessun `WARNING N01`, nessun `E08`, nessun blocco `TAI-DIAGNOSTICS`, presente la riga informativa `Ruoli disponibili da expert-system: bug-hunter-killer | plan-updater | plan-definer`.
+- Con `tid="end"` e `role="expert-system"` su KB `stale`/`missing`: nessun `N01`, diagnostica `K01` con `prepare-expert-system` preservata.
+- Con `tid="end"` e `role="plan-executor"`: `WARNING N01` presente con opzioni `plan-updater | plan-definer | prepare-expert-system | bug-hunter-killer` e comando `.\tais enter-role <ruolo>`.
+- Con `tid="end"` e `role="documenter"` o altri ruoli no-task (`prepare-expert-system`, `plan-updater`, `plan-definer`, `bug-hunter-killer`): nessun `N01` e nessun `E08`.
+- `tai-state.py` include `bug-hunter-killer` in `NO_TASK_ROLES` senza importare `expert_kb.py`; `expert-system.md` §2 aggiornata con `version`/`updated` incrementati.
+- `ToolsTests/` verde; `.turbo-ai/docs/TurboAI.md`, `.ai-context/EXPERT_KB.md` e `Documentation/Changelog.md` (`[Unreleased]`) allineati.
+
+Out of scope:
+- Modifiche a `.turbo-ai/artifacts/extract-next-task.py`, `.turbo-ai/artifacts/expert_kb.py` o `.turbo-ai/artifacts/plan-apply.py`.
+- Indebolimento della regola `TAI-DIAGNOSTICS` in `.turbo-ai/skills/{B,C}/turbo-core.md` §3.
+- Cambio ruolo automatico su `tid="end"` in `tai-state.py advance()`.
+
+Rollback:
+- `git restore` dei file modificati prima del commit.
+
+##### Extra Startup Files
+- .turbo-ai/artifacts/startup-llm-session.py
+- .turbo-ai/artifacts/tai-state.py
+- ToolsTests/UnitTests/StartupSkills/test_startup_skills.py
+- ToolsTests/tai-state/test_tai_state.py
+- .turbo-ai/docs/TurboAI.md
+- .ai-context/EXPERT_KB.md
+- Documentation/Changelog.md
+</task>
