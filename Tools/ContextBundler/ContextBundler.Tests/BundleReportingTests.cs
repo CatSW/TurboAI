@@ -97,6 +97,23 @@ public sealed class BundleReportingTests : IDisposable
         Assert.Contains("#   cfg.txt | password/pwd | riga 5", Header(result));
     }
 
+    [Fact]
+    public void SessionDirectiveSeparataDaUnaSolaRigaVuota()
+    {
+        var text = BundleGenerator.Generate(_root, "context-request-start-session-x.md", ["ok.txt"], _ => { }).BundleText;
+
+        Assert.Contains("<<<END FILE>>>\n\n<session_directive>", text);
+    }
+
+    [Fact]
+    public void JsonConRangeValidatoAncheDopoIlTaglio()
+    {
+        Write("r.json", "{\n\"a\": 1\n}\n");
+        var result = Generate(false, "r.json:1-2");
+
+        Assert.Contains(result.Warnings.Json, w => w.Contains("json_parse_before=ok, json_parse_after=invalid"));
+    }
+
     [Theory]
     [InlineData("a\r\nb\r\nc\r\n", "1-2", "a\r\nb")]
     [InlineData("a\nb\nc\n", "1-2", "a\nb")]

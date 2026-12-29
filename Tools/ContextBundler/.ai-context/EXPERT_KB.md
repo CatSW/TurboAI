@@ -59,6 +59,7 @@ Flow of dependencies: Program -> Cli / Services -> Models, Constants.
 ### Header and tail `[IMPLEMENTATO]`
 - Header: format version, tool version, root, timestamp, source list, escaping/encoding/newline, BOM files, literal control sequences, `git log -1`, `git status --short` (omitted if git fails).
 - Before git lines, only if non-empty: `# ExcludedEntries: n` + `#   entry | fuori root|assoluto|mancante|binario`; `# SecretWarnings: n` + `#   path | type | riga N` (never the value).
+- `git log` and `git status` run concurrently (`GitInfoProvider.RunGitAsync`, stderr drained); header order fixed. `.json` without ranges is parsed once.
 - `<session_directive>` appended only if the request name starts with `context-request-start-session-` and it is enabled.
 - `appsettings.json` sits next to the executable, created with defaults if missing; invalid -> enabled + hardcoded text; missing/empty `DirectiveLines` -> hardcoded text, `Enabled` honored. Loaded (and created) on every run; name match ignores case. Default text is duplicated in `SessionDirectiveConfig`, `SessionDirectiveBuilder`, `appsettings.json`.
 

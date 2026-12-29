@@ -124,7 +124,10 @@ internal static class FileBlockBuilder
         if (isJsonFile)
         {
             jsonParseBefore = JsonValidator.TryParse(fullText, out var beforeError) ? "ok" : $"invalid ({beforeError})";
-            jsonParseAfter = JsonValidator.TryParse(content, out var afterError) ? "ok" : $"invalid ({afterError})";
+            // Senza range content e' fullText: il secondo parse darebbe lo stesso esito.
+            jsonParseAfter = ranges.Count == 0
+                ? jsonParseBefore
+                : JsonValidator.TryParse(content, out var afterError) ? "ok" : $"invalid ({afterError})";
             if (jsonParseBefore != "ok" || jsonParseAfter != "ok")
                 warnings.Json.Add($"{label}: json_parse_before={jsonParseBefore}, json_parse_after={jsonParseAfter}");
         }

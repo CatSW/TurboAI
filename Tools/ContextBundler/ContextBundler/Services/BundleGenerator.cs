@@ -39,13 +39,17 @@ internal static class BundleGenerator
 
         // T8.1_Estemporaneo: blocco <session_directive> in coda, solo per request
         // start-session e solo se abilitato in appsettings.json. Testo da config
-        // (DirectiveLines) o fallback cablato. TrimEnd/newline espliciti per
+        // (DirectiveLines) o fallback cablato. Trim sul posto e newline espliciti per
         // garantire una singola riga vuota di separazione dall'ultimo
         // <<<END FILE>>>, indipendentemente dal whitespace finale di fileBlocks.
         var directive = SessionDirectiveBuilder.Build(sourceListName, sessionDirectiveEnabled, sessionDirectiveLines);
-        var bundleText = directive.Length == 0
-            ? header + fileBlocks.ToString()
-            : header + fileBlocks.ToString().TrimEnd() + "\n\n" + directive + "\n";
+        if (directive.Length > 0)
+        {
+            while (fileBlocks.Length > 0 && char.IsWhiteSpace(fileBlocks[^1]))
+                fileBlocks.Length--;
+            fileBlocks.Append("\n\n").Append(directive).Append('\n');
+        }
+        var bundleText = header + fileBlocks.ToString();
 
         var includedCount = entries.Count - warnings.OutsideRoot.Count
             - warnings.Missing.Count - warnings.SkippedBinary.Count;

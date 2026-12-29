@@ -27,8 +27,12 @@ internal static class BundleHeaderBuilder
             ? "# LiteralControlSequences: nessuna sequenza di controllo letterale (\\r \\n \\t) rilevata in code span"
             : $"# LiteralControlSequences: rilevate in {warnings.LiteralControl.Count} file (contenuto non alterato, verifica manuale consigliata): {string.Join(", ", warnings.LiteralControl)}");
         AppendWarnings(header, warnings);
-        GitInfoProvider.AppendGitBlock(header, rootPath, "log -1 --oneline");
-        GitInfoProvider.AppendGitBlock(header, rootPath, "status --short");
+        const string logArgs = "log -1 --oneline";
+        const string statusArgs = "status --short";
+        var log = GitInfoProvider.RunGitAsync(rootPath, logArgs);
+        var status = GitInfoProvider.RunGitAsync(rootPath, statusArgs);
+        GitInfoProvider.AppendGitBlock(header, logArgs, log.GetAwaiter().GetResult());
+        GitInfoProvider.AppendGitBlock(header, statusArgs, status.GetAwaiter().GetResult());
         header.AppendLine();
 
         return header.ToString();

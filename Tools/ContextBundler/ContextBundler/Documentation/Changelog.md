@@ -13,6 +13,17 @@ updated: 2026-12-29
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
 
+## [Unreleased]
+
+### Changed
+
+- `git log` e `git status` vengono eseguiti in parallelo
+- ridotte le elaborazioni ripetute: un solo parse per i file `.json` inclusi per intero e meno copie in memoria con la session directive
+
+### Fixed
+
+- lo stderr di `git` viene letto, evitando un possibile blocco con output molto lungo
+
 ## [1.7.0] - 2026-12-29
 
 ### Changed

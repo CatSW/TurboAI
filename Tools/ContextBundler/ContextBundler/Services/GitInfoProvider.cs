@@ -5,9 +5,8 @@ namespace ContextBundler.Services;
 
 internal static class GitInfoProvider
 {
-    public static void AppendGitBlock(StringBuilder sb, string rootPath, string gitArgs)
+    public static void AppendGitBlock(StringBuilder sb, string gitArgs, string? output)
     {
-        var output = RunGit(rootPath, gitArgs);
         if (output is null) return; // non e' un repo git o comando fallito: nessun blocco, nessun errore
 
         sb.AppendLine($"# git {gitArgs}");
@@ -18,7 +17,9 @@ internal static class GitInfoProvider
                 sb.AppendLine($"# {line.TrimEnd('\r')}");
     }
 
-    public static string? RunGit(string rootPath, string gitArgs)
+    /// <summary>Il processo git parte prima del primo await: piu' chiamate
+    /// consecutive vengono eseguite in parallelo.</summary>
+    public static async Task<string?> RunGitAsync(string rootPath, string gitArgs)
     {
         try
         {
@@ -30,8 +31,11 @@ internal static class GitInfoProvider
                 UseShellExecute = false,
             };
             using var p = Process.Start(psi)!;
-            var output = p.StandardOutput.ReadToEnd().TrimEnd();
-            p.WaitForExit();
+            // stderr va drenato insieme a stdout: un buffer pieno bloccherebbe git.
+            var stderr = p.StandardError.ReadToEndAsync();
+            var output = (await p.StandardOutput.ReadToEndAsync()).TrimEnd();
+            await stderr;
+            await p.WaitForExitAsync();
             return p.ExitCode == 0 ? output : null;
         }
         catch
