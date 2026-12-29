@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.7
+# Version 1.8
 r"""
 from-llm-watcher.py
 Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
-Version 1.7
+Version 1.8
 
-Monitora %USERPROFILE%\Downloads e, quando arrivano file FromLlm-*, FromC-*.py
+Monitora la cartella Downloads (vedi downloads_path.py) e, quando arrivano file FromLlm-*, FromC-*.py
 o context-request-*, lancia l'unico orchestratore process-from-llm.cmd
 nella cartella .turbo-ai.
 
@@ -36,6 +36,9 @@ import subprocess
 from pathlib import Path
 from typing import Optional, Set
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from downloads_path import get_downloads_path  # noqa: E402
+
 # ---------------------------------------------------------------------------
 # Configurazione
 # ---------------------------------------------------------------------------
@@ -56,7 +59,7 @@ def utf8_child_env() -> dict[str, str]:
 
 configure_utf8_stdio()
 
-DOWNLOADS = Path(os.environ["USERPROFILE"]) / "Downloads"
+DOWNLOADS = get_downloads_path()
 SCRIPT_DIR = Path(__file__).resolve().parent          # .../.turbo-ai/artifacts
 CATSW_DIR = SCRIPT_DIR.parent                         # .../.turbo-ai
 
@@ -528,7 +531,7 @@ def run_with_polling() -> None:
 def main() -> int:
     channel = get_channel_letter()
     version = get_turboai_version()
-    print(f"{CLR_CYAN}=== from-llm-watcher V1.7 Avviato - TurboAI V{version} su Canale {channel} ==={CLR_RESET}")
+    print(f"{CLR_CYAN}=== from-llm-watcher V1.8 Avviato - TurboAI V{version} su Canale {channel} ==={CLR_RESET}")
     log.info("Cartella monitorata : %s", DOWNLOADS)
     log.info("Cartella .turbo-ai: %s", CATSW_DIR)
     log.info("Cmd unificato       : %s", PROCESS_CMD.name)

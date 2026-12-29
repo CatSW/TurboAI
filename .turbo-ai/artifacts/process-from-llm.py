@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.11
+# Version 1.12
 
 from __future__ import annotations
 
@@ -12,6 +12,9 @@ import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from downloads_path import get_downloads_path  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Path layout
@@ -95,23 +98,6 @@ MOVE_TO_HISTORY_CMD = UTILITY_ROOT / "move-to-history.cmd"
 # ---------------------------------------------------------------------------
 # Downloads + logging
 # ---------------------------------------------------------------------------
-def get_downloads_path() -> Path:
-    if sys.platform == "win32":
-        try:
-            import winreg
-            key = winreg.OpenKey(
-                winreg.HKEY_CURRENT_USER,
-                r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders",
-            )
-            value, _ = winreg.QueryValueEx(key, "{374DE290-123F-4565-9164-39C4925E467B}")
-            expanded = Path(winreg.ExpandEnvironmentStrings(value) if "%" in value else value)
-            if expanded.exists():
-                return expanded
-        except OSError:
-            pass
-    return Path.home() / "Downloads"
-
-
 DOWNLOADS_PATH = get_downloads_path()
 TO_LLM_PATH = DOWNLOADS_PATH / "ToLlm.txt"
 
@@ -257,7 +243,7 @@ def run_cmd_file(cmd_path: Path) -> int:
 # ---------------------------------------------------------------------------
 def main() -> int:
     TO_LLM_PATH.write_text("", encoding="utf-8")
-    log("=== process-from-llm v1.11 - orchestratore unificato + FromC ===")
+    log("=== process-from-llm v1.12 - orchestratore unificato + FromC ===")
     log(f"Esecuzione avviata: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     log(f"Solution Root : {SOLUTION_ROOT}")
     log(f"Utility Root  : {UTILITY_ROOT}")

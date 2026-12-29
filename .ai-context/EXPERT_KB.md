@@ -1,12 +1,12 @@
 # TurboAI - Expert KB
-<!-- expert-kb-baseline: 3a5abfb -->
+<!-- expert-kb-baseline: 596e46a -->
 
 Root: `.` (`.turbo-ai/` + `.ai-context/`). Paths below are relative to `TurboAiWorkingRoot`.
 Docs: `.turbo-ai/docs/TurboAI.md` (TDM `1.5.2`), `.turbo-ai/Readme.md` (`1.5.4-alpha`), `Documentation/Changelog.md`, `.ai-context/spec/tdm-1.4-*.md`, `.ai-context/spec/tdm-1.5-propagazione.md`.
 Sub-solutions: `Tools/ContextBundler/` (KB: `Tools/ContextBundler/.ai-context/EXPERT_KB.md`), `Tools/TAIGUI/` (`[CONGELATO - NON MANTENUTO]`, no KB).
 
 ## 1. Identity & constraints
-- Multi-channel AI orchestration (`AB`, `B`, `C`) + TDM `1.5.2`; TurboAI `1.5.4-alpha` (`[Unreleased]` `7.10`-`7.11`), MIT License.
+- Multi-channel AI orchestration (`AB`, `B`, `C`) + TDM `1.5.2`; TurboAI `1.5.4-alpha` (`[Unreleased]` `7.10`-`7.12`), MIT License.
 - Runtime: Python 3.10+ (stdlib; `from-llm-watcher.py` uses `watchdog` with polling fallback), PowerShell 7+, Git 2.30+, `rg` 15.1.0+, Windows (`chcp 65001`, `PYTHONUTF8=1`, `PYTHONIOENCODING=utf-8`), `.turbo-ai/artifacts/ContextBundler.exe` (`1.7.0.0`, `net11.0` Native AOT).
 - Governance (`.ai-context/SOLUTION_GOVERNANCE.md`): `ContextBundler_output_base64: false`; `plan-executor §4` AI-ref ban overridden for TurboAI's own docs/changelog (still default on client solutions); `.turbo-ai/Readme.md` `versione-turbo-ai` tracks `Documentation/Changelog.md`.
 - Active plan: `.ai-context/Piano-Multi-Task.md` (`Alias: ZebraVerde`); current `tid` only from `tai-state.json`.
@@ -16,14 +16,15 @@ Sub-solutions: `Tools/ContextBundler/` (KB: `Tools/ContextBundler/.ai-context/EX
 | Area | Files / entry points | Role / target |
 |---|---|---|
 | User `.cmd` wrappers | `.turbo-ai/aaa-startup-llm-session.cmd`, `tais.cmd`, `switch-skill.cmd`, `from-llm-watcher.cmd`, `tail-watch.cmd`, `process-from-llm.cmd`, `process-c-channel.cmd`, `genera-zip.cmd`, `purga-output.cmd`, `unbundler.cmd`, `list-files.cmd`, `move-to-history.cmd`, `aux-skills.cmd`, `git-check.cmd`, `tick-tack.cmd` | Windows UTF-8 (`65001`) wrappers invoking `.turbo-ai/artifacts/*.py` |
-| Watchers & transport | `from-llm-watcher.py` (v1.7), `aistudio-rename.py` (v1.1), `tail-watch.py` (v1.5.1) | Downloads monitor, AI Studio rename, `ToLlm.txt` ANSI tail (`512` B reset signature) |
-| Bundle & ZIP pipeline | `process-from-llm.py` (v1.11), `process-zip-and-scripts-from-llm.py` (v1.8), `genera_zip.py`, `unbundler.py`, `ContextBundler.exe` (v1.7.0.0) | Orchestrates `context-request-*`, `FromC-*`, `FromLlm-*`; archive + extract + script exec |
+| Watchers & transport | `from-llm-watcher.py` (v1.8), `aistudio-rename.py` (v1.1), `tail-watch.py` (v1.5.1) | Downloads monitor, AI Studio rename, `ToLlm.txt` ANSI tail (`512` B reset signature) |
+| Bundle & ZIP pipeline | `process-from-llm.py` (v1.12), `process-zip-and-scripts-from-llm.py` (v1.9), `downloads_path.py` (v1.0), `genera_zip.py`, `unbundler.py` (v1.2), `ContextBundler.exe` (v1.7.0.0) | Orchestrates `context-request-*`, `FromC-*`, `FromLlm-*`; archive + extract + script exec |
 | State & session | `startup-llm-session.py` (v2.9), `expert_kb.py` (v1.0), `tai-state.py` (v2.2), `extract-next-task.py` (v2.0), `propagated.py` (v1.0), `resolve-skills.py` (v1.0), `switch-skill.py` (v2.1), `extract-latest-changelog.py` | Session bundle, state FSM, task extraction, `PROPAGATE TO`, skill resolution |
 | Plan & utilities | `plan-apply.py` (v1.6), `move-to-history.py`, `list-files.py`, `base64-to-file.py`, `file-to-base64.py`, `folder-bundler.ps1`, `get-win-pos.ps1` | Atomic plan edits + `--archive-previous`, history rotation, repo inventory |
 | Skills & aux | `.turbo-ai/skills/{default,AB,B,C}/`, `.turbo-ai/aux-skills/` (`documenters/` 7 plug-ins) | Materialized at startup into `.ai-context/info_start_session/info_skill_*.md` |
 | Tests & benchmark | `ToolsTests/` (`tai-state/`, `extract-next-task/`, `UnitTests/*`, `skill-verification/` `01`..`09`), `TurboAI-Benchmark/` | Python `unittest` suites + isolated `testdir/` skill verification + E2E CSV->JSON |
 
 Python sibling loading (`importlib.util.spec_from_file_location`, acyclic):
+- `from-llm-watcher.py`, `process-from-llm.py`, `process-zip-and-scripts-from-llm.py` import `downloads_path.py` (plain import, own dir on `sys.path`): single `Downloads` resolution (registry, fallback `~/Downloads`).
 - Direct branch (`B`, `C` non-AI Studio): `from-llm-watcher.py` -> `process-from-llm.cmd` -> `process-from-llm.py`.
 - AI Studio only (optional branch): `from-llm-watcher.py` -> `aistudio-rename.py` -> then the direct branch.
 - `process-from-llm.cmd` is the watcher's single entry point (`PROCESS_CMD:64`, `get_target_cmd:274`); `genera-zip.cmd` is the manual Channel C fallback when the watcher is inactive (skill `C/turbo-core` §6.5).
@@ -34,7 +35,7 @@ Python sibling loading (`importlib.util.spec_from_file_location`, acyclic):
 
 Forbidden boundaries:
 - LLM never edits `.ai-context/tai-state.json`, runs `tai-state.py advance` outside `plan-executor`/`documenter`, or edits `SOLUTION_GOVERNANCE.md` / `Piano-Multi-Task.md` (plan edits via `plan-definer`/`plan-updater` + `plan-apply.py` only).
-- `process-zip-and-scripts-from-llm.py:168` (`validate_zip_members`) and `unbundler.py:140` (`safe_rel_path`) reject absolute and `..` traversal paths; max 1 script under `.turbo-ai/temp/FromLlm-*.{py|ps1}` (`find_zip_declared_script:209`).
+- `process-zip-and-scripts-from-llm.py` (`validate_zip_members`) and `unbundler.py` (`safe_rel_path`) reject absolute and `..` traversal paths and verify post-`resolve()` containment (`unbundler.py` `safe_target` validates every entry before writing); max 1 script under `.turbo-ai/temp/FromLlm-*.{py|ps1}` (`find_zip_declared_script:209`).
 
 ## 3. Data flow & lifecycle
 
@@ -46,8 +47,8 @@ Forbidden boundaries:
 5. Builds manifest (`build_manifest_lines:843`: governance, `info_*`, skills, active plan for `PLAN_ROLES`, handoff for `plan-updater`, task extra files) and runs `ContextBundler.exe` (`--base64` via `resolve_base64_mode:144`: `env > governance > false`).
 
 ### Watcher & Channel C/B/A transport (`from-llm-watcher.py` -> `process-from-llm.py`) `[IMPLEMENTATO]`
-1. AI Studio only: `from-llm-watcher.py:354` (`try_process_aistudio`, loader `load_aistudio_rename:98`) renames `ai_studio_code[ (n)].py|txt|md` & `Generated File *.x-python` via `aistudio-rename.py` (whitelist `FromC-*.py`, `context-request-*.md`; strips front matter on `.md`/`.txt`; `# filename:` or `# Generated by Channel C - description:` on `.py`).
-2. Stable (`STABLE_SECONDS = 2.0` `:78`, `COOLDOWN_SECONDS = 15.0` `:80`; `is_fromllm:134`) `FromLlm-*`, `FromC-*.py`, `context-request-*` trigger `process-from-llm.cmd` (`process-from-llm.py:258`, sets `TURBOAI_ORCHESTRATED=1`):
+1. AI Studio only: `from-llm-watcher.py` (`try_process_aistudio`, loader `load_aistudio_rename:98`) renames `ai_studio_code[ (n)].py|txt|md` & `Generated File *.x-python` via `aistudio-rename.py` (whitelist `FromC-*.py`, `context-request-*.md`; strips front matter on `.md`/`.txt`; `# filename:` or `# Generated by Channel C - description:` on `.py`).
+2. Stable (`STABLE_SECONDS = 2.0` `:78`, `COOLDOWN_SECONDS = 15.0` `:80`; `is_fromllm:134`) `FromLlm-*`, `FromC-*.py`, `context-request-*` trigger `process-from-llm.cmd` (`process-from-llm.py`, sets `TURBOAI_ORCHESTRATED=1`):
    - `context-request-*`: runs `ContextBundler.exe` (`resolve_base64_mode:67`: `env > governance > false`) -> `.turbo-ai/context-out-*.md` -> archives request.
    - `FromC-*.py`: `sanitize_name` renames to `FromLlm-*.py` -> `process-zip-and-scripts-from-llm.py` runs it in `.turbo-ai/temp/` (writing `.turbo-ai/context-out-*.md`) -> on exit 0 calls `process-c-channel.cmd` (`purga-output` + `genera_zip.py` + moves `FromLlm-*.zip` to `Downloads`) + `move-to-history.cmd` -> watcher processes the new ZIP.
    - `FromLlm-*.zip` / standalone script: `archive_zip_to_history` -> `validate_zip_members` -> `find_zip_declared_script` -> extracts to root, runs temp script (`TURBOAI_TO_LLM_MANAGED=1` avoids duplicate `ToLlm.txt` log), deletes temp script.
@@ -68,9 +69,6 @@ Forbidden boundaries:
 - `Tools/TAIGUI` (M5 web automation): `[CONGELATO / DEPRECATO - NON MANTENUTO]` (ToS ban risk).
 
 ## 5. Known issues & unknowns
-Verified by code + doc reading (Python test suites not executed in this session):
-1. `Tools/ContextBundler/.ai-context/EXPERT_KB.md` previously claimed no script in `.turbo-ai/` reads `ContextBundler_output_base64` from `SOLUTION_GOVERNANCE.md` (fixed in sibling KB: `process-from-llm.py:47` and `startup-llm-session.py:138` do read it).
-2. `Documentation/Changelog.md` (`[ZebraVerde-7.8]`) places the semi-agentic doc under `Tools/ContextBundler/...`; actual path is `Tools/TAIGUI/TAIGUI/Documentation/TAI-GUI-architettura-semi-agentica-e-valutazione-accordi.md`.
-3. Root `Readme.md` (`version: 1`, `2026-08-09`) is stale; root `Documentation/` lacks `00-Indice-Documentazione.md` and dedicated architecture/security docs for `.turbo-ai/artifacts/*.py` (covered partly by `.turbo-ai/docs/TurboAI.md`).
-4. `unbundler.py:140` (`safe_rel_path`) checks lexical `/` and `..` only (no junction/symlink resolution).
-5. Verified: `process-zip-and-scripts-from-llm.py` up to EOF (`311-376`), `from-llm-watcher.py` timing constants. Unknown: `ToolsTests` live execution status.
+1. `plan-apply.py`, `startup-llm-session.py` (`Path.home()/Downloads`), `aistudio-rename.py` CLI default (`USERPROFILE`) and `list-files.py` (Known Folder API) do not use `downloads_path.py`: with a redirected `Downloads` they may disagree.
+2. No dedicated architecture/security docs for `.turbo-ai/artifacts/*.py` (partly covered by `.turbo-ai/docs/TurboAI.md`).
+3. `ToolsTests/skill-verification` are LLM behavior tests, not part of the unit suite.

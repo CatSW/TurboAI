@@ -18,6 +18,14 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 - [ZebraVerde-7.11] Controllo di freschezza della KB primaria (`.turbo-ai/artifacts/expert_kb.py`, filtro anti-rumore, marker baseline), auto-inclusione della sola KB primaria per `expert-system` e diagnostica `K01` in `startup-llm-session.py` (`2.9`); skill `expert-system` (`1.4.0`: registro adattivo, canale attivo, autodiagnosi), `prepare-expert-system` (`1.4.0`: nessuna rigenerazione se `fresh`) e `turbo-core` Channel C (`2.4.3`: AI Studio con Code Execution ON)
 - [ZebraVerde-7.10] Supporto `--archive-previous` in `plan-apply.py --init` per archiviare in `.ai-context/PianiCompletati/` il piano uscente (`Piano-Multi-Task-<old-alias>.md`), l'eventuale cartella `.ai-context/<old-alias>/` e i relativi file `.ai-context/propagated/<old-plan-alias>-*.md` (con validazione preventiva contro missing/conflitti e inclusione nel `git add` di `PROSSIMO PASSO`), aggiornamento di `plan-definer.md` (path operativo `.ai-context/Piano-Multi-Task.md`), test in `ToolsTests/UnitTests/PlanRoles/test_plan_roles.py` e documentazione in `.turbo-ai/docs/TurboAI.md`
 
+### Changed
+
+- [ZebraVerde-7.12] Risoluzione unica della cartella `Downloads` (`.turbo-ai/artifacts/downloads_path.py`: Registro Windows con fallback) per `from-llm-watcher.py` (`1.8`), `process-from-llm.py` (`1.12`) e `process-zip-and-scripts-from-llm.py` (`1.9`); aggiornato il `Readme.md` di root e creato `Documentation/00-Indice-Documentazione.md`
+
+### Security
+
+- [ZebraVerde-7.12] `unbundler.py` (`1.2`) rifiuta drive letter e `:` nei path, verifica il contenimento dopo `resolve()` (symlink/junction) e valida tutte le entry prima di scrivere
+
 ## [1.5.3] - 2026-12-29
 
 ### Added
@@ -26,7 +34,7 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 - [ZebraVerde-7.2] Suite di benchmark riproducibile per `ContextBundler` (`Tools/ContextBundler/Benchmarks/bench_contextbundler.py`) e baseline `net10.0` (`Tools/ContextBundler/Benchmarks/Baseline-net10.md`)
 - [ZebraVerde-7.4] Benchmark comparativo `net10.0` vs `net11.0` (`Tools/ContextBundler/Benchmarks/Confronto-net11.md`) con conferma di `net11.0` (`-6,4%`/`-8,2%` su `medium`, `-29,3%`/`-29,9%` su `large`)
 - [ZebraVerde-7.5] Profilo dei costi di `ContextBundler` (`Tools/ContextBundler/Benchmarks/Profilo-pipeline.md`) con verdetto NO-GO sulla pipeline a stadi (guadagno massimo stimato sotto soglia)
-- [ZebraVerde-7.8] Nuovo documento sull'architettura semi-agentica e valutazione accordi in `Tools/ContextBundler/ContextBundler/Documentation/`
+- [ZebraVerde-7.8] Nuovo documento sull'architettura semi-agentica e valutazione accordi (`Tools/TAIGUI/TAIGUI/Documentation/TAI-GUI-architettura-semi-agentica-e-valutazione-accordi.md`)
 
 ### Changed
 

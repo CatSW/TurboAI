@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.8
+# Version 1.9
 from __future__ import annotations
 
 import os
@@ -11,6 +11,9 @@ import sys
 import zipfile
 from datetime import datetime
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from downloads_path import get_downloads_path  # noqa: E402
 
 
 def configure_utf8_stdio() -> None:
@@ -37,26 +40,6 @@ SCRIPT_DIR = ARTEFACTS_ROOT.parent  # .turbo-ai
 SOLUTION_ROOT = SCRIPT_DIR.parent
 HISTORY_DIR = SCRIPT_DIR / "history"
 TEMP_DIR = SCRIPT_DIR / "temp"
-
-
-def get_downloads_path() -> Path:
-    """Replica la risoluzione del registro Explorer\\Shell Folders del .ps1
-    originale, per rispettare eventuali redirezioni (es. OneDrive)."""
-    if sys.platform == "win32":
-        try:
-            import winreg
-
-            key = winreg.OpenKey(
-                winreg.HKEY_CURRENT_USER,
-                r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders",
-            )
-            value, _ = winreg.QueryValueEx(key, "{374DE290-123F-4565-9164-39C4925E467B}")
-            expanded = Path(winreg.ExpandEnvironmentStrings(value) if "%" in value else value)
-            if expanded.exists():
-                return expanded
-        except OSError:
-            pass
-    return Path.home() / "Downloads"
 
 
 DOWNLOADS_PATH = get_downloads_path()
@@ -241,7 +224,7 @@ def main() -> int:
     orchestrated = os.environ.get("TURBOAI_ORCHESTRATED") == "1"
     if not orchestrated:
         TO_LLM_PATH.write_text("", encoding="utf-8")
-    log("=== process-zip-and-scripts-from-llm v1.8 (Python) ===")
+    log("=== process-zip-and-scripts-from-llm v1.9 (Python) ===")
     log(f"Esecuzione avviata: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     log(f"Solution Root: {SOLUTION_ROOT}")
 

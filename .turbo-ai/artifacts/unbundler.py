@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
-# Version 1.1
+# Version 1.2
 from __future__ import annotations
 
 import argparse
@@ -139,17 +139,27 @@ def parse_bundle(text: str) -> List[Tuple[str, List[str], Optional[int], Optiona
 
 def safe_rel_path(rel: str) -> str:
     p = rel.replace("\\", "/").strip()
-    if p.startswith("/") or re.search(r"(^|/)\.\.(/|$)", p):
-        die(f"Path non sicuro (traversal o assoluto): {rel}")
+    if p.startswith("/") or ":" in p or re.search(r"(^|/)\.\.(/|$)", p):
+        die(f"Path non sicuro (traversal, assoluto, drive letter o due punti): {rel}")
     if not p:
         die("Path vuoto")
     return p
 
 
+def safe_target(base: Path, rel: str) -> Path:
+    """Destinazione validata: dopo resolve() deve stare sotto base (symlink/junction)."""
+    target = base / Path(safe_rel_path(rel))
+    root = base.resolve()
+    resolved = target.resolve()
+    if resolved == root or not resolved.is_relative_to(root):
+        die(f"Path non sicuro (fuori dalla destinazione): {rel} -> {resolved}")
+    return target
+
+
 def write_file(base: Path, rel: str, content_lines: List[str],
                exp_bytes: Optional[int], exp_sha: Optional[str]) -> None:
+    target = safe_target(base, rel)
     rel = safe_rel_path(rel)
-    target = base / Path(rel)
     target.parent.mkdir(parents=True, exist_ok=True)
 
     # Join with \n (LF). Final newline policy: preserve as in source (splitlines drops
@@ -193,6 +203,10 @@ def extract(context_file: Path, output_dir: Path) -> int:
     entries = parse_bundle(text)
     if not entries:
         die("Nessun file trovato nel bundle. Verifica formato (v3 <<<FILE>>> o legacy ## File:).")
+
+    # Tutte le entry vengono validate prima di creare cartelle o scrivere file
+    for entry in entries:
+        safe_target(output_dir, entry[0])
 
     output_dir.mkdir(parents=True, exist_ok=True)
     print(f"Destinazione estrazione: {output_dir}")
