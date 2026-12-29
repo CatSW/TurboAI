@@ -2,8 +2,8 @@
 title: prepare-expert-system
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.3.2
-updated: 2026-12-28
+version: 1.4.0
+updated: 2026-12-29
 audience: LLM
 mode: Role prepare-expert-system
 ---
@@ -16,6 +16,7 @@ Build a dense, LLM-only knowledge base with exact file/symbol pointers to answer
 
 ## 2. Reading
 
+- First, unless the user asked for a forced rebuild: have the user run `python artifacts\expert_kb.py | Set-Clipboard -PassThru` (from `.turbo-ai`). On `fresh`, do not rebuild: propose `.\tais restore` (if `role-recover` = `expert-system`) or `.\tais enter-role expert-system`.
 - Start from `Documentation/` (index first), then project files and entry point.
 - `rg -n` first, then slices `path:start-end[,start2-end2]` in `context-request-*.md`. No full dumps or speculative reads.
 - Code wins over docs; report divergences.
@@ -30,6 +31,7 @@ After `Documentation/` and before broad code reads:
 ## 4. Knowledge base
 
 - Path: `<component-root>/.ai-context/EXPERT_KB.md`, one per component; under 180 lines; tables/bullets, no prose.
+- Baseline marker (one line, mandatory): `<!-- expert-kb-baseline: <sha> -->`, `<sha>` = `HEAD` the KB was verified against; update it at every generation/refresh and commit it together with the KB. The commit that introduces it counts as covered.
 - Mandatory sections:
   1. **Identity & constraints**: scope, runtime/language targets, governance constraints.
   2. **Module & dependency graph**: modules/projects, dependency direction, entry points, forbidden boundaries.

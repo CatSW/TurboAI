@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 2.8
+# Version 2.9
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "2.8"
+VERSION = "2.9"
 
 
 def configure_utf8_stdio() -> None:
@@ -80,6 +80,7 @@ DOCUMENTERS_SUBDIR = Path("aux-skills") / "documenters"
 DOCUMENTER_INDEX_FILENAME = "info_documenter_plugins.md"
 PLAN_ROLES = ("plan-definer", "plan-updater")
 UPDATER_ROLE = "plan-updater"
+EXPERT_ROLE = "expert-system"
 HANDOFF_REL = ".ai-context/temp/for-plan-updater.md"
 DEFAULT_PLAN_REL = ".ai-context/Piano-Multi-Task.md"
 SKILL_OUT_PREFIX = "info_skill_"
@@ -823,6 +824,22 @@ def resolve_handoff(solution_root: Path, role: str) -> str | None:
     return HANDOFF_REL if (Path(solution_root) / HANDOFF_REL).is_file() else None
 
 
+def resolve_expert_kb(solution_root: Path, role: str, artefacts_root: Path) -> tuple[str | None, str, str, str]:
+    """(KB primaria da includere, stato, motivo, righe [TAI-DIAG]); solo per il ruolo expert-system."""
+    if role != EXPERT_ROLE:
+        return None, "", "", ""
+    kb = _load_sibling("expert_kb", "expert_kb.py", artefacts_root)
+    status = kb.kb_status(Path(solution_root))
+    kb_rel = None if status.state == "missing" else kb.KB_REL
+    return kb_rel, status.state, status.reason, kb.diag_text(status)
+
+
+def drop_secondary_kbs(extra_files: list[str]) -> list[str]:
+    """Allo start-session di expert-system passa solo la KB primaria."""
+    primary = ".ai-context/EXPERT_KB.md"
+    return [f for f in extra_files if f == primary or f.rsplit("/", 1)[-1].lower() != "expert_kb.md"]
+
+
 def build_manifest_lines(
     skill_names: list[str],
     role: str,
@@ -830,6 +847,7 @@ def build_manifest_lines(
     extra_files: list[str],
     handoff_rel: str | None = None,
     session_extra_files: list[str] | None = None,
+    kb_rel: str | None = None,
 ) -> list[str]:
     lines = [
         "# Files to bundle",
@@ -847,6 +865,8 @@ def build_manifest_lines(
         lines.append(plan_rel)
     if handoff_rel and handoff_rel not in lines:
         lines.append(handoff_rel)
+    if kb_rel and kb_rel not in lines:
+        lines.append(kb_rel)
     for ef in extra_files:
         if ef not in lines:
             lines.append(ef)
@@ -962,6 +982,21 @@ def main() -> int:
             detail=f"channel={session_skills.channel} role={session_skills.role} skills={len(session_skills.outputs)}",
         )
 
+    kb_rel, kb_diag = None, ""
+    try:
+        kb_rel, kb_state, kb_reason, kb_diag = resolve_expert_kb(repo_root, session_skills.role, artefacts_root)
+    except Exception as exc:
+        log(f"ATTENZIONE: controllo KB non eseguito: {exc}")
+        log_critical_outcome("expert-kb", "WARNING", 0, diag="none", detail=f"controllo non eseguito: {exc}")
+    else:
+        if kb_state:
+            log(f"Expert KB: {kb_state} ({kb_reason})")
+        if kb_diag:
+            session_skills.diag_text += kb_diag
+            log_critical_outcome(
+                "expert-kb", "ERROR" if kb_state == "missing" else "WARNING", 0, diag="K01", detail=kb_reason
+            )
+
     suspended_tid = ""
     current_role_for_gate = ""
     try:
@@ -1053,6 +1088,12 @@ def main() -> int:
                 "extract-next-task", ext_status, result.returncode, diag="none", detail=detail
             )
 
+    # rami senza blocco diagnostico (piano/estrattore mancanti o falliti): K01 va comunque riportato
+    if kb_diag:
+        current = info_next_task_path.read_text(encoding="utf-8")
+        if " K01]" not in current:
+            info_next_task_path.write_text(current + "\n" + build_diagnostics_block(kb_diag), encoding="utf-8")
+
     changelog_path, changelog_source, changelog_raw = resolve_changelog_path(
         repo_root, next_task_text
     )
@@ -1128,6 +1169,8 @@ def main() -> int:
     manifest_path = utility_root / manifest_name
 
     extra_files = extract_extra_startup_files(next_task_text)
+    if session_skills.role == EXPERT_ROLE:
+        extra_files = drop_secondary_kbs(extra_files)
     if extra_files:
         log(f"Extra startup files trovati nel task attivo ({len(extra_files)}):")
         for ef in extra_files:
@@ -1151,6 +1194,7 @@ def main() -> int:
         extra_files,
         handoff_for_manifest,
         session_extra_files=session_skills.extra_manifest_files,
+        kb_rel=kb_rel,
     )
 
     manifest_content = "\n".join(manifest_lines) + "\n"

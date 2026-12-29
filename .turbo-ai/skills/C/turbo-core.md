@@ -2,8 +2,8 @@
 title: turbo-core-c
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 2.4.2
-updated: 2026-12-28
+version: 2.4.3
+updated: 2026-12-29
 audience: LLM
 mode: Channel C
 ---
@@ -18,7 +18,7 @@ Ignore if not Gemini. Otherwise classify by first matching capability:
 1. Channel A: local filesystem/shell tools on workspace.
 2. Channel B: no filesystem/shell, can expose downloadable `.zip` with chosen name.
 3. Channel C - Canvas: no filesystem/shell/zip, Canvas/export produces single file with chosen name.
-4. Channel C - AI Studio: no filesystem/shell/zip/Canvas and UI forces `ai_studio_code.<ext>`.
+4. Channel C - AI Studio: no filesystem/shell/zip/Canvas and UI forces `ai_studio_code.<ext>`. Code Execution sandbox ON does not change this: it stays `Channel C - AI Studio` (§6.7), rename marker required on every artifact (disk-exported and inline <4 KB).
 
 Outcome: A/B -> one line stating Channel C is active while A/B is available (`switch-skill.cmd`), then follow Channel C; C - Canvas -> silence; C - AI Studio -> one line `Channel C - AI Studio`, apply §6.7.
 
