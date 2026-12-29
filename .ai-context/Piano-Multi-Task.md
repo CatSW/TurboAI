@@ -3053,3 +3053,50 @@ Acceptance criteria: versioni coerenti; test `ToolsTests/UnitTests/StartupSkills
 - Documentation/Changelog.md
 - Tools/ContextBundler/ContextBundler/Documentation/Changelog.md
 </task>
+
+### Automazione archiviazione piano concluso in plan-definer e plan-apply.py
+<task tid="7.10">
+7.10 - Automazione archiviazione piano concluso in plan-definer e plan-apply.py
+
+Objective: automatizzare con `plan-apply.py --init` (`plan-definer`) l'archiviazione in `.ai-context/PianiCompletati/` del piano concluso, dell'eventuale `.ai-context/<old-alias>/` e degli eventuali `.ai-context/propagated/<old-plan-alias>-*.md`, mantenendo `.ai-context/Piano-Multi-Task.md` come path operativo fuori da `<alias>/`.
+Risk: R2. Dependencies: 7.9. Doc impact: note.
+
+Target Paths:
+- .turbo-ai/artifacts/plan-apply.py
+- .turbo-ai/skills/default/plan-definer.md
+- ToolsTests/UnitTests/PlanRoles/test_plan_roles.py
+- .turbo-ai/docs/TurboAI.md
+- .ai-context/doc-notes/ZebraVerde-7.10.md
+
+Actions:
+1. `.turbo-ai/artifacts/plan-apply.py`: aggiungere l'opzione `--archive-previous` per `--init`:
+   - prima di scrivere il nuovo piano, legge da `.ai-context/SOLUTION_GOVERNANCE.md` (`## Active Plan`: `File`, `Alias`) il piano uscente e il relativo alias;
+   - sposta il piano uscente in `.ai-context/PianiCompletati/Piano-Multi-Task-<old-alias>.md` (fuori dalla sottocartella, gestendo anche eventuale vecchio piano collocato dentro `.ai-context/<old-alias>/`);
+   - sposta l'eventuale `.ai-context/<old-alias>/` in `.ai-context/PianiCompletati/<old-alias>/`;
+   - sposta gli eventuali `.ai-context/propagated/<old-plan-alias>-*.md` (`<old-plan-alias>` = `Alias` in kebab-case) in `.ai-context/PianiCompletati/<old-alias>/propagated/`;
+   - fallisce senza scrivere nulla se mancano `Alias`/piano uscente oppure se una destinazione esiste gia';
+   - include tutti i path spostati/rimossi/creati nel `git add` stampato in `PROSSIMO PASSO`.
+2. `.turbo-ai/skills/default/plan-definer.md`: incrementare `version` e `updated`; impostare `.ai-context/Piano-Multi-Task.md` come path predefinito; aggiornare `## Entry` e il template `--init` aggiungendo `--archive-previous`.
+3. `ToolsTests/UnitTests/PlanRoles/test_plan_roles.py`: aggiungere test per `--init --archive-previous` (piano + `<old-alias>/` + `propagated/`, riutilizzo di `.ai-context/Piano-Multi-Task.md`, conflitti di destinazione, assenza di sottocartella o file propagati, elenco completo in `git add` di `PROSSIMO PASSO`).
+4. `.turbo-ai/docs/TurboAI.md`: allineare la documentazione relativa a `plan-definer`, `plan-apply.py` e `.ai-context/PianiCompletati/`.
+5. Creare `.ai-context/doc-notes/ZebraVerde-7.10.md` (massimo 15 righe, prima riga `tid: 7.10`, formato D4).
+
+Acceptance criteria:
+- `plan-apply.py --init --archive-previous` archivia in modo atomico/sicuro piano, eventuale cartella `<old-alias>/` ed eventuali `propagated/<old-plan-alias>-*.md` in `.ai-context/PianiCompletati/`, fallendo senza modifiche su missing/conflitti.
+- `plan-definer.md` usa `.ai-context/Piano-Multi-Task.md` e `--archive-previous`; `.turbo-ai/docs/TurboAI.md` e' allineato.
+- Suite `ToolsTests/UnitTests/PlanRoles/test_plan_roles.py` e suite completa `ToolsTests/` verdi.
+- `.ai-context/doc-notes/ZebraVerde-7.10.md` inclusa nello ZIP di chiusura e nel `git add`.
+
+Out of scope:
+- Modifiche a `tai-state.py`, `startup-llm-session.py` o `ContextBundler`; taglio release o modifiche a `Documentation/Changelog.md` e `.turbo-ai/README.md`.
+
+Rollback:
+- `git restore` dei file modificati e ripristino di eventuali file spostati prima del commit.
+
+##### Extra Startup Files
+- .turbo-ai/skills/default/plan-definer.md
+- .turbo-ai/artifacts/plan-apply.py
+- .turbo-ai/artifacts/propagated.py
+- ToolsTests/UnitTests/PlanRoles/test_plan_roles.py
+- .turbo-ai/docs/TurboAI.md
+</task>
