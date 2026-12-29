@@ -6,8 +6,8 @@ type: index
 product: Turbo-AI Tools
 solution: ContextBundler
 project: ContextBundler
-version: 1.6
-updated: 2026-12-28
+version: 1.7
+updated: 2026-12-29
 ---
 # Indice Documentazione
 
@@ -24,9 +24,9 @@ Contiene la guida completa all'uso di ContextBundler da linea di comando, con:
 
 Descrive l'architettura attuale di `ContextBundler`:
 
-- Struttura della solution e dei progetti (`.NET 10`, `PublishAot`, `Directory.Build.props`, `ContextBundler.Tests`)
-- Moduli, dipendenze interne/esterne e confini pubblici/interni
-- Entry point e pipeline di generazione del bundle
+- Struttura della solution e dei progetti (`.NET 11`, `PublishAot`, versione `1.7.0.0`, `Directory.Build.props`, `ContextBundler.Tests`)
+- Moduli, dipendenze interne/esterne e confini pubblici/interni (contenimento lessicale dei percorsi e avvio parallelo di `git`)
+- Entry point, flusso di generazione del bundle e motivazione della scelta sequenziale (no-go sulla pipeline a stadi e micro-ottimizzazioni adottate)
 
 ## [03-Flussi-File.md](./03-Flussi-File.md)
 
@@ -66,12 +66,12 @@ Contratto funzionale invariante (indipendente dalla tecnologia) di `ContextBundl
 
 Specifiche tecniche implementative di `ContextBundler` per porting e manutenzione:
 
-- Runtime `.NET 10`, compilazione `PublishAot`, suite `xUnit v3` / `Microsoft.Testing.Platform` e profiling di build/publish
+- Runtime `.NET 11` (`net11.0`, STS), compilazione `PublishAot`, suite `xUnit v3` / `Microsoft.Testing.Platform`, benchmark comparativo (`net10.0` vs `net11.0` e post-ottimizzazioni) e verdetto sull'upgrade
 - Librerie BCL/NuGet, compatibilità Native AOT (`JsonNode`, `[GeneratedRegex]`) e convenzioni CRLF/LF/UTF-8
 - Vincoli di piattaforma/ambiente, scelte architetturali e classificazione esplicita tra vincoli invarianti e aspetti modificabili nel porting
 - Allegati di dettaglio:
-  - [Specifiche/02A-Stack-Build-Publish-Test.md](./Specifiche/02A-Stack-Build-Publish-Test.md) — Configurazione `.slnx`, `Directory.Build.props`, `.csproj`, `FolderProfile.pubxml`, `appsettings.json`, dipendenze e verifica CRLF/LF/UTF-8 su disco
-  - [Specifiche/02B-Debito-Tecnico-e-Porting.md](./Specifiche/02B-Debito-Tecnico-e-Porting.md) — Matrice di classificazione porting (`Invariante` vs `Modificabile`) e registro puntuale del debito tecnico (`DT-01` .. `DT-13`)
+  - [Specifiche/02A-Stack-Build-Publish-Test.md](./Specifiche/02A-Stack-Build-Publish-Test.md) — Configurazione `.slnx`, `Directory.Build.props`, `.csproj`, `FolderProfile.pubxml`, `appsettings.json`, dipendenze, verifica CRLF/LF/UTF-8 su disco e suite di benchmark (`Benchmarks/bench_contextbundler.py`)
+  - [Specifiche/02B-Debito-Tecnico-e-Porting.md](./Specifiche/02B-Debito-Tecnico-e-Porting.md) — Matrice di classificazione porting (`Invariante` vs `Modificabile`) e registro puntuale del debito tecnico (`DT-01` .. `DT-14`, voci aperte, parziali e chiuse)
 
 ## Formato del file da processare
 
@@ -81,7 +81,7 @@ Elenco puntuale di path relativi alla solution, uno per riga, che ContextBundler
 Nessun wildcard, nessuna istruzione in linguaggio naturale: solo path esatti (verificati con list-files se non certi).
 Si possono definire dei commenti iniziando la riga con `#`.
 Righe vuote e righe con solo spazi/tab vengono ignorate.
-non usare `-` o `*` come bullet, solo percorsi relativi alla solution.
+Non usare `-` o `*` come bullet (eventuali prefissi `-` o `*` vengono comunque rimossi in fase di lettura dal parser), solo percorsi relativi alla solution.
 
 ### esempio di file di richiesta
 
