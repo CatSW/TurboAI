@@ -1,12 +1,12 @@
 # TurboAI - Expert KB
-<!-- expert-kb-baseline: 596e46a -->
+<!-- expert-kb-baseline: 0148835 -->
 
 Root: `.` (`.turbo-ai/` + `.ai-context/`). Paths below are relative to `TurboAiWorkingRoot`.
 Docs: `.turbo-ai/docs/TurboAI.md` (TDM `1.5.2`), `.turbo-ai/Readme.md` (`1.5.4-alpha`), `Documentation/Changelog.md`, `.ai-context/spec/tdm-1.4-*.md`, `.ai-context/spec/tdm-1.5-propagazione.md`.
 Sub-solutions: `Tools/ContextBundler/` (KB: `Tools/ContextBundler/.ai-context/EXPERT_KB.md`), `Tools/TAIGUI/` (`[CONGELATO - NON MANTENUTO]`, no KB).
 
 ## 1. Identity & constraints
-- Multi-channel AI orchestration (`AB`, `B`, `C`) + TDM `1.5.2`; TurboAI `1.5.4-alpha` (`[Unreleased]` `7.10`-`7.12`), MIT License.
+- Multi-channel AI orchestration (`AB`, `B`, `C`) + TDM `1.5.2`; TurboAI `1.5.4-alpha` (`[Unreleased]` `7.10`-`7.13`), MIT License.
 - Runtime: Python 3.10+ (stdlib; `from-llm-watcher.py` uses `watchdog` with polling fallback), PowerShell 7+, Git 2.30+, `rg` 15.1.0+, Windows (`chcp 65001`, `PYTHONUTF8=1`, `PYTHONIOENCODING=utf-8`), `.turbo-ai/artifacts/ContextBundler.exe` (`1.7.0.0`, `net11.0` Native AOT).
 - Governance (`.ai-context/SOLUTION_GOVERNANCE.md`): `ContextBundler_output_base64: false`; `plan-executor §4` AI-ref ban overridden for TurboAI's own docs/changelog (still default on client solutions); `.turbo-ai/Readme.md` `versione-turbo-ai` tracks `Documentation/Changelog.md`.
 - Active plan: `.ai-context/Piano-Multi-Task.md` (`Alias: ZebraVerde`); current `tid` only from `tai-state.json`.
@@ -43,7 +43,7 @@ Forbidden boundaries:
 1. `--check-state` (exit 3 -> `switch-skill.cmd`) -> `move-to-history.cmd` -> start `from-llm-watcher` & `tail-watch` if not running.
 2. `startup-llm-session.py`: writes `info_git.txt`, validates `tai-state.json` (`S01`), materializes `turbo-core` + role skill (`resolve-skills.py`: `<channel>/<name>.md` fallback `default/<name>.md`; `<include path="..." />` max depth 5, error `S03`; `documenter` without plug-in builds plug-in index).
 3. `task_gate` (`:457`): `tid=end` skips extraction for all roles, emits `N01` warning (+ `TAI-OUTCOME`) only for `plan-executor` (not `documenter`/no-task roles); `N02` error for empty/missing `tid` on `plan-executor` (`.\tais enter-role <ruolo>`); preserves valid `tid` suspended by `bug-hunter-killer` (`tid-recover`); `expert-system` gets non-diagnostic `Ruoli disponibili da expert-system: bug-hunter-killer | plan-updater | plan-definer` (no `prepare-expert-system`, reserved for `K01`).
-4. Runs `extract-next-task.py --state`, injects `##### Ereditato dai task chiusi` (`propagated.py`) + `TAI-DIAGNOSTICS` into `info_next_task.md`; writes `info_Changelog.md` (`extract-latest-changelog.py`).
+4. Runs `extract-next-task.py --state`, injects `##### Ereditato dai task chiusi` (`propagated.py`) + `TAI-DIAGNOSTICS` (only when non-empty) into `info_next_task.md`; writes `info_Changelog.md` (`extract-latest-changelog.py`).
 5. Builds manifest (`build_manifest_lines:847`: governance, `info_*`, skills, active plan for `PLAN_ROLES`, handoff for `plan-updater`, task extra files) and runs `ContextBundler.exe` (`--base64` via `resolve_base64_mode:144`: `env > governance > false`).
 
 ### Watcher & Channel C/B/A transport (`from-llm-watcher.py` -> `process-from-llm.py`) `[IMPLEMENTATO]`
