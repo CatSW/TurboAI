@@ -64,24 +64,26 @@ Verifica su `process-from-llm.py` (v1.12) e `process-zip-and-scripts-from-llm.py
 - Dipendenze: preferire stdlib Python 3.10+; dipendenze opzionali isolate nel plugin.
 - Factory richiesta: `create_provider(config: dict, api_key: str) -> ProviderPlugin` (metodo `send`).
 
-### Strutture dati (dataclass o dict tipizzati)
+### Strutture dati (modulo condiviso `.turbo-ai/artifacts/provider_api.py`)
 - `ProviderRequest`:
   - `model: str`
   - `system_instruction: str`
-  - `messages: list[dict[str, str]]` (`{"role": "user"|"assistant", "content": "..."}`, history multi-turno)
+  - `messages: list[dict[str, Any]]` (`{"role": "user"|"assistant", "content": "..."}`, history multi-turno; un messaggio `assistant` puo' includere `provider_steps`, lista opaca di dict da ripassare invariata)
   - `timeout_s: int`
-  - `metadata: dict[str, Any]` (opzionale, privo di segreti)
+  - `metadata: dict[str, Any]` (opzionale, default `{}`, privo di segreti)
 - `ProviderResponse`:
   - `text: str`
   - `model: str`
   - `finish_reason: str | None = None`
   - `usage: dict[str, int] | None = None` (opzionale: `input_tokens`, `output_tokens`, `total_tokens`)
   - `raw_id: str | None = None` (opzionale, non segreto)
+  - `provider_steps: list[dict[str, Any]] | None = None` (opzionale, lista opaca di step del modello)
+- Motivo di `provider_steps`: in modalita' stateless (`store=false`) gli step del modello, inclusi i `thought` con signature, vanno rimandati esattamente come ricevuti.
 - Firma metodo: `def send(self, request: ProviderRequest) -> ProviderResponse`.
 
-### Eccezioni tipizzate
+### Eccezioni tipizzate (base `ProviderError(Exception)`)
 - `AuthError`: chiave assente/invalida/permessi negati (no retry).
-- `RateLimitError`: HTTP 429 / quota temporanea (retry backoff fino a `retry_max`, opzionale `retry_after_s`).
+- `RateLimitError`: HTTP 429 / quota temporanea (retry backoff fino a `retry_max`, opzionale `retry_after_s: int | None = None`).
 - `TransientError`: timeout, errore rete, HTTP 5xx (retry backoff fino a `retry_max`).
 - `FatalError`: richiesta invalida, risposta non recuperabile, errore di configurazione (no retry).
 
@@ -94,24 +96,30 @@ Verifica su `process-from-llm.py` (v1.12) e `process-zip-and-scripts-from-llm.py
 ```json
 {
   "provider": "gemini",
-  "model": "gemini-2.5-pro",
+  "model": "gemini-helium",
+  "thinking_level": "high",
   "api_key_env": "GEMINI_API_KEY",
   "max_auto_context_turns": 4,
   "max_consecutive_fix_attempts": 2,
-  "http_timeout_s": 120,
+  "http_timeout_s": 300,
   "retry_max": 3,
   "free_tier_privacy_ack": false
 }
 ```
 
 - `provider` (`str`): nome modulo plugin in `.turbo-ai/artifacts/providers/<provider>.py` (solo `[a-z0-9_-]+`).
-- `model` (`str`): identificativo modello provider.
+- `model` (`str`): identificativo modello provider (es. `gemini-helium`).
+- `thinking_level` (`str`, facoltativo): livello di ragionamento del modello; se assente si applica il default del modello.
 - `api_key_env` (`str`): **nome** variabile ambiente contenente la chiave (es. `GEMINI_API_KEY`), mai il valore.
 - `max_auto_context_turns` (`int >= 0`): limite loop automatici `CONTEXT_REQUEST_AUTO`.
 - `max_consecutive_fix_attempts` (`int >= 0`): limite loop `fix-after-fail` prima dello stop utente.
 - `http_timeout_s` (`int > 0`): timeout singola chiamata HTTP.
 - `retry_max` (`int >= 0`): retry massimi per `RateLimitError` / `TransientError`.
-- `free_tier_privacy_ack` (`bool`): consenso esplicito privacy free tier (obbligatorio `true` prima del primo invio su piano free tier).
+- `free_tier_privacy_ack` (`bool`): consenso esplicito privacy free tier (obbligatorio `true` prima del primo invio su piano free tier; vedi vincolo plugin `gemini` sotto).
+- **Plugin `gemini`**:
+  - usa la Interactions API con `store: false`;
+  - `temperature` non e' configurabile (ignorata dal modello);
+  - richiede sempre `free_tier_privacy_ack: true` perche' non puo' distinguere il piano.
 - **Divieto assoluto segreti**: chiavi sconosciute o campi tipo `api_key`, `token`, `secret`, `password`, `authorization` nel JSON causano `FatalError` immediato (fail-fast).
 
 ## 7. Confini di sicurezza e privacy free tier
