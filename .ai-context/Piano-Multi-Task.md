@@ -6,7 +6,7 @@ release_target: TurboAI 1.5.3
 workflow: TDM 1.5.2
 project_alias: ZebraVerde
 status: IN_PROGRESS
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Piano Multi-Task — TurboAI: ZebraVerde 
@@ -3365,4 +3365,54 @@ Rollback:
 - .turbo-ai/skills/default/prepare-expert-system.md
 - ToolsTests/tai-state/test_tai_state.py
 - ToolsTests/UnitTests/PlanRoles/test_plan_roles.py
+</task>
+
+### Guardia task completati con `tid=end` e path dei comandi git
+<task tid="7.15">
+7.15 - Guardia task completati con `tid=end` e path dei comandi git
+
+Objective: con `tid="end"` `plan-apply.py` rifiuta la modifica o la rimozione di qualunque task esistente senza `--allow-completed-changes`, continuando ad ammettere l'aggiunta di task nuovi; i comandi `git add` proposti all'utente funzionano se lanciati da `.turbo-ai`.
+Risk: R2. Dependencies: 7.14. Doc impact: none.
+
+Contesto: `completed_problems()` in `.turbo-ai/artifacts/plan-apply.py` ritorna `[]` quando `current` non e' un tid numerico (`if not ent.TID_RE.match(current or ""): return []`), quindi a piano concluso i task chiusi non sono protetti.
+
+Contesto git: l'utente esegue i comandi da `<TurboAiWorkingRoot>\.turbo-ai`, ma i `git add` proposti usano path relativi alla root (`.ai-context/...`) e falliscono. Forma corretta: `../.ai-context/...` (non `:/`, che presume root git uguale a TurboAiWorkingRoot).
+
+Target Paths:
+- .turbo-ai/artifacts/tai-state.py
+- ToolsTests/tai-state/test_tai_state.py
+- skill e tool individuati dalla discovery (azione 0)
+- .turbo-ai/artifacts/plan-apply.py
+- ToolsTests/UnitTests/PlanRoles/test_plan_roles.py
+- .turbo-ai/docs/TurboAI.md
+- .ai-context/EXPERT_KB.md
+- Documentation/Changelog.md
+
+Actions:
+0. Discovery: `rg -n "git add" .turbo-ai ToolsTests` per trovare ogni punto che genera o prescrive il comando; prefissare `../` a tutti i path proposti all'utente, aggiornare i test relativi e incrementare la versione di ogni file modificato (`tai-state.py`: da `2.4` a `2.5`, solo se interessato).
+1. `.turbo-ai/artifacts/plan-apply.py` (incrementare `VERSION` a `1.8`; il 7.14 dichiara `1.7` ma il banner a runtime mostra `v1.6`: verificare l'applicazione delle modifiche del 7.14 e allineare banner e `VERSION`): in `completed_problems()`, con `current == "end"` trattare come completati tutti i task del piano di partenza, senza chiamare `ent.tid_key("end")`. Gli altri valori non numerici mantengono il comportamento attuale.
+2. `ToolsTests/UnitTests/PlanRoles/test_plan_roles.py`: con `tid=end` coprire modifica rifiutata, rimozione rifiutata, aggiunta ammessa e modifica ammessa con `--allow-completed-changes`; aggiornare eventuali attese sulla versione; eseguire la suite completa `ToolsTests/`.
+3. `.turbo-ai/docs/TurboAI.md`, `.ai-context/EXPERT_KB.md` (incluso il marker baseline): descrivere la guardia a piano concluso.
+4. `Documentation/Changelog.md`: voce `[ZebraVerde-7.15]` sotto `## [Unreleased]`.
+
+Acceptance criteria:
+- Ogni `git add` proposto all'utente, copiato ed eseguito da `.turbo-ai`, trova tutti i file.
+- Con `tid=end`, modifica o rimozione di un task senza `--allow-completed-changes` termina con errore, lasciando intatti piano e handoff.
+- Con `tid=end`, l'aggiunta di soli task nuovi viene applicata e riapre il piano come da 7.14.
+- Suite `ToolsTests/` verde; documentazione, `EXPERT_KB.md` e Changelog allineati.
+
+Out of scope:
+- Modifiche a `tai-state.py` e alle skill diverse dai path dei comandi git.
+
+Rollback:
+- `git restore` dei file modificati prima del commit.
+
+##### Extra Startup Files
+- .turbo-ai/artifacts/plan-apply.py
+- .turbo-ai/artifacts/tai-state.py
+- ToolsTests/tai-state/test_tai_state.py
+- ToolsTests/UnitTests/PlanRoles/test_plan_roles.py
+- .turbo-ai/docs/TurboAI.md
+- .ai-context/EXPERT_KB.md
+- Documentation/Changelog.md
 </task>
