@@ -5,7 +5,7 @@
 
 ## Active Plan
 - File: `.ai-context/Piano-Multi-Task.md`
-- Alias: ZebraVerde
+- Alias: GeminiBridge
 
 ## ContextBundler Output Configuration
 - `ContextBundler_output_base64: false`
