@@ -2,25 +2,25 @@
 <!-- expert-kb-baseline: 367a37b -->
 
 Root: `.` (`.turbo-ai/` + `.ai-context/`). Paths below are relative to `TurboAiWorkingRoot`.
-Docs: `.turbo-ai/docs/TurboAI.md` (TDM `1.5.2`), `.turbo-ai/Readme.md` (`1.5.4`), `Documentation/Changelog.md`, `.ai-context/spec/tdm-1.4-*.md`, `.ai-context/spec/tdm-1.5-propagazione.md`.
+Docs: `.turbo-ai/docs/TurboAI.md` (TDM `1.5.2`), `.turbo-ai/Readme.md` (`1.5.4`), `Documentation/Changelog.md`, `.ai-context/spec/tdm-1.4-*.md`, `.ai-context/spec/tdm-1.5-propagazione.md`, `.ai-context/spec/channel-g-contract.md`.
 Sub-solutions: `Tools/ContextBundler/` (KB: `Tools/ContextBundler/.ai-context/EXPERT_KB.md`), `Tools/TAIGUI/` (`[CONGELATO - NON MANTENUTO]`, no KB).
 
 ## 1. Identity & constraints
-- Multi-channel AI orchestration (`AB`, `B`, `C`) + TDM `1.5.2`; TurboAI `1.5.4` (`7.10`-`7.15`), MIT License.
+- Multi-channel AI orchestration (`AB`, `B`, `C`, `G`) + TDM `1.5.2`; TurboAI `1.5.4` (`7.10`-`7.15`), MIT License.
 - Runtime: Python 3.10+ (stdlib; `from-llm-watcher.py` uses `watchdog` with polling fallback), PowerShell 7+, Git 2.30+, `rg` 15.1.0+, Windows (`chcp 65001`, `PYTHONUTF8=1`, `PYTHONIOENCODING=utf-8`), `.turbo-ai/artifacts/ContextBundler.exe` (`1.7.0.0`, `net11.0` Native AOT).
 - Governance (`.ai-context/SOLUTION_GOVERNANCE.md`): `ContextBundler_output_base64: false`; `plan-executor §4` AI-ref ban overridden for TurboAI's own docs/changelog (still default on client solutions); `.turbo-ai/Readme.md` `versione-turbo-ai` tracks `Documentation/Changelog.md`.
-- Active plan: `.ai-context/Piano-Multi-Task.md` (`Alias: ZebraVerde`); current `tid` only from `tai-state.json`.
+- Active plan: `.ai-context/Piano-Multi-Task.md` (`Alias: GeminiBridge`); current `tid` only from `tai-state.json`.
 
 ## 2. Module & dependency graph
 
 | Area | Files / entry points | Role / target |
 |---|---|---|
-| User `.cmd` wrappers | `.turbo-ai/aaa-startup-llm-session.cmd`, `tais.cmd`, `switch-skill.cmd`, `from-llm-watcher.cmd`, `tail-watch.cmd`, `process-from-llm.cmd`, `process-c-channel.cmd`, `genera-zip.cmd`, `purga-output.cmd`, `unbundler.cmd`, `list-files.cmd`, `move-to-history.cmd`, `aux-skills.cmd`, `git-check.cmd`, `tick-tack.cmd` | Windows UTF-8 (`65001`) wrappers invoking `.turbo-ai/artifacts/*.py` |
+| User `.cmd` wrappers | `.turbo-ai/aaa-startup-llm-session.cmd` (v1.7), `tais.cmd`, `switch-skill.cmd`, `from-llm-watcher.cmd`, `tail-watch.cmd`, `process-from-llm.cmd`, `process-c-channel.cmd`, `genera-zip.cmd`, `purga-output.cmd`, `unbundler.cmd`, `list-files.cmd`, `move-to-history.cmd`, `aux-skills.cmd`, `git-check.cmd`, `tick-tack.cmd` | Windows UTF-8 (`65001`) wrappers invoking `.turbo-ai/artifacts/*.py` |
 | Watchers & transport | `from-llm-watcher.py` (v1.8), `aistudio-rename.py` (v1.1), `tail-watch.py` (v1.5.1) | Downloads monitor, AI Studio rename, `ToLlm.txt` ANSI tail (`512` B reset signature) |
 | Bundle & ZIP pipeline | `process-from-llm.py` (v1.12), `process-zip-and-scripts-from-llm.py` (v1.9), `downloads_path.py` (v1.0), `genera_zip.py`, `unbundler.py` (v1.2), `ContextBundler.exe` (v1.7.0.0) | Orchestrates `context-request-*`, `FromC-*`, `FromLlm-*`; archive + extract + script exec |
 | State & session | `startup-llm-session.py` (v2.10), `expert_kb.py` (v1.0), `tai-state.py` (v2.4), `extract-next-task.py` (v2.0), `propagated.py` (v1.0), `resolve-skills.py` (v1.0), `switch-skill.py` (v2.1), `extract-latest-changelog.py` | Session bundle, state FSM, task extraction, `PROPAGATE TO`, skill resolution |
 | Plan & utilities | `plan-apply.py` (v1.8), `move-to-history.py`, `list-files.py`, `base64-to-file.py`, `file-to-base64.py`, `folder-bundler.ps1`, `get-win-pos.ps1` | Atomic plan edits + `--archive-previous`, history rotation, repo inventory |
-| Skills & aux | `.turbo-ai/skills/{default,AB,B,C}/`, `.turbo-ai/aux-skills/` (`documenters/` 7 plug-ins) | Materialized at startup into `.ai-context/info_start_session/info_skill_*.md` |
+| Skills & aux | `.turbo-ai/skills/{default,AB,B,C,G}/`, `.turbo-ai/aux-skills/` (`documenters/` 7 plug-ins) | Materialized at startup into `.ai-context/info_start_session/info_skill_*.md` |
 | Tests & benchmark | `ToolsTests/` (`tai-state/`, `extract-next-task/`, `UnitTests/*`, `skill-verification/` `01`..`09`), `TurboAI-Benchmark/` | Python `unittest` suites + isolated `testdir/` skill verification + E2E CSV->JSON |
 
 Python sibling loading (`importlib.util.spec_from_file_location`, acyclic):
@@ -39,8 +39,8 @@ Forbidden boundaries:
 
 ## 3. Data flow & lifecycle
 
-### Startup (`aaa-startup-llm-session.cmd` -> `startup-llm-session.py:897`) `[IMPLEMENTATO]`
-1. `--check-state` (exit 3 -> `switch-skill.cmd`) -> `move-to-history.cmd` -> start `from-llm-watcher` & `tail-watch` if not running.
+### Startup (`aaa-startup-llm-session.cmd` v1.7 -> `startup-llm-session.py:897`) `[IMPLEMENTATO]`
+1. `--check-state` (exit 3 -> `switch-skill.cmd`) -> `move-to-history.cmd` -> if `channel == "G"` (and neither `--with-watchers` nor `TAI_FORCE_WATCHERS=1`), skips auto-starting `from-llm-watcher` & `tail-watch` and skips the `Downloads\ToLlm.txt` banner (`SKIP_WATCHERS=1`); otherwise starts `from-llm-watcher` & `tail-watch` if not running.
 2. `startup-llm-session.py`: writes `info_git.txt`, validates `tai-state.json` (`S01`), materializes `turbo-core` + role skill (`resolve-skills.py`: `<channel>/<name>.md` fallback `default/<name>.md`; `<include path="..." />` max depth 5, error `S03`; `documenter` without plug-in builds plug-in index).
 3. `task_gate` (`:457`): `tid=end` skips extraction for all roles, emits `N01` warning (+ `TAI-OUTCOME`) only for `plan-executor` (not `documenter`/no-task roles); `N02` error for empty/missing `tid` on `plan-executor` (`.\tais enter-role <ruolo>`); preserves valid `tid` suspended by `bug-hunter-killer` (`tid-recover`); `expert-system` gets non-diagnostic `Ruoli disponibili da expert-system: bug-hunter-killer | plan-updater | plan-definer` (no `prepare-expert-system`, reserved for `K01`).
 4. Runs `extract-next-task.py --state`, injects `##### Ereditato dai task chiusi` (`propagated.py`) + `TAI-DIAGNOSTICS` (only when non-empty) into `info_next_task.md`; writes `info_Changelog.md` (`extract-latest-changelog.py`).
@@ -54,6 +54,11 @@ Forbidden boundaries:
    - `FromLlm-*.zip` / standalone script: `archive_zip_to_history` -> `validate_zip_members` -> `find_zip_declared_script` -> extracts to root, runs temp script (`TURBOAI_TO_LLM_MANAGED=1` avoids duplicate `ToLlm.txt` log), deletes temp script.
 3. `process-zip-and-scripts-from-llm.py`: `run_and_capture:79` (sets `TURBOAI_TO_LLM_MANAGED="1"` `:88`, preserves child writes to `ToLlm.txt`), `invoke_llm_script:138`; ZIP kept in `history` (`T1.1`); `os.utime` on extracted files for MSBuild/dotnet incremental builds (`T4.1`); temp/extracted script `unlink()` in `finally` (`T2.1`-`T2.4`); `orchestrated` (`TURBOAI_ORCHESTRATED=1`) suppresses `ToLlm.txt` reset and final message.
 
+### Channel G Gateway contract (`.ai-context/spec/channel-g-contract.md`, `.turbo-ai/skills/G/turbo-core.md`) `[SPEC / SKILL]`
+- Vendor-neutral synchronous API Gateway channel (`channel = "G"` in `tai-state.json`): `.turbo-ai/skills/G/turbo-core.md` (`1.0.0`), role skills inherited via `default/<role>.md` fallback.
+- MitM FSM (`SEND_BUNDLE` -> `CLASSIFY_RESPONSE` -> `AMBIGUOUS_FAIL_SAFE` | `USER_QUESTION_STOP` | `ZIP_DELIVERY_MITM` | `CONTEXT_REQUEST_AUTO` | `TEXT_ONLY_STOP`; `APPLY_APPROVED_ZIP` with mandatory new `ZIP_DELIVERY_MITM` gate on every `fix-after-fail` patch).
+- Provider plugin contract (`.turbo-ai/artifacts/providers/<vendor>.py`, `create_provider(config, api_key)`), non-secret `.turbo-ai/gateway-config.json` (`api_key_env` only, `[REDACTED]` logs, `free_tier_privacy_ack`).
+
 ### State, roles, propagation & plan edits (`tai-state.py`, `plan-apply.py`) `[IMPLEMENTATO]`
 - `tai-state.py:99-117`: `KEYS` (`channel`, `role`, `tid`, `role-recover`, `solution-id`) + `tid-recover`; `BASE_ROLES` (`plan-executor`, `plan-definer`, `plan-updater`, `prepare-expert-system`, `expert-system`, `bug-hunter-killer`, `documenter`); `ADVANCE_ROLES` (`plan-executor`, `documenter[:<plug-in>]`); `NO_TASK_ROLES` (`plan-updater`, `plan-definer`, `prepare-expert-system`, `bug-hunter-killer`).
 - `advance:442`: checks `propagated.py` (`S09` error if open destination missing in `.ai-context/propagated/<plan-alias>-<tid>.md`; `S10` warning if missing/closed), updates `tid`, prints `COMPLETED_TID`/`NEXT_TID`/`COMMIT_TAG` (`[<solution-id>-<alias>-<tid>]`); on `end` sets `role=prepare-expert-system`, `role-recover=expert-system`, empties `tid-recover`; `documenter` gets `DOCUMENTER_PLUGINS`.
@@ -66,6 +71,7 @@ Forbidden boundaries:
 
 ## 4. Status
 - Multi-channel orchestration (`AB`/`B`/`C`), AI Studio rename (`aistudio-rename` 1.1), Base64 governance+env precedence, `tai-state` FSM + `tid-recover`, `propagated` (TDM 1.5), `documenter` (7 plug-ins), `plan-apply --archive-previous`, `tail-watch` dedup/ANSI, `ToolsTests`: `[IMPLEMENTATO]`.
+- Channel G (`GeminiBridge`): control plane + startup watcher guard (`1.2`) + `.turbo-ai/skills/G/turbo-core.md` (`1.3`) `[IMPLEMENTATO]`; provider plugins (`M2`) & bridge (`M3`) `[PIANIFICATO]`.
 - `Tools/TAIGUI` (M5 web automation): `[CONGELATO / DEPRECATO - NON MANTENUTO]` (ToS ban risk).
 
 ## 5. Known issues & unknowns
