@@ -1,12 +1,12 @@
 # TurboAI - Expert KB
-<!-- expert-kb-baseline: 610a42c -->
+<!-- expert-kb-baseline: 367a37b -->
 
 Root: `.` (`.turbo-ai/` + `.ai-context/`). Paths below are relative to `TurboAiWorkingRoot`.
-Docs: `.turbo-ai/docs/TurboAI.md` (TDM `1.5.2`), `.turbo-ai/Readme.md` (`1.5.4-alpha`), `Documentation/Changelog.md`, `.ai-context/spec/tdm-1.4-*.md`, `.ai-context/spec/tdm-1.5-propagazione.md`.
+Docs: `.turbo-ai/docs/TurboAI.md` (TDM `1.5.2`), `.turbo-ai/Readme.md` (`1.5.4`), `Documentation/Changelog.md`, `.ai-context/spec/tdm-1.4-*.md`, `.ai-context/spec/tdm-1.5-propagazione.md`.
 Sub-solutions: `Tools/ContextBundler/` (KB: `Tools/ContextBundler/.ai-context/EXPERT_KB.md`), `Tools/TAIGUI/` (`[CONGELATO - NON MANTENUTO]`, no KB).
 
 ## 1. Identity & constraints
-- Multi-channel AI orchestration (`AB`, `B`, `C`) + TDM `1.5.2`; TurboAI `1.5.4-alpha` (`[Unreleased]` `7.10`-`7.13`), MIT License.
+- Multi-channel AI orchestration (`AB`, `B`, `C`) + TDM `1.5.2`; TurboAI `1.5.4` (`7.10`-`7.15`), MIT License.
 - Runtime: Python 3.10+ (stdlib; `from-llm-watcher.py` uses `watchdog` with polling fallback), PowerShell 7+, Git 2.30+, `rg` 15.1.0+, Windows (`chcp 65001`, `PYTHONUTF8=1`, `PYTHONIOENCODING=utf-8`), `.turbo-ai/artifacts/ContextBundler.exe` (`1.7.0.0`, `net11.0` Native AOT).
 - Governance (`.ai-context/SOLUTION_GOVERNANCE.md`): `ContextBundler_output_base64: false`; `plan-executor §4` AI-ref ban overridden for TurboAI's own docs/changelog (still default on client solutions); `.turbo-ai/Readme.md` `versione-turbo-ai` tracks `Documentation/Changelog.md`.
 - Active plan: `.ai-context/Piano-Multi-Task.md` (`Alias: ZebraVerde`); current `tid` only from `tai-state.json`.
@@ -19,7 +19,7 @@ Sub-solutions: `Tools/ContextBundler/` (KB: `Tools/ContextBundler/.ai-context/EX
 | Watchers & transport | `from-llm-watcher.py` (v1.8), `aistudio-rename.py` (v1.1), `tail-watch.py` (v1.5.1) | Downloads monitor, AI Studio rename, `ToLlm.txt` ANSI tail (`512` B reset signature) |
 | Bundle & ZIP pipeline | `process-from-llm.py` (v1.12), `process-zip-and-scripts-from-llm.py` (v1.9), `downloads_path.py` (v1.0), `genera_zip.py`, `unbundler.py` (v1.2), `ContextBundler.exe` (v1.7.0.0) | Orchestrates `context-request-*`, `FromC-*`, `FromLlm-*`; archive + extract + script exec |
 | State & session | `startup-llm-session.py` (v2.10), `expert_kb.py` (v1.0), `tai-state.py` (v2.4), `extract-next-task.py` (v2.0), `propagated.py` (v1.0), `resolve-skills.py` (v1.0), `switch-skill.py` (v2.1), `extract-latest-changelog.py` | Session bundle, state FSM, task extraction, `PROPAGATE TO`, skill resolution |
-| Plan & utilities | `plan-apply.py` (v1.7), `move-to-history.py`, `list-files.py`, `base64-to-file.py`, `file-to-base64.py`, `folder-bundler.ps1`, `get-win-pos.ps1` | Atomic plan edits + `--archive-previous`, history rotation, repo inventory |
+| Plan & utilities | `plan-apply.py` (v1.8), `move-to-history.py`, `list-files.py`, `base64-to-file.py`, `file-to-base64.py`, `folder-bundler.ps1`, `get-win-pos.ps1` | Atomic plan edits + `--archive-previous`, history rotation, repo inventory |
 | Skills & aux | `.turbo-ai/skills/{default,AB,B,C}/`, `.turbo-ai/aux-skills/` (`documenters/` 7 plug-ins) | Materialized at startup into `.ai-context/info_start_session/info_skill_*.md` |
 | Tests & benchmark | `ToolsTests/` (`tai-state/`, `extract-next-task/`, `UnitTests/*`, `skill-verification/` `01`..`09`), `TurboAI-Benchmark/` | Python `unittest` suites + isolated `testdir/` skill verification + E2E CSV->JSON |
 
@@ -58,7 +58,7 @@ Forbidden boundaries:
 - `tai-state.py:99-117`: `KEYS` (`channel`, `role`, `tid`, `role-recover`, `solution-id`) + `tid-recover`; `BASE_ROLES` (`plan-executor`, `plan-definer`, `plan-updater`, `prepare-expert-system`, `expert-system`, `bug-hunter-killer`, `documenter`); `ADVANCE_ROLES` (`plan-executor`, `documenter[:<plug-in>]`); `NO_TASK_ROLES` (`plan-updater`, `plan-definer`, `prepare-expert-system`, `bug-hunter-killer`).
 - `advance:442`: checks `propagated.py` (`S09` error if open destination missing in `.ai-context/propagated/<plan-alias>-<tid>.md`; `S10` warning if missing/closed), updates `tid`, prints `COMPLETED_TID`/`NEXT_TID`/`COMMIT_TAG` (`[<solution-id>-<alias>-<tid>]`); on `end` sets `role=prepare-expert-system`, `role-recover=expert-system`, empties `tid-recover`; `documenter` gets `DOCUMENTER_PLUGINS`.
 - `enter-role:480` / `restore:508`: `bug-hunter-killer` saves `role-recover` + `tid-recover` (restored & cleared on `restore`); `prepare-expert-system` sets `role-recover=expert-system`; `guard_executor:468` (`S04`) blocks empty/`end`/invalid `tid`.
-- `plan-apply.py:795`: validates candidate/edits with `extract-next-task`, guards completed tasks (direct edit allowed on current `tid` if handoff `## Done` absent/`none`), supports `--init --archive-previous` (`prepare_archive_previous:384` -> `.ai-context/PianiCompletati/`), writes atomically, on `tid=end` emits `--role-recover expert-system` (a task added after `end` resumes `plan-executor`), prints `.\tais set`, `git add`, `git commit` (`--message`).
+- `plan-apply.py:799`: validates candidate/edits with `extract-next-task`, guards completed tasks (direct edit allowed on current `tid` if handoff `## Done` absent/`none`; on `tid=end` every existing task is protected, additions allowed), supports `--init --archive-previous` (`prepare_archive_previous:392` -> `.ai-context/PianiCompletati/`), writes atomically, on `tid=end` emits `--role-recover expert-system` (a task added after `end` resumes `plan-executor`), prints `.\tais set`, `git add` (paths prefixed `../`, run from `.turbo-ai`), `git commit` (`--message`).
 
 ### Expert KB freshness (`expert_kb.py`) `[IMPLEMENTATO]`
 - `kb_status` -> `missing` | `fresh` | `stale` from the baseline marker; `stale` only for commits touching logic/data (`is_noise` drops changelog, readme, plans, state/session files, KB files, docs); the commit introducing the marker is covered; no marker or unverifiable baseline = `stale`. Uncommitted changes are not considered.

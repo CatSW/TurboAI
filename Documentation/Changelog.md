@@ -11,7 +11,7 @@ updated: 2026-12-30
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
 
-## [Unreleased]
+## [1.5.4] - 2026-12-30
 
 ### Added
 
@@ -25,6 +25,7 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 
 ### Fixed
 
+- [ZebraVerde-7.15] `plan-apply.py` (`1.8`): a piano concluso (`tid=end`) la modifica o rimozione di task esistenti richiede `--allow-completed-changes`; i path del `git add` proposto hanno il prefisso `../` e funzionano da `.turbo-ai`; banner allineato alla versione
 - [ZebraVerde-7.13] `startup-llm-session.py` (`2.10`) emette `WARNING N01` e relativo `[TAI-OUTCOME]` su `tid=end` solo per `plan-executor` (esclusi `documenter` e ruoli no-task), scrive `TAI-DIAGNOSTICS` solo se non vuoto (preservando `K01`/`S01`/`S02`), aggiunge in `info_next_task.md` la riga informativa `Ruoli disponibili da expert-system: bug-hunter-killer | plan-updater | plan-definer` (senza `prepare-expert-system`, riservato a `K01`) e uniforma i comandi suggeriti a `.\tais enter-role <ruolo>`; `tai-state.py` (`2.3`) aggiunge `bug-hunter-killer` a `NO_TASK_ROLES` (`NO_TASK_OPTIONS`, `advance()`, `guard_executor()`); aggiornata `expert-system.md` (`1.4.1`, §2), test (`StartupSkills`, `tai-state`), `.turbo-ai/docs/TurboAI.md` e `.ai-context/EXPERT_KB.md`
 
 ### Security

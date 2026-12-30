@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.2
+# Version 1.3
 """Tests for plan-definer / plan-updater skills, the handoff manifest and plan-apply.py.
 
 Run: python -m unittest ToolsTests/UnitTests/PlanRoles/test_plan_roles.py   (or pytest)
@@ -467,7 +467,7 @@ class PlanApplyTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("PROSSIMO PASSO:", r.stdout)
         self.assertIn(".\\tais set --role plan-executor --role-recover= --tid 1.1.1", r.stdout)
-        self.assertIn("git add .ai-context/Piano-Multi-Task.md .ai-context/tai-state.json", r.stdout)
+        self.assertIn("git add ../.ai-context/Piano-Multi-Task.md ../.ai-context/tai-state.json", r.stdout)
         self.assertIn('git commit -m "[TAI-ZebraVerde-1.1] - ', r.stdout)
 
     def test_next_step_without_handoff_uses_current_tid_in_tag(self):
@@ -475,7 +475,7 @@ class PlanApplyTests(unittest.TestCase):
         sol.write_governance(alias="ZebraVerde")
         r = sol.apply("--edits", sol.edits([]))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("git add .ai-context/Piano-Multi-Task.md .ai-context/tai-state.json", r.stdout)
+        self.assertIn("git add ../.ai-context/Piano-Multi-Task.md ../.ai-context/tai-state.json", r.stdout)
         self.assertIn('git commit -m "[TAI-ZebraVerde-1.1] - ', r.stdout)
 
     def test_next_step_stale_handoff_uses_current_tid_in_tag(self):
@@ -492,7 +492,7 @@ class PlanApplyTests(unittest.TestCase):
         r = sol.apply("--plan", target, "--candidate", cand, "--init")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn(
-            "git add .ai-context/Alpha/Piano-Multi-Task.md .ai-context/SOLUTION_GOVERNANCE.md .ai-context/tai-state.json",
+            "git add ../.ai-context/Alpha/Piano-Multi-Task.md ../.ai-context/SOLUTION_GOVERNANCE.md ../.ai-context/tai-state.json",
             r.stdout,
         )
         self.assertIn('git commit -m "[TAI-<alias>-1.0] - ', r.stdout)
@@ -579,7 +579,7 @@ class PlanApplyTests(unittest.TestCase):
             ".ai-context/PianiCompletati/ZebraVerde/propagated/zebra-verde-1.1.md",
             ".ai-context/PianiCompletati/ZebraVerde/propagated/zebra-verde-2.0.md",
         ):
-            self.assertIn(expected, git_add_line)
+            self.assertIn(f"../{expected}", git_add_line)
 
     def test_init_archive_previous_old_plan_inside_alias_subfolder(self):
         for with_extra in (True, False):
@@ -605,13 +605,13 @@ class PlanApplyTests(unittest.TestCase):
                 self.assertFalse((sol.root / ".ai-context" / "PianiCompletati" / "AlphaBeta" / "Piano-Multi-Task.md").exists())
 
                 git_add_line = next(line for line in r.stdout.splitlines() if line.strip().startswith("git add "))
-                self.assertIn(".ai-context/AlphaBeta/Piano-Multi-Task.md", git_add_line)
-                self.assertIn(".ai-context/PianiCompletati/Piano-Multi-Task-AlphaBeta.md", git_add_line)
-                self.assertIn(".ai-context/Piano-Multi-Task.md", git_add_line)
+                self.assertIn("../.ai-context/AlphaBeta/Piano-Multi-Task.md", git_add_line)
+                self.assertIn("../.ai-context/PianiCompletati/Piano-Multi-Task-AlphaBeta.md", git_add_line)
+                self.assertIn("../.ai-context/Piano-Multi-Task.md", git_add_line)
                 if with_extra:
                     self.assertTrue((sol.root / ".ai-context" / "PianiCompletati" / "AlphaBeta" / "report.md").is_file())
-                    self.assertIn(".ai-context/AlphaBeta/report.md", git_add_line)
-                    self.assertIn(".ai-context/PianiCompletati/AlphaBeta/report.md", git_add_line)
+                    self.assertIn("../.ai-context/AlphaBeta/report.md", git_add_line)
+                    self.assertIn("../.ai-context/PianiCompletati/AlphaBeta/report.md", git_add_line)
                 else:
                     self.assertFalse((sol.root / ".ai-context" / "PianiCompletati" / "AlphaBeta").exists())
 
@@ -629,8 +629,8 @@ class PlanApplyTests(unittest.TestCase):
         )
         self.assertFalse((sol.root / ".ai-context" / "PianiCompletati" / "SoloPiano").exists())
         git_add_line = next(line for line in r.stdout.splitlines() if line.strip().startswith("git add "))
-        self.assertIn(".ai-context/Piano-Multi-Task.md", git_add_line)
-        self.assertIn(".ai-context/PianiCompletati/Piano-Multi-Task-SoloPiano.md", git_add_line)
+        self.assertIn("../.ai-context/Piano-Multi-Task.md", git_add_line)
+        self.assertIn("../.ai-context/PianiCompletati/Piano-Multi-Task-SoloPiano.md", git_add_line)
 
     def test_init_archive_previous_missing_governance_alias_or_plan_aborts(self):
         cases = ("no_gov", "no_alias", "no_file", "missing_old_plan", "without_init")
@@ -716,7 +716,47 @@ class PlanApplyTests(unittest.TestCase):
         self.assertTrue((sol.root / cand).is_file())
         self.assertFalse((sol.root / ".ai-context" / "PianiCompletati").exists())
         git_add_line = next(line for line in r.stdout.splitlines() if line.strip().startswith("git add "))
-        self.assertIn(".ai-context/PianiCompletati/Piano-Multi-Task-ZebraVerde.md", git_add_line)
+        self.assertIn("../.ai-context/PianiCompletati/Piano-Multi-Task-ZebraVerde.md", git_add_line)
+
+
+class ClosedPlanGuardTests(unittest.TestCase):
+    """tid=end: every existing task is completed; only additions pass without the override."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        handoff = handoff_text("end")
+        self.sol = Solution(self._tmp.name, state={**STATE, "tid": "end"}, handoff=handoff)
+
+    def _assert_refused(self, pairs, expected):
+        plan = self.sol.plan.read_bytes()
+        handoff = self.sol.handoff.read_bytes()
+        state = self.sol.state.read_bytes()
+        r = self.sol.apply("--edits", self.sol.edits(pairs))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn(expected, r.stdout)
+        self.assertEqual(self.sol.plan.read_bytes(), plan)
+        self.assertEqual(self.sol.handoff.read_bytes(), handoff)
+        self.assertEqual(self.sol.state.read_bytes(), state)
+
+    def test_end_refuses_modification(self):
+        self._assert_refused([("Objective: x\n", "Objective: revised\n")], "task 1.1 modificato")
+
+    def test_end_refuses_removal(self):
+        self._assert_refused([('<task tid="2.0">\nTitle: Third\n</task>\n', "")], "task 2.0 rimosso")
+
+    def test_end_allows_new_tasks_and_reopens(self):
+        added = '\n### Fourth\n<task tid="2.1">\nTitle: Fourth\n</task>\n'
+        r = self.sol.apply("--edits", self.sol.edits([("Title: Third\n</task>\n", "Title: Third\n</task>\n" + added)]))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("--role plan-executor", r.stdout)
+        self.assertIn("--tid 2.1", r.stdout)
+
+    def test_end_allows_modification_with_override(self):
+        r = self.sol.apply("--edits", self.sol.edits([("Objective: x\n", "Objective: revised\n")]),
+                           "--allow-completed-changes")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Objective: revised", self.sol.plan.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

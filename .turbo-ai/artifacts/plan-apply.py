@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.7
+# Version 1.8
 """
 Validate and apply a plan change, then print the tai-state command to run next.
 
@@ -9,7 +9,8 @@ Usage:
     plan-apply.py (--edits FILE | --candidate FILE) [--plan PATH] [--init] [--archive-previous]
                   [--tid X] [--message DESC] [--no-restore] [--allow-completed-changes] [--dry-run]
 
-All paths are relative to TurboAiWorkingRoot. --plan defaults to the governance
+All paths are relative to TurboAiWorkingRoot (the printed `git add` paths are
+prefixed with `../` because the user runs it from .turbo-ai). --plan defaults to the governance
 Active Plan (or .ai-context/Piano-Multi-Task.md with --init). --edits: JSON list
 of {old, new} applied in order, each `old` must occur exactly once at that point
 (an empty list only validates). --candidate: the complete new plan. --init: the
@@ -49,6 +50,7 @@ from typing import Dict, List, Optional, Tuple
 
 _HERE = Path(__file__).resolve().parent
 
+VERSION = "1.8"
 HANDOFF_REL = ".ai-context/temp/for-plan-updater.md"
 BACKUP_REL = ".ai-context/temp/plan-prev.md"
 TEMP_DIR_REL = ".ai-context/temp"
@@ -231,14 +233,15 @@ def task_tids(model) -> List[str]:
 
 
 def completed_problems(ent, old_model, new_model, current: str, inclusive: bool) -> List[str]:
-    if not ent.TID_RE.match(current or ""):
+    plan_closed = current == END_TID  # every existing task is completed
+    if not plan_closed and not ent.TID_RE.match(current or ""):
         return []
-    ck = ent.tid_key(current)
+    ck = None if plan_closed else ent.tid_key(current)
     old_b, new_b = task_bodies(old_model), task_bodies(new_model)
     problems = []
     for tid, body in old_b.items():
-        k = ent.tid_key(tid)
-        if k < ck or (inclusive and k == ck):
+        k = None if plan_closed else ent.tid_key(tid)
+        if plan_closed or k < ck or (inclusive and k == ck):
             if tid not in new_b:
                 problems.append(f"task {tid} rimosso")
             elif new_b[tid] != body:
@@ -295,6 +298,8 @@ def first_tid_after(ent, tids: List[str], current: str) -> Optional[str]:
 
 
 def format_git_path(rel: str) -> str:
+    """Root-relative path as typed from .turbo-ai."""
+    rel = f"../{rel}"
     return f'"{rel}"' if any(ch.isspace() for ch in rel) else rel
 
 
@@ -599,7 +604,7 @@ def run(args) -> int:
     if not src_path.is_file():
         raise ApplyError(f"file non trovato: {src_rel}", 1)
 
-    log(f"plan-apply v1.6 | piano: {plan_rel} | modalita: {mode}{' (init)' if args.init else ''}")
+    log(f"plan-apply v{VERSION} | piano: {plan_rel} | modalita: {mode}{' (init)' if args.init else ''}")
 
     archive_plan: Optional[ArchivePlan] = None
     if args.init:
@@ -767,7 +772,6 @@ def run(args) -> int:
             log("  impostare '## Active Plan' (File, Alias) in .ai-context/SOLUTION_GOVERNANCE.md")
         log("  (da .turbo-ai):")
         log(f"  {command}")
-        log("  (dalla root del repository):")
         log(f"  {git_add_cmd}")
         log(f"  {git_commit_cmd}")
     else:
