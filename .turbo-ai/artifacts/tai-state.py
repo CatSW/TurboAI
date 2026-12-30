@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 2.3
+# Version 2.4
 """
 Read, validate and update .ai-context/tai-state.json (schema v1).
 
@@ -21,7 +21,10 @@ Usage:
 
 `advance` (role plan-executor or documenter[:<plug-in>], plan without ERROR and without <next_task>):
 tid <- next tid of the active plan, or `end`; prints COMPLETED_TID, NEXT_TID,
-COMMIT_TAG (`[<solution-id>-<alias>-<completed tid>]`) and, with `end`, OPTIONS.
+COMMIT_TAG (`[<solution-id>-<alias>-<completed tid>]`) and, with `end`, OPTIONS and
+TRANSITION: `end` also sets role=prepare-expert-system, role-recover=expert-system and
+empties a set `tid-recover`. With role documenter[:<plug-in>] the plug-ins in
+`.turbo-ai/aux-skills/documenters/` are listed (DOCUMENTER_PLUGINS).
 Active plan and alias are read (read-only) from SOLUTION_GOVERNANCE.md,
 `## Active Plan`; solution-id comes from the state. On any refusal the state
 is left untouched (exit 2).
@@ -62,7 +65,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 _HERE = Path(__file__).resolve().parent
-VERSION = "2.3"
+VERSION = "2.4"
 
 
 def _load_extractor():
@@ -457,11 +460,21 @@ def advance(state_path: Path, root: Path, plan_arg: Optional[str], dry_run: bool
     out = [f"COMPLETED_TID: {tid}", f"NEXT_TID: {nxt}", f"COMMIT_TAG: {tag}"]
     if nxt == END_TID:
         out.append(f"OPTIONS: {NO_TASK_OPTIONS}")
+    changes: Dict[str, str] = {"tid": nxt}
+    if nxt == END_TID:
+        changes.update({"role": "prepare-expert-system", "role-recover": "expert-system"})
+        if data.get(TID_RECOVER_KEY):
+            changes[TID_RECOVER_KEY] = ""
+        out.append("TRANSITION: role=prepare-expert-system role-recover=expert-system")
+    if base_role_of(role_val) == DOCUMENTER_ROLE:
+        plugins = _load_startup().discover_documenter_plugins(root / ".turbo-ai")
+        names = " | ".join(f"documenter:{p['name']}" for p in plugins) or "none"
+        out.append(f"DOCUMENTER_PLUGINS: {names}")
     out.extend(warnings)
     if dry_run:
         out.append("DRY-RUN: stato non modificato")
     else:
-        write_state(state_path, apply_set(data, {"tid": nxt}))
+        write_state(state_path, apply_set(data, changes))
     return out
 
 

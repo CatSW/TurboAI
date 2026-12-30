@@ -2,8 +2,8 @@
 title: prepare-expert-system
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.4.0
-updated: 2026-12-29
+version: 1.4.1
+updated: 2026-12-30
 audience: LLM
 mode: Role prepare-expert-system
 ---
@@ -42,5 +42,5 @@ After `Documentation/` and before broad code reads:
 
 ## 5. Boundaries
 
-- Never edit `.ai-context/SOLUTION_GOVERNANCE.md`, run `tai-state.py advance` (`plan-executor` only), or alter `plan-executor`/`plan-updater` rules.
+- Never edit `.ai-context/SOLUTION_GOVERNANCE.md`, run `tai-state.py advance` (`plan-executor` / `documenter[:<plug-in>]` only), or alter `plan-executor`/`plan-updater` rules.
 - `Doc impact: note`: write `.ai-context/doc-notes/<Alias>-<tid>.md` (`<Alias>` from `## Active Plan`), never append, max 15 lines: `tid: <tid>`, `## Cosa cambia`, `## Per chi`, `## File e comandi toccati`, `## Decisioni e motivo`, `## Documenti da aggiornare`.

@@ -1,7 +1,7 @@
 ---
 title: plan-executor
-version: 1.7.0
-updated: 2026-12-27
+version: 1.8.0
+updated: 2026-12-30
 audience: LLM
 mode: Role plan-executor
 ---
@@ -30,7 +30,7 @@ On task completion, only after positive verification (§2):
 - task declaring `PROPAGATE TO <tid>[, <tid>...]`: before closing write `.ai-context/propagated/<plan-alias>-<tid>.md` with the real values (first line `tid: <tid>`, then `## TO <tid>[, <tid>...]` followed by `- <value written in full>` lines; one file per task, never append), put it in the closing ZIP and in `git add`; `advance` exits 2 (S09) without a non-empty section for every declared destination still open (unknown or closed ones only warn); keep reporting the values in the ESITO; `<plan-alias>` = `Alias` under `## Active Plan` of `SOLUTION_GOVERNANCE.md` in kebab-case (ZebraVerde -> zebra-verde); optional `git rm` of the plan's `<plan-alias>-*.md` only at formal plan closure;
 - `COMPLETED_TID`, `NEXT_TID`, `COMMIT_TAG` are the lines printed by `advance`; the tag always uses the completed tid, the state already holds the next one;
 - `advance` exit 2 (plan errors, legacy plan, tid not in plan, missing `solution-id` or alias, S09 missing propagated values): state untouched, no `git add`, no commit; follow the printed ACTION;
-- `NEXT_TID: end`: propose a role change among the printed options; the user runs `.\tais enter-role <role>`;
+- `NEXT_TID: end`: `advance` already set `role=prepare-expert-system`, `role-recover=expert-system`; tell the user to start a new session after the commit (`.\tais enter-role <role>` only as override);
 - state commands for the user are `.\tais <cmd>` (run from `.turbo-ai`); scripts in `.turbo-ai/temp/` call `.turbo-ai/artifacts/tai-state.py` (`Path(__file__).resolve().parent.parent / "artifacts" / "tai-state.py"`); never edit `tai-state.json`;
 - ask the user to keep plan frontmatter, initiative status, active/historical assessment and startup context coherent;
 - ensure newly defined or updated tasks declare known context dependencies under `##### Extra Startup Files` (core §3.2);

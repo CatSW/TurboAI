@@ -292,7 +292,22 @@ class PlanApplyTests(unittest.TestCase):
                        handoff=handoff_text("2.0", done="checks made", remaining="none"))
         r = sol.apply("--edits", sol.edits([]))
         self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertIn("--role prepare-expert-system --role-recover= --tid end", r.stdout)
+        self.assertIn("--role prepare-expert-system --role-recover expert-system --tid end", r.stdout)
+
+    def test_current_end_stays_end(self):
+        state = {**STATE, "tid": "end", "role-recover": "expert-system"}
+        sol = Solution(self.tmp, state=state, handoff=handoff_text("end"))
+        r = sol.apply("--edits", sol.edits([]))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("--role prepare-expert-system --role-recover expert-system --tid end", r.stdout)
+
+    def test_current_end_with_new_task_resumes_executor(self):
+        state = {**STATE, "tid": "end", "role-recover": "expert-system"}
+        sol = Solution(self.tmp, state=state, handoff=handoff_text("end"))
+        new = PLAN + '\n<task tid="3.0">\nn\n</task>\n'
+        r = sol.apply("--candidate", sol.write_temp("plan-candidate.md", new))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("--role plan-executor --role-recover= --tid 3.0", r.stdout)
 
     def test_no_restore_prints_no_command(self):
         sol = Solution(self.tmp, handoff=handoff_text("1.1"))

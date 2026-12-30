@@ -5,7 +5,7 @@ author: IK0VCK
 type: changelog
 product: Turbo-AI Tools
 license: MIT
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Changelog TurboAI
 
@@ -20,6 +20,7 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 
 ### Changed
 
+- [ZebraVerde-7.14] A fine piano `tai-state.py advance` (`2.4`) passa automaticamente a `prepare-expert-system` con `role-recover=expert-system` ed elenca i plug-in per `documenter`; `plan-apply.py` (`1.7`) allinea il comando di stato su `tid=end` e riapre il piano su `plan-executor` quando vengono aggiunti task; skill `plan-executor` (`1.8.0`), `documenter` (`1.4.0`), `prepare-expert-system` (`1.4.1`), test, `.turbo-ai/docs/TurboAI.md` ed `EXPERT_KB.md` aggiornati
 - [ZebraVerde-7.12] Risoluzione unica della cartella `Downloads` (`.turbo-ai/artifacts/downloads_path.py`: Registro Windows con fallback) per `from-llm-watcher.py` (`1.8`), `process-from-llm.py` (`1.12`) e `process-zip-and-scripts-from-llm.py` (`1.9`); aggiornato il `Readme.md` di root e creato `Documentation/00-Indice-Documentazione.md`
 
 ### Fixed

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.6
+# Version 1.7
 """
 Validate and apply a plan change, then print the tai-state command to run next.
 
@@ -288,6 +288,8 @@ def handoff_completed_work(path: Path) -> bool:
 
 
 def first_tid_after(ent, tids: List[str], current: str) -> Optional[str]:
+    if current == END_TID:
+        return None
     ck = ent.tid_key(current)
     return next((t for t in tids if ent.tid_key(t) > ck), None)
 
@@ -333,7 +335,8 @@ def state_command(ts, role: str, tid: str, tid_recover: str) -> str:
                 f" --tid {tid} --tid-recover={suspended}")
     if tid == END_TID:
         role = FINAL_ROLE
-    command = f".\\tais set --role {role} --role-recover= --tid {tid}"
+    recover = " expert-system" if tid == END_TID else "="
+    command = f".\\tais set --role {role} --role-recover{recover} --tid {tid}"
     if tid_recover:
         command += " --tid-recover="
     return command
@@ -682,11 +685,15 @@ def run(args) -> int:
             old_b = task_bodies(old_model) if old_model is not None else {}
             new_b = task_bodies(new_model)
             nxt = first_tid_after(ent, tids, current)
+            if current == END_TID:  # plan reopened: resume from the first added task
+                nxt = next((t for t in tids if t not in old_tids_set), None)
             new_task_after = nxt is not None and nxt not in old_tids_set
             current_modified = (
                 current in old_b and current in new_b and new_b[current] != old_b[current]
             )
-            if current not in new_b or handoff_done:
+            if current == END_TID:
+                tid = nxt or END_TID
+            elif current not in new_b or handoff_done:
                 tid = nxt or END_TID
             elif new_task_after and not current_modified:
                 tid = nxt
@@ -695,6 +702,8 @@ def run(args) -> int:
         else:
             tid = current
         role = str(state.get("role-recover", "")).strip() or DEFAULT_ROLE
+        if current == END_TID and tid != END_TID:
+            role = DEFAULT_ROLE  # role-recover still points to expert-system
     if args.tid is not None and not args.no_restore:
         if args.tid != END_TID and not ent.TID_RE.match(args.tid):
             raise ApplyError(f"--tid non valido: {args.tid!r}", 1)

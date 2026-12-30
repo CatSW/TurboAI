@@ -267,7 +267,7 @@ class StatoDelRepo(unittest.TestCase):
             ts.NO_TASK_ROLES,
             ("plan-updater", "plan-definer", "prepare-expert-system", "bug-hunter-killer"),
         )
-        self.assertEqual(ts.VERSION, "2.3")
+        self.assertEqual(ts.VERSION, "2.4")
         self.assertNotIn("expert_kb", SCRIPT.read_text(encoding="utf-8"))
 
 
@@ -335,7 +335,37 @@ class Avanzamento(FlowCase):
         self.assertIn("NEXT_TID: end", out)
         self.assertIn("COMMIT_TAG: [TAI-Zebra-2.4]", out)
         self.assertIn("OPTIONS: plan-updater | plan-definer | prepare-expert-system | bug-hunter-killer", out)
+        self.assertIn("TRANSITION: role=prepare-expert-system role-recover=expert-system", out)
+        self.assertNotIn("DOCUMENTER_PLUGINS", out)
         self.assertEqual(self.data()["tid"], "end")
+        self.assertEqual(self.data()["role"], "prepare-expert-system")
+        self.assertEqual(self.data()["role-recover"], "expert-system")
+
+    def _plugin(self):
+        d = self.root / ".turbo-ai" / "aux-skills" / "documenters"
+        d.mkdir(parents=True)
+        (d / "database.md").write_text("# db\n", encoding="utf-8")
+
+    def test_documenter_task_intermedio_non_cambia_ruolo(self):
+        self._plugin()
+        self.put_state(role="documenter:database")
+        rc, out, err = self.cli("advance")
+        self.assertEqual((rc, err), (0, ""))
+        self.assertIn("DOCUMENTER_PLUGINS: documenter:database", out)
+        self.assertNotIn("TRANSITION", out)
+        self.assertEqual(self.data()["role"], "documenter:database")
+        self.assertEqual(self.data()["tid"], "2.3.1")
+
+    def test_documenter_ultimo_task_passa_a_prepare_expert_system(self):
+        self._plugin()
+        self.put_state(role="documenter:database", tid="2.4", **{"tid-recover": "2.3"})
+        rc, out, err = self.cli("advance")
+        self.assertEqual((rc, err), (0, ""))
+        self.assertIn("DOCUMENTER_PLUGINS: documenter:database", out)
+        data = self.data()
+        self.assertEqual(
+            (data["tid"], data["role"], data["role-recover"], data["tid-recover"]),
+            ("end", "prepare-expert-system", "expert-system", ""))
 
     def test_cambia_solo_tid_formato_invariato(self):
         self.state.write_bytes(ts.serialize(valid(tid="2.3", extra=[1, "è"])).encode("utf-8"))
