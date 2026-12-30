@@ -1,20 +1,36 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.0
+# Version 1.1
 """Plugin provider Gemini basato su Interactions API (solo stdlib, stateless)."""
 from __future__ import annotations
 
 import copy
 import json
+import socket
+import time
+import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from provider_api import AuthError, FatalError, ProviderRequest, ProviderResponse, redact
+from provider_api import (
+    AuthError,
+    FatalError,
+    ProviderRequest,
+    ProviderResponse,
+    RateLimitError,
+    TransientError,
+    call_with_retry,
+    redact,
+)
 
 INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 TransportFn = Callable[[urllib.request.Request, int], bytes]
+SleepFn = Callable[[float], Any]
+
+_MAX_ERROR_DETAIL_CHARS = 500
+_API_KEY_INVALID_MARKER = "API_KEY_INVALID"
 
 _USAGE_KEY_MAP = (
     ("total_input_tokens", "input_tokens"),
@@ -29,6 +45,50 @@ def _default_transport(http_req: urllib.request.Request, timeout_s: int) -> byte
         return response.read()
 
 
+def _read_http_error_body(exc: urllib.error.HTTPError) -> str:
+    """Legge il body di una ``HTTPError`` in modo sicuro e chiude la risposta."""
+    raw_bytes = b""
+    try:
+        data = exc.read()
+        if isinstance(data, (bytes, bytearray)):
+            raw_bytes = bytes(data)
+        elif isinstance(data, str):
+            return data
+    except Exception:
+        raw_bytes = b""
+    finally:
+        try:
+            exc.close()
+        except Exception:
+            pass
+    return raw_bytes.decode("utf-8", errors="replace")
+
+
+def _parse_retry_after(headers: Any) -> int | None:
+    """Estrae ``Retry-After`` in secondi solo se intero ASCII non negativo."""
+    if headers is None:
+        return None
+
+    value: Any = None
+    if hasattr(headers, "get"):
+        value = headers.get("Retry-After")
+        if value is None and isinstance(headers, Mapping):
+            for key, candidate in headers.items():
+                if isinstance(key, str) and key.lower() == "retry-after":
+                    value = candidate
+                    break
+
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, str):
+        stripped = value.strip()
+        if stripped.isascii() and stripped.isdigit():
+            return int(stripped)
+    return None
+
+
 class GeminiProvider:
     """Client stateless per Gemini Interactions API (``store: false``)."""
 
@@ -36,20 +96,60 @@ class GeminiProvider:
         self,
         api_key: str,
         thinking_level: str | None = None,
+        retry_max: int = 0,
         transport: TransportFn | None = None,
+        sleep: SleepFn | None = None,
     ) -> None:
+        if isinstance(retry_max, bool) or not isinstance(retry_max, int) or retry_max < 0:
+            raise FatalError("Campo 'retry_max' non valido: atteso intero >= 0")
         self._api_key = api_key
         self._thinking_level = thinking_level
+        self._retry_max = retry_max
         self._transport: TransportFn = transport if transport is not None else _default_transport
+        self._sleep = sleep
 
     def __repr__(self) -> str:
         return (
             f"GeminiProvider(endpoint={INTERACTIONS_URL!r}, "
-            f"thinking_level={self._thinking_level!r})"
+            f"thinking_level={self._thinking_level!r}, "
+            f"retry_max={self._retry_max!r})"
         )
 
     def _redact(self, message: str) -> str:
         return redact(message, (self._api_key,))
+
+    def _map_http_error(self, exc: urllib.error.HTTPError) -> Exception:
+        status = exc.code
+        raw_body = _read_http_error_body(exc)
+        detail = self._redact(raw_body)[:_MAX_ERROR_DETAIL_CHARS]
+        message = self._redact(f"Errore HTTP {status}: {detail}" if detail else f"Errore HTTP {status}")
+
+        if status in (401, 403) or (status == 400 and _API_KEY_INVALID_MARKER in raw_body):
+            return AuthError(message)
+        if status == 429:
+            return RateLimitError(message, retry_after_s=_parse_retry_after(exc.headers))
+        if status == 408 or 500 <= status <= 599:
+            return TransientError(message)
+        return FatalError(message)
+
+    def _execute_transport(self, http_req: urllib.request.Request, timeout_s: int) -> bytes:
+        try:
+            return self._transport(http_req, timeout_s)
+        except urllib.error.HTTPError as exc:
+            mapped = self._map_http_error(exc)
+            raise mapped from None
+        except (TimeoutError, socket.timeout) as exc:
+            raise TransientError(
+                self._redact(f"Timeout nella richiesta Interactions API: {exc}")
+            ) from None
+        except urllib.error.URLError as exc:
+            raise TransientError(
+                self._redact(f"Errore di rete nella richiesta Interactions API: {exc.reason}")
+            ) from None
+        except OSError as exc:
+            raise TransientError(
+                self._redact(f"Errore I/O di rete nella richiesta Interactions API: {exc}")
+            ) from None
 
     def _build_input(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not isinstance(messages, list) or not messages:
@@ -212,7 +312,7 @@ class GeminiProvider:
         )
 
     def send(self, request: ProviderRequest) -> ProviderResponse:
-        """Costruisce la POST JSON verso Interactions API e restituisce ``ProviderResponse``."""
+        """Costruisce la POST JSON verso Interactions API con retry e restituisce ``ProviderResponse``."""
         payload = self._build_payload(request)
         payload_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
@@ -225,7 +325,12 @@ class GeminiProvider:
             },
             method="POST",
         )
-        raw_bytes = self._transport(http_req, request.timeout_s)
+        sleep_fn = self._sleep if self._sleep is not None else time.sleep
+        raw_bytes = call_with_retry(
+            lambda: self._execute_transport(http_req, request.timeout_s),
+            self._retry_max,
+            sleep=sleep_fn,
+        )
         return self._parse_response(raw_bytes, fallback_model=request.model)
 
 
@@ -233,6 +338,7 @@ def create_provider(
     config: Mapping[str, Any],
     api_key: str,
     transport: TransportFn | None = None,
+    sleep: SleepFn | None = None,
 ) -> GeminiProvider:
     """Factory del plugin ``gemini`` (compatibile con ``provider_loader``)."""
     if not isinstance(config, Mapping):
@@ -255,8 +361,18 @@ def create_provider(
     else:
         raise FatalError("Campo 'thinking_level' non valido: attesa stringa")
 
+    raw_retry_max = config.get("retry_max")
+    if raw_retry_max is None:
+        retry_max = 0
+    elif isinstance(raw_retry_max, bool) or not isinstance(raw_retry_max, int) or raw_retry_max < 0:
+        raise FatalError("Campo 'retry_max' non valido: atteso intero >= 0")
+    else:
+        retry_max = raw_retry_max
+
     return GeminiProvider(
         api_key=api_key,
         thinking_level=thinking_level,
+        retry_max=retry_max,
         transport=transport,
+        sleep=sleep,
     )
