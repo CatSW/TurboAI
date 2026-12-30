@@ -11,6 +11,17 @@ updated: 2026-12-30
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
 
+## [Unreleased]
+
+### Added
+
+- [GeminiBridge-1.1] Specifica del canale `G` (`.ai-context/spec/channel-g-contract.md`): FSM MitM del Gateway, classificazione delle risposte, contratto dei plugin provider, `gateway-config.json` senza segreti e confini di sicurezza
+- [GeminiBridge-1.3] Skill di canale `.turbo-ai/skills/G/turbo-core.md` (`1.0.0`, vendor-neutral), con ruoli base ereditati da `skills/default/`
+
+### Changed
+
+- [GeminiBridge-1.2] `aaa-startup-llm-session.cmd` (`1.7`): sul canale `G` non avvia `from-llm-watcher`, `tail-watch` né il banner `ToLlm.txt` (riattivabili con `--with-watchers` o `TAI_FORCE_WATCHERS=1`); test `StartupSkills` e `tai-state` estesi
+
 ## [1.5.4] - 2026-12-30
 
 ### Added
