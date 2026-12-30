@@ -1,0 +1,1 @@
+# Package di test unitari per il plugin provider Gemini (canale G).
