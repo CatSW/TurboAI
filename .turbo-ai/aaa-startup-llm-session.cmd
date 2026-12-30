@@ -1,7 +1,7 @@
 @echo off
 REM Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 REM Licensed under the MIT License. See LICENSE file in the project root for full license information.
-REM Version 1.6
+REM Version 1.7
 
 setlocal
 chcp 65001 >nul
@@ -33,6 +33,15 @@ if errorlevel 1 (
 )
 
 
+REM Canale G: salta avvio automatico di watcher/tail-watch e banner ToLlm.txt (opt-in: --with-watchers oppure TAI_FORCE_WATCHERS=1)
+set "SKIP_WATCHERS="
+python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, sys.argv[1], 'show'], capture_output=True, text=True, encoding='utf-8'); ch=str(json.loads(r.stdout).get('channel') or '').strip().upper() if r.returncode==0 else ''; sys.exit(10 if ch=='G' else 0)" "%~dp0artifacts\tai-state.py" >nul 2>&1
+if "%ERRORLEVEL%"=="10" set "SKIP_WATCHERS=1"
+if /I "%TAI_FORCE_WATCHERS%"=="1" set "SKIP_WATCHERS="
+for %%A in (%*) do if /I "%%~A"=="--with-watchers" set "SKIP_WATCHERS="
+if defined SKIP_WATCHERS echo [INFO] Canale G attivo: watcher e tail-watch automatici saltati [opt-in: --with-watchers oppure TAI_FORCE_WATCHERS=1].
+if defined SKIP_WATCHERS goto :SkipWatchers
+
 REM Verifica e avvia from-llm-watcher se non è già in esecuzione
 powershell -NoProfile -Command "if (Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | Where-Object {$_.CommandLine -like '*from-llm-watcher.py*'}) { exit 0 } else { exit 1 }" >nul 2>&1
 if errorlevel 1 (
@@ -50,6 +59,7 @@ if errorlevel 1 (
     )
 )
 
+:SkipWatchers
 cd /d "%~dp0artifacts" 2>nul || cd /d "%~dp0artifacts"
 python startup-llm-session.py
 set "ExitCode=%ERRORLEVEL%"
@@ -62,6 +72,7 @@ for /f "tokens=2 delims=:" %%A in ('findstr /I /C:"versione-turbo-ai:" "%~dp0Rea
 )
 
 REM Scrittura immediata di ToLlm.txt all'avvio
+if defined SKIP_WATCHERS goto :SkipToLlm
 if not defined TailWatchActiveted goto :SkipToLlm
     >> "%USERPROFILE%\Downloads\ToLlm.txt" echo .
     >> "%USERPROFILE%\Downloads\ToLlm.txt" echo -----------------------------------------------------------------------

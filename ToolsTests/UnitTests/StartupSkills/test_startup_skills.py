@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.3
+# Version 1.4
 """Test T2.4: include, skill di sessione per canale/ruolo, manifest, parser invariati.
 Test T2.9: lettura alias dal blocco Active Plan, gate sul tid (end / non risolvibile).
-Test T6.9/T6.10: discovery dei plug-in documenter e specifiche."""
+Test T6.9/T6.10: discovery dei plug-in documenter e specifiche.
+Test GeminiBridge-1.2: risoluzione/selezione canale G, regressioni AB/B/C e guardia watcher startup."""
 
 from __future__ import annotations
 
@@ -595,6 +596,89 @@ class StartupEndGateIntegrationTests(TmpCase):
                 self.assertNotIn("Ruoli disponibili da expert-system:", info_text)
                 self.assertNotIn("diag=N01", tolm_text)
 
+
+
+class ChannelGTests(TmpCase):
+    """Test GeminiBridge-1.2: control plane invariato su AB/B/C e supporto canale G."""
+
+    def _state(self, channel: str, role: str = "plan-executor") -> Path:
+        data = {"channel": channel, "role": role, "tid": "1.2", "role-recover": "", "solution-id": "TAI"}
+        p = self.tmp / "tai-state.json"
+        p.write_text(json.dumps(data), encoding="utf-8", newline="\n")
+        return p
+
+    def test_resolve_and_list_channels_ab_b_c_g(self):
+        rs = _load("resolve_skills", "resolve-skills.py")
+        for ch in ("AB", "B", "C", "G"):
+            self.put(f"{ch}/turbo-core.md", f"CORE-{ch}\n")
+        self.put("default/plan-executor.md", "EXEC\n")
+        self.assertEqual(rs.list_channels(self.skills), ["AB", "B", "C", "G"])
+        for ch in ("AB", "B", "C", "G"):
+            with self.subTest(channel=ch):
+                self.assertEqual(rs.resolve(ch, "turbo-core", self.skills), self.skills / ch / "turbo-core.md")
+                self.assertEqual(rs.resolve(ch, "plan-executor", self.skills), self.skills / "default" / "plan-executor.md")
+
+    def test_switch_skill_supports_g_and_keeps_ab_b_c(self):
+        sw = _load("switch_skill", "switch-skill.py")
+        for ch in ("AB", "B", "C", "G"):
+            self.put(f"{ch}/turbo-core.md", f"CORE-{ch}\n")
+        opts = [val for _label, val in sw.load_options(self.skills) if val is not None]
+        self.assertEqual(opts, ["AB", "B", "C", "G"])
+        state = self._state("B")
+        for ch in ("AB", "C", "G", "B"):
+            with self.subTest(channel=ch):
+                res = sw.apply_channel(ch, state_path=state, skills_dir=self.skills)
+                self.assertEqual(res["channel"], ch)
+                self.assertEqual(res["skill"], self.skills / ch / "turbo-core.md")
+                self.assertEqual(json.loads(state.read_text(encoding="utf-8"))["channel"], ch)
+
+    def test_switch_skill_refuses_g_without_turbo_core(self):
+        sw = _load("switch_skill", "switch-skill.py")
+        self.put("B/turbo-core.md", "CORE-B\n")
+        state = self._state("B")
+        before = state.read_bytes()
+        with self.assertRaises(sw.SwitchError):
+            sw.apply_channel("G", state_path=state, skills_dir=self.skills)
+        self.assertEqual(state.read_bytes(), before)
+
+    def test_prepare_session_skills_ab_b_c_g(self):
+        self.put("default/plan-executor.md", "EXEC\n")
+        for ch in ("AB", "B", "C", "G"):
+            with self.subTest(channel=ch):
+                self.put(f"{ch}/turbo-core.md", f"CORE-{ch}\n")
+                out = self.tmp / f"out-{ch}"
+                res = S.prepare_session_skills(self._state(ch), ARTIFACTS, self.skills, out)
+                self.assertEqual(res.channel, ch)
+                self.assertEqual(res.outputs, ["info_skill_turbo-core.md", "info_skill_plan-executor.md"])
+                self.assertEqual(res.diag_text, "")
+                self.assertEqual((out / "info_skill_turbo-core.md").read_text(encoding="utf-8"), f"CORE-{ch}\n")
+
+    def test_startup_wrapper_skips_watchers_and_banner_for_channel_g(self):
+        cmd_path = ROOT / ".turbo-ai" / "aaa-startup-llm-session.cmd"
+        raw = cmd_path.read_bytes()
+        self.assertGreater(raw.count(b"\r\n"), 0)
+        self.assertEqual(raw.count(b"\r\n"), raw.count(b"\n"))
+        text = raw.decode("utf-8")
+        self.assertIn("REM Version 1.7", text)
+        self.assertIn("TAI_FORCE_WATCHERS", text)
+        self.assertIn("--with-watchers", text)
+        self.assertIn("ch=='G'", text)
+        self.assertIn("if defined SKIP_WATCHERS goto :SkipWatchers", text)
+        self.assertIn("\r\n:SkipWatchers\r\n", text)
+        self.assertIn("if defined SKIP_WATCHERS goto :SkipToLlm", text)
+        idx_skip = text.index("goto :SkipWatchers")
+        idx_watcher = text.index("from-llm-watcher.cmd")
+        idx_tail = text.index("tail-watch.cmd")
+        idx_label = text.index("\r\n:SkipWatchers\r\n")
+        idx_py = text.index("python startup-llm-session.py")
+        idx_banner_guard = text.index("if defined SKIP_WATCHERS goto :SkipToLlm")
+        idx_banner = text.index('>> "%USERPROFILE%\\Downloads\\ToLlm.txt"')
+        self.assertLess(idx_skip, idx_watcher)
+        self.assertLess(idx_watcher, idx_tail)
+        self.assertLess(idx_tail, idx_label)
+        self.assertLess(idx_label, idx_py)
+        self.assertLess(idx_py, idx_banner_guard)
+        self.assertLess(idx_banner_guard, idx_banner)
 
 if __name__ == "__main__":
     unittest.main()

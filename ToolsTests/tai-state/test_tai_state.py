@@ -67,6 +67,10 @@ class Validate(unittest.TestCase):
         self.assertTrue(ts.validate(valid(role="boh")))
         self.assertTrue(ts.validate(valid(role="")))
 
+    def test_channel_ab_b_c_e_g_validi(self):
+        for ch in ("AB", "B", "C", "G"):
+            self.assertEqual(ts.validate(valid(channel=ch)), [], ch)
+
     def test_channel_vuoto_o_non_stringa(self):
         self.assertTrue(ts.validate(valid(channel="")))
         self.assertTrue(ts.validate(valid(channel="  ")))
@@ -165,6 +169,16 @@ class Scrittura(StateCase):
         self.assertNotIn(b"\r", raw)
         self.assertTrue(raw.endswith(b"\n"))
         self.assertEqual(raw.decode("utf-8"), VALID_TEXT.replace("2.2", "3.0"))
+
+    def test_set_channel_g_e_ritorno_a_b(self):
+        self.put(valid(channel="B", tid="1.2"))
+        for ch in ("AB", "C", "G", "B"):
+            rc, out, err = self.run_cli("set", "--state", self.path, "--channel", ch)
+            self.assertEqual((rc, err), (0, ""), ch)
+            self.assertEqual(out, f"OK: channel={ch} role=plan-executor tid=1.2\n")
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            self.assertEqual(data["channel"], ch)
+            self.assertEqual(data["tid"], "1.2")
 
     def test_set_identico_non_altera_i_byte(self):
         self.path.write_bytes(VALID_TEXT.encode("utf-8"))
