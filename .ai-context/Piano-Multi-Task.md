@@ -373,7 +373,7 @@ Rollback: `git restore` dei documenti.
 
 ---
 
-## M3 — Bridge Runner MitM e Integrazione Pipeline `ContextBundler` / ZIP / `ToLlm.txt` [BOZZA]
+## M3 — Bridge Runner MitM e Integrazione Pipeline `ContextBundler` / ZIP / `ToLlm.txt` [DETTAGLIATA]
 
 ### Definizione dei task di M3
 <task tid="3.0">
@@ -415,6 +415,236 @@ Intestazione: M3 — Bridge Runner MitM e Integrazione Pipeline `ContextBundler`
 - .turbo-ai/artifacts/process-from-llm.py
 - .turbo-ai/artifacts/process-zip-and-scripts-from-llm.py
 - .turbo-ai/artifacts/unbundler.py
+</task>
+
+### API importabili e flag CLI retrocompatibili in process-zip-and-scripts-from-llm.py
+<task tid="3.1">
+3.1 - API importabili e flag CLI retrocompatibili in process-zip-and-scripts-from-llm.py
+
+Objective: esporre un'API Python importabile a path esplicito (`process_zip_file`) e flag CLI opzionali (`--zip`, `--log-file`, `--no-tolllm-log`) in `.turbo-ai/artifacts/process-zip-and-scripts-from-llm.py`, mantenendo invariato al 100% il comportamento predefinito su `Downloads` quando invocato senza flag, e rafforzare `validate_zip_members` contro backslash/symlink.
+Risk: R2 · Dependencies: 2.6 (M2 chiusa) · Doc impact: none
+
+Target Paths / Actions:
+- Modificare `.turbo-ai/artifacts/process-zip-and-scripts-from-llm.py`:
+  - Definire `ZipProcessResult` (dataclass o dict documentato) e funzione importabile `process_zip_file(zip_path: Path, *, solution_root: Path | None = None, history_dir: Path | None = None, log_file: Path | None = None, write_tolllm_log: bool = True, on_log: Callable[[str], None] | None = None)` che: valida path esistente e ZIP leggibile; archivia in `history_dir` (`archive_zip_to_history(src_zip, history_dir=..., solution_root=...)` parametrizzabile, con fallback sicuro se il path e' fuori da `solution_root`); esegue `validate_zip_members` e `find_zip_declared_script`; estrae e aggiorna `mtime` (T4.1); esegue l'eventuale script dichiarato catturando sempre stdout/stderr/returncode in `output_lines` anche con `write_tolllm_log=False`; elimina lo script estratto nel blocco `finally` (T2.3).
+  - Contratto log esplicito (nessuna scrittura sul globale `TO_LLM_PATH` quando chiamato via API con log isolato/disabilitato): con `write_tolllm_log=True` scrive su `log_file` se fornito, altrimenti su `TO_LLM_PATH` (`Downloads/ToLlm.txt`); con `write_tolllm_log=False` disabilita qualunque scrittura su file (mantenendo cattura `output_lines` in memoria e callback `on_log`). Rendere `log()` e `run_and_capture()` sicuri rispetto a questo contratto.
+  - Aggiungere `argparse` in `main()` con flag opzionali `--zip <path>`, `--log-file <path>`, `--no-tolllm-log`; in assenza di `--zip` eseguire invariato il flusso storico su `Downloads` (ZIP o standalone script T2.4).
+  - Rafforzare `validate_zip_members(members, solution_root, infos=None)`: normalizzare `\` -> `/`, rifiutare path assoluti, drive letter, traversal `..`, destinazioni fuori `solution_root` ed entry symlink (`(info.external_attr >> 16) & 0o170000 == 0o120000` se `infos` fornito; passarlo sempre in `process_zip_file` e nel ramo ZIP di `main()`). Rimuovere il doppio `.replace("\\", "/")` ridondante in `find_zip_declared_script`.
+- Creare `ToolsTests/UnitTests/GatewayPipeline/__init__.py` e `ToolsTests/UnitTests/GatewayPipeline/test_process_zip_api.py` (solo stdlib `unittest` + `tempfile` + `importlib.util`):
+  - Test `process_zip_file` con ZIP valido senza script e con script `.py` (verifica estrazione, timestamp, archiviazione in `history_dir`, cattura stdout/returncode, rimozione script in `finally`).
+  - Test rifiuto traversal `..`, backslash traversal `a\..\..\b`, path assoluto Unix/Windows, symlink ZIP entry, >1 script in `.turbo-ai/temp/FromLlm-*` (nessuna estrazione su errore).
+  - Test isolamento log: con `write_tolllm_log=False` nessun file log viene scritto (ma `output_lines` e' popolato); con `log_file` custom e `write_tolllm_log=True` scrive solo su `log_file` e `Downloads/ToLlm.txt` non viene creato ne' modificato.
+  - Test CLI `--zip`, `--no-tolllm-log`, `--log-file` e verifica regressione flusso default senza flag (su directory finta via patch/env se applicabile).
+
+Acceptance criteria:
+- `process_zip_file()` importabile via `importlib.util` senza side effect su `Downloads/ToLlm.txt` (con `write_tolllm_log=False` o `log_file` esplicito).
+- Flag `--zip`, `--log-file`, `--no-tolllm-log` funzionanti; senza flag il comportamento `Downloads` resta invariato.
+- Entry symlink, backslash traversal, path assoluti e >1 script rifiutati prima dell'estrazione.
+- Suite `ToolsTests/UnitTests/GatewayPipeline/test_process_zip_api.py` eseguita con esito 100% pass.
+- PROPAGATE TO 3.2, 3.3, 3.4: firma esatta, contratto log (`write_tolllm_log`/`log_file`) e campi di ritorno di `process_zip_file(...)`, piu' firma aggiornata di `validate_zip_members(...)` in `.turbo-ai/artifacts/process-zip-and-scripts-from-llm.py`.
+
+Out of scope: modifiche a `process-from-llm.py`, `gateway-bridge.py`, `unbundler.py`, `tai-state.py` o `Downloads` reali.
+Rollback: ripristinare `.turbo-ai/artifacts/process-zip-and-scripts-from-llm.py` e rimuovere `ToolsTests/UnitTests/GatewayPipeline/__init__.py` e `ToolsTests/UnitTests/GatewayPipeline/test_process_zip_api.py`.
+
+##### Extra Startup Files
+- .ai-context/spec/channel-g-contract.md
+- .turbo-ai/artifacts/process-zip-and-scripts-from-llm.py
+- .turbo-ai/artifacts/downloads_path.py
+</task>
+
+### API importabili e flag CLI retrocompatibili in process-from-llm.py
+<task tid="3.2">
+3.2 - API importabili e flag CLI retrocompatibili in process-from-llm.py
+
+Objective: esporre `process_context_request()` e flag CLI opzionali (`--request`, `--zip`, `--log-file`, `--no-tolllm-log`) in `.turbo-ai/artifacts/process-from-llm.py`, eliminando la delega cieca via subprocess verso `Downloads` quando il path ZIP e' noto e verificando i flag reali di `ContextBundler.exe`, mantenendo invariato il flusso default su `Downloads`.
+Risk: R2 · Dependencies: 3.1 · Doc impact: none
+
+Target Paths / Actions:
+- Verificare preliminarmente `.turbo-ai/artifacts/ContextBundler.exe --help` (o output di uso non distruttivo) per accertare se accetta un path esplicito della request (es. `--request` / argomento posizionale); **non inventare flag non verificati**.
+- Modificare `.turbo-ai/artifacts/process-from-llm.py`:
+  - Definire `ContextRequestResult` (dataclass o dict documentato) e funzione importabile `process_context_request(request_path: Path, *, solution_root: Path | None = None, utility_root: Path | None = None, log_file: Path | None = None, write_tolllm_log: bool = True, bundler_exe: Path | None = None, bundler_runner: Callable[..., int] | None = None, archive_request: bool = False, on_log: Callable[[str], None] | None = None)` che: legge il contenuto della request prima della chiamata al bundler; risolve `base64` via `resolve_base64_mode(solution_root)`; invoca `ContextBundler.exe` con il flag verificato (o, se `ContextBundler.exe` non espone flag di path esplicito, solleva errore esplicito o applica il contratto verificato documentandolo chiaramente, lasciando `bundler_runner` iniettabile per i test); archivia solo se `archive_request=True`; applica lo stesso contratto log di `3.1` (`write_tolllm_log=True` -> scrive su `log_file` se fornito o `TO_LLM_PATH`; `write_tolllm_log=False` -> nessuna scrittura su file); cattura e restituisce `returncode`, `request_content`, `output_lines`, `bundle_path` (se individuabile), `base64_mode`, `base64_source`.
+  - Sostituire la delega cieca in `run_process_zip_and_scripts()` quando e' noto un `zip_path`: caricare `.turbo-ai/artifacts/process-zip-and-scripts-from-llm.py` via `importlib.util.spec_from_file_location` e invocare `process_zip_file(zip_path, ...)` propagando `log_file`/`write_tolllm_log`/`on_log`. Mantenere il comportamento storico per gli script standalone `FromLlm-*.{py|ps1}` e per le post-azioni `FromC` su successo (fail-fast).
+  - Aggiungere `argparse` in `main()` con `--request <path>`, `--zip <path>`, `--log-file <path>`, `--no-tolllm-log` (rifiutare la combinazione simultanea `--request` + `--zip` con exit code 2); senza flag resta invariato il flusso storico su `Downloads`.
+  - Rendere `log()` rispettoso di `log_file` / `write_tolllm_log` senza mutare il globale `TO_LLM_PATH` quando chiamato via API.
+- Creare `ToolsTests/UnitTests/GatewayPipeline/test_process_from_llm_api.py` (solo stdlib `unittest` + `tempfile` + `importlib.util`):
+  - Test `process_context_request()` con `bundler_runner` finto e verifica cattura `request_content`, risoluzione `base64`, `output_lines`, mancata scrittura di `Downloads/ToLlm.txt` con `write_tolllm_log=False` e con `log_file` custom (`write_tolllm_log=True`).
+  - Test delega esplicita `--zip` / `run_process_zip_and_scripts(zip_path=...)` verificando che passi il path esplicito a `process_zip_file()` senza riscansionare `Downloads`.
+  - Test errore esplicito su `--request` e `--zip` passati insieme.
+  - Test assenza regressioni sui helper `sanitize_name`, `is_context_request`, `is_fromllm`, `is_fromc_original`.
+
+Acceptance criteria:
+- Output reale di `ContextBundler.exe --help` verificato e registrato (nessun flag inventato).
+- `process_context_request()` importabile senza side effect su `Downloads/ToLlm.txt`.
+- Con path ZIP esplicito non esiste piu' delega cieca via subprocess che riscansiona `Downloads`.
+- Flusso default senza flag preservato per watcher, `AB`, `B`, `C`, `FromC`.
+- Suite `ToolsTests/UnitTests/GatewayPipeline/test_process_from_llm_api.py` e `test_process_zip_api.py` eseguite con esito 100% pass.
+- PROPAGATE TO 3.4, 3.6: firma esatta e ritorno di `process_context_request(...)` in `.turbo-ai/artifacts/process-from-llm.py` e flag CLI reali supportati da `ContextBundler.exe` (o limitazione accertata).
+
+Out of scope: riscrivere `ContextBundler.exe`, modificare `gateway-bridge.py`, `unbundler.py`, watcher `.cmd` o `tai-state.py`.
+Rollback: ripristinare `.turbo-ai/artifacts/process-from-llm.py` e rimuovere `ToolsTests/UnitTests/GatewayPipeline/test_process_from_llm_api.py`.
+
+##### Extra Startup Files
+- .ai-context/spec/channel-g-contract.md
+- .turbo-ai/artifacts/process-from-llm.py
+- .turbo-ai/artifacts/process-zip-and-scripts-from-llm.py
+- .turbo-ai/artifacts/downloads_path.py
+</task>
+
+### Classificatore deterministico risposte LLM e staging sicuro ZIP
+<task tid="3.3">
+3.3 - Classificatore deterministico risposte LLM e staging sicuro ZIP
+
+Objective: implementare `.turbo-ai/artifacts/gateway_classifier.py` (solo stdlib) che classifica deterministicamente ogni risposta LLM nei 5 esiti esclusivi di `.ai-context/spec/channel-g-contract.md`, valida in modo strict i bundle `BundleFormatVersion 3` (senza `SystemExit` e senza tollerare troncamenti/mismatch) e li converte in ZIP sicuri in staging isolato riusando `unbundler.py`, `genera_zip.make_zip_from_tree` e `process-zip-and-scripts-from-llm.py`.
+Risk: R2 · Dependencies: 3.1 · Doc impact: none
+
+Target Paths / Actions:
+- Creare `.turbo-ai/artifacts/gateway_classifier.py` (solo stdlib + import locali sicuri di `unbundler`, `genera_zip` e funzioni validate di `process-zip-and-scripts-from-llm.py` via `importlib.util`):
+  - Costanti/Enum `ResponseKind`: `AMBIGUOUS_FAIL_SAFE`, `USER_QUESTION_STOP`, `ZIP_DELIVERY_MITM`, `CONTEXT_REQUEST_AUTO`, `TEXT_ONLY_STOP`.
+  - Dataclass `ClassificationResult` con `kind`, `reason`, `context_request_name`, `context_request_text`, `context_request_paths`, `staged_zip_path`, `zip_members`, `declared_script`, `script_preview`, `file_previews`, `warnings`.
+  - Funzione `classify_response(text: str, *, staging_dir: Path, solution_root: Path | None = None, artifact_zip_path: Path | None = None, description: str = "bridge") -> ClassificationResult` con ordine di valutazione rigoroso (primo match vincente):
+    1. **Malformato / misto / insicuro -> `AMBIGUOUS_FAIL_SAFE`**: header blocco file V3 (`<<<FILE ...>>>`) senza relativa chiusura o tag di chiusura orfano; path duplicati, vuoti, assoluti, con `\`, drive letter `:`, traversal `..`, caratteri NUL o fuori da `staging_dir`/`solution_root` (validare preventivamente o intercettare `SystemExit` da `unbundler.die()` senza mai lasciarlo propagare); dichiarazione `bytes` o `sha256` non corrispondente al contenuto estratto; `>1` script in `.turbo-ai/temp/FromLlm-*.{py|ps1}`; combinazioni incompatibili (`context-request` + V3/ZIP, piu' `context-request` distinti, V3/ZIP + domanda/dubbio non risolto); `context-request` malformata (wildcard `*`/`?`, path assoluti/`..`, testo estraneo nella lista path).
+    2. **Dubbi / domande esplicite -> `USER_QUESTION_STOP`**: precedenza assoluta su `context-request` e su `TEXT_ONLY_STOP`. Ignorare `?` e marker dentro code fence, URL (`?key=`, `?v=`), blocchi `context-request` e blocchi file V3. Rilevare in modo deterministico domande/richieste di conferma/scelta IT/EN (`?` in prosa esterna, `TAI-DIAGNOSTICS`, richieste esplicite di conferma/scelta/chiarimento).
+    3. **Consegna ZIP / Bundle V3 -> `ZIP_DELIVERY_MITM`**: accetta blocco `BundleFormatVersion 3` (`# CONTEXT BUNDLE`, `# BundleFormatVersion: 3` + 1+ blocchi file completi) oppure `artifact_zip_path` (`FromLlm-*.zip`). Valida membri con `validate_zip_members(..., infos=...)` e `find_zip_declared_script(...)` di `process-zip-and-scripts-from-llm.py`; converte il V3 validato in ZIP dentro `staging_dir` (mai `Downloads`) via `genera_zip.make_zip_from_tree(tree_dir, zip_path)`, rimuovendo la directory di estrazione temporanea. Prepara `zip_members`, `declared_script`, `script_preview` (testo completo dell'eventuale script `.py`/`.ps1`) e anteprima testuale/diff sintetico dei file rispetto a `solution_root`.
+    4. **Context-request standard -> `CONTEXT_REQUEST_AUTO`**: estrae blocco `context-request-*.md` (rimuovendo opzionale front-matter AI Studio `---\nfilename: context-request-*.md\n---` secondo formato noto); verifica prima riga `# files needed for ...` e lista di soli path relativi sicuri (no wildcard, no assoluti, no `..`, no dubbi espliciti).
+    5. **Solo testo -> `TEXT_ONLY_STOP`**.
+- Creare `ToolsTests/UnitTests/GatewayClassifier/__init__.py` e `ToolsTests/UnitTests/GatewayClassifier/test_gateway_classifier.py` (solo stdlib `unittest` + `tempfile`):
+  - Test per ciascuno dei 5 esiti esclusivi.
+  - Precedenza: `context-request` + domanda -> `USER_QUESTION_STOP`; V3 + `context-request` -> `AMBIGUOUS_FAIL_SAFE`; V3 + domanda -> `AMBIGUOUS_FAIL_SAFE`; piu' `context-request` -> `AMBIGUOUS_FAIL_SAFE`.
+  - Sicurezza strict: blocco file V3 non chiuso -> `AMBIGUOUS_FAIL_SAFE`; `bytes`/`sha256` errati -> `AMBIGUOUS_FAIL_SAFE`; traversal `..`/drive/assoluto/symlink -> `AMBIGUOUS_FAIL_SAFE`; 2 script in `.turbo-ai/temp/FromLlm-*` -> `AMBIGUOUS_FAIL_SAFE`; `context-request` con wildcard `*` o `..` -> `AMBIGUOUS_FAIL_SAFE`.
+  - Falso positivo domande: `?` dentro URL (`https://example.com/?key=x`), code fence e payload file V3 non deve attivare `USER_QUESTION_STOP`.
+  - Front-matter AI Studio su `context-request-*.md` rimosso correttamente.
+  - Conversione V3 -> ZIP via `genera_zip.make_zip_from_tree` verificando integrita' dello ZIP prodotto, presenza `script_preview` completo, pulizia albero temp, nessuna scrittura in `Downloads`, nessun `SystemExit`.
+
+Acceptance criteria:
+- Modulo `gateway_classifier.py` puro (stdlib + helper locali), zero rete, zero accessi a `Downloads`, zero `SystemExit` su input malformati/malevoli.
+- Non altera `unbundler.py` ne' `genera_zip.py` (compatibilita' canale C preservata).
+- Suite `ToolsTests/UnitTests/GatewayClassifier/test_gateway_classifier.py` eseguita con esito 100% pass.
+- PROPAGATE TO 3.4, 3.5: API esatta di `.turbo-ai/artifacts/gateway_classifier.py` (`ResponseKind`, `ClassificationResult`, firma `classify_response` ed eventuali helper di preview/diff).
+
+Out of scope: chiamate LLM/rete, loop runner MitM (`gateway-bridge.py`), modifiche a `unbundler.py`, `genera_zip.py`, `tai-state.py`.
+Rollback: rimuovere `.turbo-ai/artifacts/gateway_classifier.py`, `ToolsTests/UnitTests/GatewayClassifier/__init__.py` e `ToolsTests/UnitTests/GatewayClassifier/test_gateway_classifier.py`.
+
+##### Extra Startup Files
+- .ai-context/spec/channel-g-contract.md
+- .turbo-ai/artifacts/unbundler.py
+- .turbo-ai/artifacts/genera_zip.py
+- .turbo-ai/artifacts/process-zip-and-scripts-from-llm.py
+</task>
+
+### Runner/Bridge locale MitM (gateway-bridge.py) e unit test FSM
+<task tid="3.4">
+3.4 - Runner/Bridge locale MitM (gateway-bridge.py) e unit test FSM
+
+Objective: implementare `.turbo-ai/artifacts/gateway-bridge.py` (solo stdlib + moduli M2 + `3.1`/`3.2`/`3.3`) con l'intera FSM MitM di `.ai-context/spec/channel-g-contract.md`, ispezione obbligatoria degli ZIP/diff/script, redazione segreti, round-trip `provider_steps` e limiti anti-loop, piu' suite offline di unit test FSM.
+Risk: R3 · Dependencies: 3.1, 3.2, 3.3 · Doc impact: none
+
+Target Paths / Actions:
+- Creare `.turbo-ai/artifacts/gateway-bridge.py`:
+  - Caricamento fail-fast config e plugin via `gateway_config.load_gateway_config()` e `provider_loader.load_provider(config)` (non raddoppiare retry attorno a `provider.send()`; `gemini.py` gestisce gia' `call_with_retry()`).
+  - Redazione `[REDACTED]` via `provider_api.redact()` su tutto cio' che viene stampato, loggato, salvato in staging o re-inviato al modello (includendo la API key letta solo in memoria se disponibile).
+  - Preservazione history multi-turno `messages`: ogni risposta `assistant` conserva `provider_steps` opachi (se presenti su `ProviderResponse`) da rimandare invariati al turno successivo (`store: false`).
+  - FSM MitM esplicita (stati `SEND_BUNDLE`, `CLASSIFY_RESPONSE`, `CONTEXT_REQUEST_AUTO`, `USER_QUESTION_STOP`, `ZIP_DELIVERY_MITM`, `APPLY_APPROVED_ZIP`, `SEND_TO_LLM_AUTO`, `TEXT_ONLY_STOP`, `AMBIGUOUS_FAIL_SAFE`):
+    - `CONTEXT_REQUEST_AUTO`: applica il limite `max_auto_context_turns` (stop utente al superamento); scrive la request in staging isolato, invoca `process_context_request(..., log_file=staging_dir / "ToLlm.txt", write_tolllm_log=True)` (mai `Downloads/ToLlm.txt`) e re-invia il bundle risultante al modello (gestendo esplicitamente l'eventuale limitazione/esito di `ContextBundler.exe` accertato in `3.2`).
+    - `USER_QUESTION_STOP`: mostra risposta redatta e ferma il flusso con prompt utente (replica -> `SEND_TO_LLM_AUTO`, oppure `[I]nterrompi` / EOF -> stop pulito).
+    - `ZIP_DELIVERY_MITM`: **stop MitM obbligatorio** su ogni consegna ZIP (anche in `fix-after-fail`). Stampa riepilogo ispezione: lista file (nuovi/sovrascrittura vs `solution_root`), diff unificato o anteprima contenuto file testuali, testo **completo** dell'eventuale script `.turbo-ai/temp/FromLlm-*.{py|ps1}`. Prompt interattivo `[A]pprova / [R]ifiuta con nota / [I]nterrompi` (re-prompt su scelta invalida; EOF -> stop). `[R]` invia la nota come turno `user` -> `SEND_TO_LLM_AUTO`; `[I]` esce senza toccare il repo; `[A]` -> `APPLY_APPROVED_ZIP`.
+    - `APPLY_APPROVED_ZIP`: invoca `process_zip_file(staged_zip, solution_root=..., log_file=staging_dir / "ToLlm.txt", write_tolllm_log=True)` (lettura automatica del log `ToLlm.txt` isolato di staging, nessuna collisione con `Downloads/ToLlm.txt`). Se `returncode == 0`: stampa esito e si ferma per verifica utente (mai `advance`, `commit`, `push`). Se `returncode != 0`: incrementa `consecutive_fix_attempts`; se `<= max_consecutive_fix_attempts` re-invia output redatto -> `SEND_TO_LLM_AUTO` -> `CLASSIFY_RESPONSE` (ogni patch successiva ripassa da `ZIP_DELIVERY_MITM`); oltre il cap si ferma.
+    - `TEXT_ONLY_STOP`: mostra testo redatto e ferma l'utente (con opzione replica o stop).
+    - `AMBIGUOUS_FAIL_SAFE`: mostra diagnosi e si ferma subito (exit non-zero), zero azioni automatiche.
+  - CLI `argparse`: `--config <path>` (default `.turbo-ai/gateway-config.json`), `--bundle <path>` o `--prompt <text>` (mutuamente esclusivi, uno obbligatorio), `--system-file <path>` (opzionale), `--staging-dir <path>` (opzionale, isolata, mai `Downloads`), `--non-interactive` (non blocca su `input()`, termina pulito agli stop MitM).
+  - Seam iniettabili (`provider`, `input_fn`, `output_fn`, `request_runner`, `zip_runner`, `solution_root`, `staging_dir`) per test deterministici offline.
+  - Divieto assoluto di `tai-state.py advance`, `git commit`, `git push` o scrittura su `.ai-context/tai-state.json` e `.ai-context/SOLUTION_GOVERNANCE.md`.
+- Creare `ToolsTests/UnitTests/GatewayBridge/__init__.py` e `ToolsTests/UnitTests/GatewayBridge/test_gateway_bridge_fsm.py` (solo stdlib `unittest` + `MockProvider` + runner finti):
+  - `CONTEXT_REQUEST_AUTO`: ciclo automatico con invio bundle e stop esatto al raggiungimento di `max_auto_context_turns`.
+  - `USER_QUESTION_STOP`: precedenza, replica utente e interruzione.
+  - `ZIP_DELIVERY_MITM`: `[A]` successo -> stop (verifica zero chiamate a `git`/`tai-state`), `[R]` con nota -> re-invio -> secondo stop MitM obbligatorio, `[I]` -> zero chiamate a `zip_runner`.
+  - `fix-after-fail`: fallimento script -> output redatto re-inviato -> secondo ZIP impone nuovo stop MitM; stop al superamento di `max_consecutive_fix_attempts`.
+  - `AMBIGUOUS_FAIL_SAFE` e `TEXT_ONLY_STOP`: stop senza esecuzione runner.
+  - Verifica round-trip `provider_steps` invariati su multi-turno.
+  - Verifica redazione segreti su console, log staging e messaggi re-inviati al modello.
+  - Verifica `--non-interactive` e config fail-fast (`free_tier_privacy_ack: false` rifiutato con `gemini`).
+
+Acceptance criteria:
+- Tutte le transizioni FSM conformi a `.ai-context/spec/channel-g-contract.md` §2 e §7.
+- Nessun double-retry attorno a `provider.send()`; `provider_steps` preservati invariati; segreti redatti `[REDACTED]`.
+- `ZIP_DELIVERY_MITM` non aggirabile neppure in `fix-after-fail`.
+- Suite `ToolsTests/UnitTests/GatewayBridge/test_gateway_bridge_fsm.py` eseguita con esito 100% pass (zero rete).
+- PROPAGATE TO 3.5: flag CLI, codici di uscita e firme dei seam iniettabili di `.turbo-ai/artifacts/gateway-bridge.py`.
+
+Out of scope: chiamate live a Gemini API, modifiche a `gateway-config.json` (resta `free_tier_privacy_ack: false`), modifiche a `tai-state.py`, creazione di `gateway-bridge.cmd` (`3.5`).
+Rollback: rimuovere `.turbo-ai/artifacts/gateway-bridge.py`, `ToolsTests/UnitTests/GatewayBridge/__init__.py` e `ToolsTests/UnitTests/GatewayBridge/test_gateway_bridge_fsm.py`.
+
+##### Extra Startup Files
+- .ai-context/spec/channel-g-contract.md
+- .turbo-ai/artifacts/provider_api.py
+- .turbo-ai/artifacts/gateway_config.py
+- .turbo-ai/artifacts/provider_loader.py
+- .turbo-ai/artifacts/providers/mock.py
+- .turbo-ai/artifacts/gateway_classifier.py
+- .turbo-ai/artifacts/process-from-llm.py
+- .turbo-ai/artifacts/process-zip-and-scripts-from-llm.py
+- .turbo-ai/gateway-config.json
+</task>
+
+### Wrapper gateway-bridge.cmd e test di integrazione end-to-end offline
+<task tid="3.5">
+3.5 - Wrapper gateway-bridge.cmd e test di integrazione end-to-end offline
+
+Objective: fornire il launcher Windows `.turbo-ai/gateway-bridge.cmd` (CRLF/UTF-8) e una suite di integrazione end-to-end offline che collega `gateway-bridge.py` + `gateway_classifier.py` + `process_zip_file()` reale + `MockProvider` in directory temporanea isolata, verificando anche la non-interferenza con `Downloads/ToLlm.txt`.
+Risk: R2 · Dependencies: 3.4 · Doc impact: none
+
+Target Paths / Actions:
+- Creare `.turbo-ai/gateway-bridge.cmd` (CRLF, `@echo off`, `chcp 65001 >nul`, `set "PYTHONUTF8=1"`, `set "PYTHONIOENCODING=utf-8"`, `python "%~dp0artifacts\gateway-bridge.py" %*`, propagazione esatta di `%ERRORLEVEL%` con `exit /b %ERRORLEVEL%`).
+- Creare `ToolsTests/UnitTests/GatewayBridge/test_gateway_bridge_e2e.py` (solo stdlib `unittest` + `tempfile` + `MockProvider`, zero rete):
+  - Flusso E2E V3 -> `gateway_classifier` -> ZIP in staging -> `[A]` -> `process_zip_file()` reale su `solution_root` temporanea -> esecuzione script `.turbo-ai/temp/FromLlm-*.py` reale -> lettura `ToLlm.txt` di staging -> stop su successo e verifica eliminazione script estratto (T2.3) + archiviazione ZIP in `history/`.
+  - Flusso E2E `fix-after-fail` reale: primo ZIP con script `.py` che stampa su stdout/stderr e termina con exit code 1 -> lettura `ToLlm.txt` di staging e re-invio al `MockProvider` -> secondo ZIP che passa con exit code 0 dopo nuovo stop MitM `[A]`.
+  - Verifica isolamento `Downloads`: un file sentinella `Downloads/ToLlm.txt` (finto via `tempdir`/env) e file estranei `FromLlm-other.zip` / `context-request-other.md` non vengono letti, modificati ne' troncati.
+  - Verifica formale `.turbo-ai/gateway-bridge.cmd`: presenza CRLF (no bare LF), `chcp 65001`, `PYTHONUTF8=1`, `PYTHONIOENCODING=utf-8`, riferimento relativo a `%~dp0artifacts\gateway-bridge.py`, nessuna path assoluta/username hardcoded.
+  - Eseguire discovery/test complessivi sui gruppi `GatewayApi`, `GatewayConfig`, `GatewayProviders`, `GatewayGemini`, `GatewayPipeline`, `GatewayClassifier`, `GatewayBridge` (nessuna regressione).
+
+Acceptance criteria:
+- `.turbo-ai/gateway-bridge.cmd` conforme alle convenzioni `.cmd` UTF-8/CRLF del repo.
+- Suite `ToolsTests/UnitTests/GatewayBridge/test_gateway_bridge_e2e.py` e tutte le suite `ToolsTests/UnitTests/Gateway*` eseguite con esito 100% pass.
+- Nessun file reale in `Downloads` o nel repo toccato durante i test.
+- PROPAGATE TO 3.6: elenco esatto file aggiunti/modificati in M3 e conteggi test verificati per ciascuna suite `ToolsTests/UnitTests/Gateway*`.
+
+Out of scope: test live API con chiave reale, modifica di `.turbo-ai/gateway-config.json` o `aaa-startup-llm-session.cmd`.
+Rollback: rimuovere `.turbo-ai/gateway-bridge.cmd` e `ToolsTests/UnitTests/GatewayBridge/test_gateway_bridge_e2e.py`.
+
+##### Extra Startup Files
+- .ai-context/spec/channel-g-contract.md
+- .turbo-ai/artifacts/gateway-bridge.py
+- .turbo-ai/artifacts/gateway_classifier.py
+- .turbo-ai/artifacts/process-from-llm.py
+- .turbo-ai/artifacts/process-zip-and-scripts-from-llm.py
+- .turbo-ai/artifacts/providers/mock.py
+- .turbo-ai/gateway-config.json
+</task>
+
+### Allineamento Changelog Unreleased ed Expert KB per M3
+<task tid="3.6">
+3.6 - Allineamento Changelog Unreleased ed Expert KB per M3
+
+Objective: allineare `Documentation/Changelog.md` (`## [Unreleased]`) e `.ai-context/EXPERT_KB.md` con tutte le consegne reali di M3 (`3.1`-`3.5`), verificare la coerenza di `.ai-context/spec/channel-g-contract.md` rispetto all'implementazione e registrare l'esito complessivo dei test `Gateway*`.
+Risk: R1 · Dependencies: 3.5 · Doc impact: none
+
+Target Paths / Actions:
+- Aggiornare `Documentation/Changelog.md` aggiungendo nella sezione `## [Unreleased]` (senza alterare le release storiche ne' incrementare la versione di release, secondo prassi M2) le voci `[GeminiBridge-3.1]`...`[GeminiBridge-3.5]` sotto `### Added` / `### Changed` (API importabili e flag CLI retrocompatibili su `process-zip-and-scripts-from-llm.py` e `process-from-llm.py`, `gateway_classifier.py`, `gateway-bridge.py`, `gateway-bridge.cmd`, relative suite test e conteggi verificati). Rispettare l'override di `SOLUTION_GOVERNANCE.md` per il changelog interno TurboAI.
+- Aggiornare `.ai-context/EXPERT_KB.md` con stato effettivo di M3: architettura moduli (`gateway_classifier.py`, `gateway-bridge.py`, `gateway-bridge.cmd`), contratto API importabili dei due script pipeline, nota sull'eventuale comportamento verificato di `ContextBundler.exe` (`3.2`), garanzie di isolamento da `Downloads/ToLlm.txt` e confini MitM.
+- Aggiornare `.ai-context/spec/channel-g-contract.md` solo se emergono piccoli scostamenti fattuali accertati durante `3.1`-`3.5` (es. status da `Drafted` a stato coerente o note CLI `ContextBundler.exe`), senza indebolire i vincoli di sicurezza.
+- Verificare coerenza con `git status` / `git diff` e confermare `.turbo-ai/gateway-config.json` ancora con `free_tier_privacy_ack: false` e nessun segreto tracciato.
+
+Acceptance criteria:
+- `Documentation/Changelog.md` (`## [Unreleased]`) e `.ai-context/EXPERT_KB.md` allineati esattamente ai file e ai conteggi test reali di M3.
+- `.turbo-ai/gateway-config.json` invariato (`free_tier_privacy_ack: false`), zero segreti nel diff.
+- Nessuna modifica a codice sorgente o test.
+
+Out of scope: release tagging/bump versione nel front-matter (si aggiorna solo `## [Unreleased]`), modifiche codice, push remoto.
+Rollback: ripristinare `Documentation/Changelog.md`, `.ai-context/EXPERT_KB.md` e (se toccato) `.ai-context/spec/channel-g-contract.md`.
+
+##### Extra Startup Files
+- Documentation/Changelog.md
+- .ai-context/EXPERT_KB.md
+- .ai-context/spec/channel-g-contract.md
 </task>
 
 ---
