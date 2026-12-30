@@ -172,7 +172,7 @@ Rollback: `git restore` di `Documentation/Changelog.md`, `.turbo-ai/Readme.md` e
 
 ---
 
-## M2 — Layer Plugin Provider, Plugin `gemini` (stdlib REST) e Plugin `mock` [BOZZA]
+## M2 — Layer Plugin Provider, Plugin `gemini` (stdlib REST) e Plugin `mock` [DETTAGLIATA]
 
 ### Definizione dei task di M2
 <task tid="2.0">
@@ -209,6 +209,166 @@ Intestazione: M2 — Layer Plugin Provider, Plugin `gemini` (stdlib REST) e Plug
 - .ai-context/spec/channel-g-contract.md
 - .ai-context/spec/tdm-1.4-numerazione-m0.md
 - .ai-context/spec/tdm-1.5-propagazione.md
+</task>
+
+### Tipi provider, redazione, retry ed emendamento contratto G
+<task tid="2.1">
+2.1 - Tipi provider, redazione, retry ed emendamento contratto G
+Objective: modulo condiviso dei tipi provider e contratto `G` allineato a `gemini-helium` e alla Interactions API.
+Risk: R3 · Dependencies: 2.0 · Doc impact: none
+
+Target Paths / Actions:
+- Crea `.turbo-ai/artifacts/provider_api.py` (stdlib, header copyright/MIT/`# Version 1.0`, nessun import da bridge, `tai-state` o plugin). Interfaccia `provider_api` (import semplice `import provider_api`, con `.turbo-ai/artifacts` in `sys.path`): dataclass `ProviderRequest(model: str, system_instruction: str, messages: list[dict[str, Any]], timeout_s: int, metadata: dict = {})`; `ProviderResponse(text: str, model: str, finish_reason=None, usage=None, raw_id=None, provider_steps: list[dict] | None = None)`; base `ProviderError(Exception)` e sottoclassi `AuthError`, `RateLimitError(message, retry_after_s: int | None = None)`, `TransientError`, `FatalError`; `redact(text: str, secrets=()) -> str`; `call_with_retry(fn, retry_max: int, sleep=time.sleep)`. Ogni messaggio e' `{"role": "user"|"assistant", "content": str}`; un messaggio assistant puo' avere `provider_steps` (lista opaca da ripassare invariata).
+- `redact` sostituisce con `[REDACTED]` ogni secret non vuoto e i valori di `x-goog-api-key`, `Authorization`, token `Bearer` e query `?key=` / `&key=`.
+- `call_with_retry` esegue `fn()` e ritenta solo `RateLimitError` e `TransientError`, al massimo `retry_max` volte; attesa = `retry_after_s` se presente, altrimenti `min(2**n, 60)` con n = 0,1,2...; poi rilancia l'ultima eccezione.
+- Modifica `.ai-context/spec/channel-g-contract.md` §5: `messages: list[dict[str, Any]]`, `provider_steps` nel messaggio assistant e in `ProviderResponse`. Motivo da scrivere: in modalita' stateless (`store=false`) gli step del modello, inclusi i `thought` con signature, vanno rimandati esattamente come ricevuti.
+- Modifica `.ai-context/spec/channel-g-contract.md` §6: esempio con `model: gemini-helium`, `thinking_level: high`, `http_timeout_s: 300`; `thinking_level` (stringa, facoltativo; assente = default del modello); il plugin `gemini` usa la Interactions API con `store: false`; `temperature` non configurabile (ignorata dal modello); il plugin `gemini` richiede sempre `free_tier_privacy_ack: true` perche' non puo' distinguere il piano.
+- Crea `ToolsTests/UnitTests/GatewayApi/__init__.py` e `ToolsTests/UnitTests/GatewayApi/test_provider_api.py` (redazione, retry con `sleep` iniettato, gerarchia eccezioni).
+
+Acceptance criteria:
+- `python -m unittest discover -s ToolsTests/UnitTests/GatewayApi -v` (da TurboAiWorkingRoot) verde, senza rete e senza API key reale.
+- Il contratto non cita piu' `gemini-2.5-pro`.
+
+Out of scope: loader, config, plugin.
+Rollback: `git restore` del contratto ed eliminazione dei file nuovi.
+
+##### Extra Startup Files
+- .ai-context/spec/channel-g-contract.md
+- .turbo-ai/artifacts/downloads_path.py
+- ToolsTests/UnitTests/Downloads/test_downloads_path.py
+</task>
+
+### Configurazione gateway non segreta
+<task tid="2.2">
+2.2 - Configurazione gateway non segreta
+Objective: caricamento e validazione fail-fast di `.turbo-ai/gateway-config.json`.
+Risk: R3 · Dependencies: 2.1 · Doc impact: none
+
+Target Paths / Actions:
+- Crea `.turbo-ai/artifacts/gateway_config.py`: `load_gateway_config(path=None) -> dict` (default `.turbo-ai/gateway-config.json` risolto da `__file__`, lettura `utf-8-sig`) e `get_api_key(config, environ=None) -> str` (legge `environ[config['api_key_env']]`, default `os.environ`; assente o vuota: `AuthError` che cita solo il nome della variabile).
+- Chiavi obbligatorie: `provider` (regex `^[a-z0-9_-]+$`), `model` (stringa non vuota), `api_key_env` (regex `^[A-Z_][A-Z0-9_]*$`, cosi' una chiave incollata per errore viene rifiutata senza essere stampata), `max_auto_context_turns`, `max_consecutive_fix_attempts`, `retry_max` (int >= 0), `http_timeout_s` (int > 0), `free_tier_privacy_ack` (bool). Facoltativa: `thinking_level` (regex `^[a-z]+$`). I bool non valgono come int.
+- Chiave sconosciuta (incluse `api_key`, `token`, `secret`, `password`, `authorization`), file assente, JSON non valido o tipo errato: `FatalError`; il messaggio non riporta mai i valori.
+- Crea `.turbo-ai/gateway-config.json`: provider `gemini`, model `gemini-helium`, api_key_env `GEMINI_API_KEY`, thinking_level `high`, max_auto_context_turns 4, max_consecutive_fix_attempts 2, http_timeout_s 300, retry_max 3, free_tier_privacy_ack false.
+- Crea `ToolsTests/UnitTests/GatewayConfig/__init__.py` e `ToolsTests/UnitTests/GatewayConfig/test_gateway_config.py`.
+- Interfaccia `provider_api` (import semplice `import provider_api`, con `.turbo-ai/artifacts` in `sys.path`): dataclass `ProviderRequest(model: str, system_instruction: str, messages: list[dict[str, Any]], timeout_s: int, metadata: dict = {})`; `ProviderResponse(text: str, model: str, finish_reason=None, usage=None, raw_id=None, provider_steps: list[dict] | None = None)`; base `ProviderError(Exception)` e sottoclassi `AuthError`, `RateLimitError(message, retry_after_s: int | None = None)`, `TransientError`, `FatalError`; `redact(text: str, secrets=()) -> str`; `call_with_retry(fn, retry_max: int, sleep=time.sleep)`. Ogni messaggio e' `{"role": "user"|"assistant", "content": str}`; un messaggio assistant puo' avere `provider_steps` (lista opaca da ripassare invariata).
+
+Acceptance criteria:
+- `python -m unittest discover -s ToolsTests/UnitTests/GatewayConfig -v` (da TurboAiWorkingRoot) verde, senza rete e senza API key reale.
+- Il file JSON versionato si carica senza errori e non contiene segreti.
+
+Out of scope: loader plugin, chiamate HTTP.
+Rollback: eliminazione dei file nuovi.
+
+##### Extra Startup Files
+- .ai-context/spec/channel-g-contract.md
+- .turbo-ai/artifacts/provider_api.py
+</task>
+
+### Loader plugin e provider mock
+<task tid="2.3">
+2.3 - Loader plugin e provider mock
+Objective: caricamento dinamico dei provider e provider offline deterministico.
+Risk: R2 · Dependencies: 2.2 · Doc impact: none
+
+Target Paths / Actions:
+- Crea `.turbo-ai/artifacts/provider_loader.py`: `load_provider(config, environ=None, providers_dir=None)`. Valida il nome con `^[a-z0-9_-]+$`, carica `providers/<provider>.py` con `importlib.util.spec_from_file_location` (nome modulo `tai_provider_<provider>`, registrato in `sys.modules` prima di `exec_module`), chiama `create_provider(config, api_key)`. Per `mock` `api_key` e' vuota; per gli altri viene da `gateway_config.get_api_key`. Modulo o factory assenti, errore di import: `FatalError` redatto.
+- Crea `.turbo-ai/artifacts/providers/mock.py`: `create_provider(config, api_key)` con `send(request)`; consuma in ordine `config['mock_script']` (chiave solo in memoria, rifiutata nel JSON): voce `str` = `ProviderResponse(text=voce, model=request.model, finish_reason='completed')`, voce eccezione = `raise`; script assente o esaurito: `FatalError`. Espone `requests` (lista delle richieste ricevute).
+- Crea `ToolsTests/UnitTests/GatewayProviders/__init__.py` e `ToolsTests/UnitTests/GatewayProviders/test_loader_mock.py`; lo script di test copre risposte testo, context-request, consegna ZIP e domanda, piu' le quattro eccezioni.
+- Interfaccia `provider_api` (import semplice `import provider_api`, con `.turbo-ai/artifacts` in `sys.path`): dataclass `ProviderRequest(model: str, system_instruction: str, messages: list[dict[str, Any]], timeout_s: int, metadata: dict = {})`; `ProviderResponse(text: str, model: str, finish_reason=None, usage=None, raw_id=None, provider_steps: list[dict] | None = None)`; base `ProviderError(Exception)` e sottoclassi `AuthError`, `RateLimitError(message, retry_after_s: int | None = None)`, `TransientError`, `FatalError`; `redact(text: str, secrets=()) -> str`; `call_with_retry(fn, retry_max: int, sleep=time.sleep)`. Ogni messaggio e' `{"role": "user"|"assistant", "content": str}`; un messaggio assistant puo' avere `provider_steps` (lista opaca da ripassare invariata).
+
+Acceptance criteria:
+- `python -m unittest discover -s ToolsTests/UnitTests/GatewayProviders -v` (da TurboAiWorkingRoot) verde, senza rete e senza API key reale.
+- Nessun import circolare tra loader, `provider_api` e plugin.
+
+Out of scope: plugin `gemini`, FSM (M3).
+Rollback: eliminazione dei file nuovi.
+
+##### Extra Startup Files
+- .ai-context/spec/channel-g-contract.md
+- .turbo-ai/artifacts/provider_api.py
+- .turbo-ai/artifacts/gateway_config.py
+</task>
+
+### Plugin gemini: richiesta e risposta Interactions API
+<task tid="2.4">
+2.4 - Plugin gemini: richiesta e risposta Interactions API
+Objective: plugin `gemini` stdlib che costruisce la richiesta e interpreta la risposta riuscita.
+Risk: R3 · Dependencies: 2.3 · Doc impact: none
+
+Target Paths / Actions:
+- Crea `.turbo-ai/artifacts/providers/gemini.py`: `create_provider(config, api_key)`; `FatalError` se `free_tier_privacy_ack` non e' `true`, `AuthError` se `api_key` vuota. Solo `urllib.request`; trasporto iniettabile nei test.
+- POST `https://generativelanguage.googleapis.com/v1beta/interactions`, header `x-goog-api-key` e `Content-Type: application/json`, timeout `request.timeout_s`. Mai la chiave nell'URL.
+- Body: `model`, `store: false`, `system_instruction` (omesso se vuoto), `generation_config: {thinking_level}` (omesso se non configurato), `input`.
+- `input`: messaggio user -> `{type: 'user_input', content: [{type: 'text', text}]}`; assistant con `provider_steps` -> step accodati invariati; assistant senza -> `{type: 'model_output', content: [{type: 'text', text}]}`. L'ultimo messaggio deve essere user, altrimenti `FatalError`.
+- Risposta: `text` = concatenazione dei blocchi `text` degli step `model_output`; `provider_steps` = `steps` completo e invariato; `finish_reason` = `status`; `raw_id` = `id`; `model` = `model`; `usage` = `input_tokens`/`output_tokens`/`total_tokens` da `total_input_tokens`/`total_output_tokens`/`total_tokens` se presenti.
+- `status` diverso da `completed`, JSON non valido o testo vuoto: `FatalError` (messaggio redatto, con lo status).
+- Crea `ToolsTests/UnitTests/GatewayGemini/__init__.py` e `ToolsTests/UnitTests/GatewayGemini/test_gemini_payload.py` (payload, round-trip degli step su due turni, parsing).
+- Interfaccia `provider_api` (import semplice `import provider_api`, con `.turbo-ai/artifacts` in `sys.path`): dataclass `ProviderRequest(model: str, system_instruction: str, messages: list[dict[str, Any]], timeout_s: int, metadata: dict = {})`; `ProviderResponse(text: str, model: str, finish_reason=None, usage=None, raw_id=None, provider_steps: list[dict] | None = None)`; base `ProviderError(Exception)` e sottoclassi `AuthError`, `RateLimitError(message, retry_after_s: int | None = None)`, `TransientError`, `FatalError`; `redact(text: str, secrets=()) -> str`; `call_with_retry(fn, retry_max: int, sleep=time.sleep)`. Ogni messaggio e' `{"role": "user"|"assistant", "content": str}`; un messaggio assistant puo' avere `provider_steps` (lista opaca da ripassare invariata).
+
+Acceptance criteria:
+- `python -m unittest discover -s ToolsTests/UnitTests/GatewayGemini -v` (da TurboAiWorkingRoot) verde, senza rete e senza API key reale.
+- Un test verifica `store` = false e che la chiave non compaia in URL, body o `repr` del provider.
+
+Out of scope: errori HTTP e retry (2.5), streaming, tool/function calling.
+Rollback: eliminazione dei file nuovi.
+
+##### Extra Startup Files
+- .ai-context/spec/channel-g-contract.md
+- .turbo-ai/artifacts/provider_api.py
+- .turbo-ai/artifacts/provider_loader.py
+- .turbo-ai/artifacts/providers/mock.py
+</task>
+
+### Plugin gemini: errori HTTP, retry e redazione
+<task tid="2.5">
+2.5 - Plugin gemini: errori HTTP, retry e redazione
+Objective: mappatura tipizzata degli errori con retry controllato adatto al free tier.
+Risk: R3 · Dependencies: 2.4 · Doc impact: none
+
+Target Paths / Actions:
+- Modifica `.turbo-ai/artifacts/providers/gemini.py`: `send` usa `provider_api.call_with_retry(..., config['retry_max'])`.
+- Mappa: 401/403, oppure 400 con `API_KEY_INVALID` nel body -> `AuthError`; 429 -> `RateLimitError` (`retry_after_s` da header `Retry-After` se intero); 408, 5xx, timeout, `URLError`, `OSError` di rete -> `TransientError`; altri 4xx -> `FatalError`.
+- Il dettaglio d'errore e' il body troncato a 500 caratteri e passato a `redact` con la chiave; rilancio con `raise ... from None`.
+- Crea `ToolsTests/UnitTests/GatewayGemini/test_gemini_errors.py`: ogni codice, retry 429 poi successo, retry esaurito, nessun retry su `AuthError`/`FatalError`, chiave assente dal traceback formattato; `sleep` mockato.
+- Interfaccia `provider_api` (import semplice `import provider_api`, con `.turbo-ai/artifacts` in `sys.path`): dataclass `ProviderRequest(model: str, system_instruction: str, messages: list[dict[str, Any]], timeout_s: int, metadata: dict = {})`; `ProviderResponse(text: str, model: str, finish_reason=None, usage=None, raw_id=None, provider_steps: list[dict] | None = None)`; base `ProviderError(Exception)` e sottoclassi `AuthError`, `RateLimitError(message, retry_after_s: int | None = None)`, `TransientError`, `FatalError`; `redact(text: str, secrets=()) -> str`; `call_with_retry(fn, retry_max: int, sleep=time.sleep)`. Ogni messaggio e' `{"role": "user"|"assistant", "content": str}`; un messaggio assistant puo' avere `provider_steps` (lista opaca da ripassare invariata).
+
+Acceptance criteria:
+- `python -m unittest discover -s ToolsTests/UnitTests/GatewayGemini -v` (da TurboAiWorkingRoot) verde, senza rete e senza API key reale.
+
+Out of scope: smoke test reale con API key (M4, a mano dell'utente).
+Rollback: `git restore` di `gemini.py` ed eliminazione del test nuovo.
+
+##### Extra Startup Files
+- .ai-context/spec/channel-g-contract.md
+- .turbo-ai/artifacts/provider_api.py
+- .turbo-ai/artifacts/providers/gemini.py
+- ToolsTests/UnitTests/GatewayGemini/test_gemini_payload.py
+</task>
+
+### Allineamento Changelog ed Expert KB per M2
+<task tid="2.6">
+2.6 - Allineamento Changelog ed Expert KB per M2
+Objective: documentazione coerente con il layer provider implementato.
+Risk: R1 · Dependencies: 2.5 · Doc impact: none
+
+Target Paths / Actions:
+- Aggiungi in `Documentation/Changelog.md` sotto `## [Unreleased]` le voci M2 (`GeminiBridge-2.1`..`2.5`), senza toccare le release storiche.
+- Aggiorna `.ai-context/EXPERT_KB.md`: tabella moduli (`provider_api.py`, `gateway_config.py`, `provider_loader.py`, `providers/`), `gateway-config.json`, stato M2 `[IMPLEMENTATO]`, M3 `[PIANIFICATO]`, marker `expert-kb-baseline` all'HEAD corrente.
+- M2 non cambia il TDM. Verifica che `versione-turbo-ai` in `.turbo-ai/Readme.md` resti allineata alla Unreleased (`1.6.0-alpha`).
+- Esegui le suite `ToolsTests/UnitTests/GatewayApi`, `GatewayConfig`, `GatewayProviders`, `GatewayGemini`.
+
+Acceptance criteria:
+- Tutte le suite verdi.
+- Changelog ed Expert KB descrivono solo cio' che esiste nel codice.
+
+Out of scope: codice.
+Rollback: `git restore` dei documenti.
+
+##### Extra Startup Files
+- Documentation/Changelog.md
+- .ai-context/EXPERT_KB.md
+- .turbo-ai/Readme.md
+- .ai-context/spec/channel-g-contract.md
 </task>
 
 ---
