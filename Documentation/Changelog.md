@@ -11,6 +11,18 @@ updated: 2026-12-31
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
 
+## [1.6.1] - 2026-12-31
+
+### Added
+
+- [GeminiBridge-5.3] Unit test per la risoluzione di `Downloads` reindirizzata e regressione completa `ToolsTests/`: `24` file, `539` test totali (`Downloads`: `13`, `Gateway*`: `190`), `0` fallimenti, `0` errori; `test_process_to_llm_dedup.py` verificato direttamente (`rc=0`, `3` test PASS)
+
+### Changed
+
+- [GeminiBridge-5.1] `.turbo-ai/artifacts/plan-apply.py` (`1.9`) e `.turbo-ai/artifacts/startup-llm-session.py` (`2.11`) adottano `downloads_path.get_downloads_path()` (caricato via `_load_sibling`) per risolvere `ToLlm.txt` con supporto alle redirezioni di `Downloads` su Windows; `plan-apply.py` preserva la precedenza di `TURBOAI_TOLLM_PATH` (caricando `downloads_path.py` solo se assente) e `startup-llm-session.py` crea `TO_LLM_PATH.parent` in `main()` prima della scrittura; aggiornato `ToolsTests/UnitTests/PlanRoles/test_plan_roles.py` (`1.4`, `downloads_path.py` in `TOOLS`); verifiche `PlanRoles` (`48` test, PASS) e `StartupSkills` (`58` test, PASS)
+- [GeminiBridge-5.2] `.turbo-ai/artifacts/aistudio-rename.py` (`1.2`: `default_downloads()`) e `.turbo-ai/artifacts/list-files.py` (`3.1`: `get_downloads_dir()`, rimosso `ctypes`/`SHGetKnownFolderPath`, preservati ritorno `str` e `RuntimeError` se assente) delegano a `downloads_path.get_downloads_path()` tramite loader locale `importlib.util.spec_from_file_location` con riuso di `sys.modules["downloads_path"]`; verifica `ToolsTests/UnitTests/AiStudioRename/test_aistudio_rename.py` (`30` test, PASS)
+- [GeminiBridge-5.4] Chiusura milestone M5 e taglio release `TurboAI 1.6.1`: rimosso il debito §5.1 in `.ai-context/EXPERT_KB.md` e allineate versioni reali, dipendenze verso `downloads_path.py`, baseline (`df1cbf9`) e conteggi di `ToolsTests/`; allineato `.turbo-ai/Readme.md` (`versione-turbo-ai: 1.6.1`); verificata la coerenza di `.turbo-ai/docs/TurboAI.md` (`TDM-version: 1.5.3` invariata, nessun riferimento obsoleto alla risoluzione di `Downloads`); archiviate `.ai-context/doc-notes/GeminiBridge-5.1.md` e `.ai-context/doc-notes/GeminiBridge-5.2.md` in `.ai-context/doc-notes/processed/`
+
 ## [1.6.0] - 2026-12-31
 
 ### Added

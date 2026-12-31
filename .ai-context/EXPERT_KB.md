@@ -1,12 +1,12 @@
 # TurboAI - Expert KB
-<!-- expert-kb-baseline: 5552697 -->
+<!-- expert-kb-baseline: df1cbf9 -->
 
 Root: `.` (`.turbo-ai/` + `.ai-context/`). Paths below are relative to `TurboAiWorkingRoot`.
-Docs: `.turbo-ai/docs/TurboAI.md` (TDM `1.5.3`), `.turbo-ai/Readme.md` (`1.6.0`), `Documentation/Changelog.md`, `.ai-context/spec/tdm-1.4-*.md`, `.ai-context/spec/tdm-1.5-propagazione.md`, `.ai-context/spec/channel-g-contract.md`.
+Docs: `.turbo-ai/docs/TurboAI.md` (TDM `1.5.3`), `.turbo-ai/Readme.md` (`1.6.1`), `Documentation/Changelog.md`, `.ai-context/spec/tdm-1.4-*.md`, `.ai-context/spec/tdm-1.5-propagazione.md`, `.ai-context/spec/channel-g-contract.md`.
 Sub-solutions: `Tools/ContextBundler/` (KB: `Tools/ContextBundler/.ai-context/EXPERT_KB.md`), `Tools/TAIGUI/` (`[CONGELATO - NON MANTENUTO]`, no KB).
 
 ## 1. Identity & constraints
-- Multi-channel AI orchestration (`A`, `AB`, `B`, `C`, `G`) + TDM `1.5.3`; TurboAI `1.6.0` (`GeminiBridge-1.1`..`4.6`), MIT License.
+- Multi-channel AI orchestration (`A`, `AB`, `B`, `C`, `G`) + TDM `1.5.3`; TurboAI `1.6.1` (`GeminiBridge-1.1`..`5.4`), MIT License.
 - Runtime: Python 3.10+ (stdlib; `from-llm-watcher.py` uses `watchdog` with polling fallback), PowerShell 7+, Git 2.30+, `rg` 15.1.0+, Windows (`chcp 65001`, `PYTHONUTF8=1`, `PYTHONIOENCODING=utf-8`), `.turbo-ai/artifacts/ContextBundler.exe` (`1.7.0.0`, `net11.0` Native AOT).
 - Governance (`.ai-context/SOLUTION_GOVERNANCE.md`): `ContextBundler_output_base64: false`; `plan-executor §4` AI-ref ban overridden for TurboAI's own docs/changelog (still default on client solutions); `.turbo-ai/Readme.md` `versione-turbo-ai` tracks `Documentation/Changelog.md`.
 - Active plan: `.ai-context/Piano-Multi-Task.md` (`Alias: GeminiBridge`); current `tid` only from `tai-state.json`.
@@ -16,24 +16,24 @@ Sub-solutions: `Tools/ContextBundler/` (KB: `Tools/ContextBundler/.ai-context/EX
 | Area | Files / entry points | Role / target |
 |---|---|---|
 | User `.cmd` wrappers | `.turbo-ai/aaa-startup-llm-session.cmd` (v1.7), `tais.cmd`, `gateway-bridge.cmd`, `switch-skill.cmd`, `from-llm-watcher.cmd`, `tail-watch.cmd`, `process-from-llm.cmd`, `process-c-channel.cmd`, `genera-zip.cmd`, `purga-output.cmd`, `unbundler.cmd`, `list-files.cmd`, `move-to-history.cmd`, `aux-skills.cmd`, `git-check.cmd`, `tick-tack.cmd` | Windows UTF-8 (`65001`) wrappers invoking `.turbo-ai/artifacts/*.py` |
-| Watchers & transport | `from-llm-watcher.py` (v1.8), `aistudio-rename.py` (v1.1), `tail-watch.py` (v1.5.1) | Downloads monitor, AI Studio rename, `ToLlm.txt` ANSI tail (`512` B reset signature) |
+| Watchers & transport | `from-llm-watcher.py` (v1.8), `aistudio-rename.py` (v1.2), `tail-watch.py` (v1.5.1) | Downloads monitor, AI Studio rename, `ToLlm.txt` ANSI tail (`512` B reset signature) |
 | Bundle & ZIP pipeline | `process-from-llm.py` (v1.14), `process-zip-and-scripts-from-llm.py` (v1.11), `downloads_path.py` (v1.0), `genera_zip.py`, `unbundler.py` (v1.2), `ContextBundler.exe` (v1.7.0.0) | Orchestrates `context-request-*`, `FromC-*`, `FromLlm-*`; archive + extract + guarded script exec |
-| State & session | `startup-llm-session.py` (v2.10), `expert_kb.py` (v1.0), `tai-state.py` (v2.4), `extract-next-task.py` (v2.0), `propagated.py` (v1.0), `resolve-skills.py` (v1.0), `switch-skill.py` (v2.1), `extract-latest-changelog.py` | Session bundle, state FSM, task extraction, `PROPAGATE TO`, skill resolution |
-| Plan & utilities | `plan-apply.py` (v1.8), `move-to-history.py`, `list-files.py`, `base64-to-file.py`, `file-to-base64.py`, `folder-bundler.ps1`, `get-win-pos.ps1` | Atomic plan edits + `--archive-previous`, history rotation, repo inventory |
+| State & session | `startup-llm-session.py` (v2.11), `expert_kb.py` (v1.0), `tai-state.py` (v2.4), `extract-next-task.py` (v2.0), `propagated.py` (v1.0), `resolve-skills.py` (v1.0), `switch-skill.py` (v2.1), `extract-latest-changelog.py` | Session bundle, state FSM, task extraction, `PROPAGATE TO`, skill resolution |
+| Plan & utilities | `plan-apply.py` (v1.9), `move-to-history.py`, `list-files.py` (v3.1), `base64-to-file.py`, `file-to-base64.py`, `folder-bundler.ps1`, `get-win-pos.ps1` | Atomic plan edits + `--archive-previous`, history rotation, repo inventory |
 | Channel G providers | `.turbo-ai/artifacts/provider_api.py` (v1.1), `gateway_config.py` (v1.1), `provider_loader.py` (v1.0), `providers/gemini.py` (v1.1), `providers/mock.py` (v1.0), `.turbo-ai/gateway-config.json` | Provider types, literal vs pattern redaction, retry, non-secret config (`script_timeout_s` default `600`), dynamic plugin loader, Gemini/mock plugins |
 | Channel G bridge (M3-M4) | `.turbo-ai/artifacts/gateway-bridge.py` (v1.4), `gateway_classifier.py` (v1.0), `.turbo-ai/gateway-bridge.cmd` | MitM FSM runner, `SENSITIVE_CONTEXT_GATE`, `Ctrl+C`/cleanup staging, `GEMINI_PRIVACY_WARNING`, response classifier |
 | Skills & aux | `.turbo-ai/skills/{default,A,AB,B,C,G}/`, `.turbo-ai/aux-skills/` (`documenters/` 7 plug-ins) | `A` (`1.1.0`), `AB` (`4.0.0`), `G` (`1.1.0`); materialized into `.ai-context/info_start_session/info_skill_*.md` |
-| Tests & benchmark | `ToolsTests/` (`529` Python `unittest` tests / `24` files; `Gateway*`: `190`; `skill-verification/` `01`..`09` manual), `TurboAI-Benchmark/` | Python `unittest` suites + isolated `testdir/` skill verification + E2E CSV->JSON |
+| Tests & benchmark | `ToolsTests/` (`539` Python `unittest` tests / `24` files; `Gateway*`: `190`; `Downloads`: `13`; `skill-verification/` `01`..`09` manual), `TurboAI-Benchmark/` | Python `unittest` suites + isolated `testdir/` skill verification + E2E CSV->JSON |
 
 Python sibling loading (`importlib.util.spec_from_file_location`, acyclic):
-- `from-llm-watcher.py`, `process-from-llm.py`, `process-zip-and-scripts-from-llm.py` import `downloads_path.py` (plain import, own dir on `sys.path`): single `Downloads` resolution (registry, fallback `~/Downloads`).
+- `from-llm-watcher.py`, `process-from-llm.py`, `process-zip-and-scripts-from-llm.py` import `downloads_path.py` (plain import, own dir on `sys.path`); `plan-apply.py` (when `TURBOAI_TOLLM_PATH` unset), `startup-llm-session.py`, `aistudio-rename.py`, `list-files.py` load `downloads_path.py` via local `importlib.util.spec_from_file_location`: single `Downloads` resolution (registry, fallback `~/Downloads`).
 - Direct branch (`B`, `C` non-AI Studio): `from-llm-watcher.py` -> `process-from-llm.cmd` -> `process-from-llm.py`.
 - AI Studio only (optional branch): `from-llm-watcher.py` -> `aistudio-rename.py` -> then the direct branch.
 - `process-from-llm.cmd` is the watcher's single entry point (`PROCESS_CMD:64`, `get_target_cmd:274`); `genera-zip.cmd` is the manual Channel C fallback when the watcher is inactive (skill `C/turbo-core` §6.5).
 - `process-from-llm.py` -> `ContextBundler.exe` OR `process-zip-and-scripts-from-llm.py` -> (on `FromC-*` exit 0) `process-c-channel.cmd` + `move-to-history.cmd`.
-- `startup-llm-session.py` -> `tai-state.py`, `resolve-skills.py`, `extract-next-task.py`, `propagated.py`, `expert_kb.py` (role `expert-system`), `ContextBundler.exe`.
+- `startup-llm-session.py` -> `tai-state.py`, `resolve-skills.py`, `extract-next-task.py`, `propagated.py`, `expert_kb.py` (role `expert-system`), `downloads_path.py`, `ContextBundler.exe`.
 - `tai-state.py` -> `extract-next-task.py`, `propagated.py`, `startup-llm-session.py` (lazy).
-- `plan-apply.py` -> `extract-next-task.py`, `tai-state.py`, `propagated.py` (optional); `switch-skill.py` -> `resolve-skills.py`, `tai-state.py`.
+- `plan-apply.py` -> `extract-next-task.py`, `tai-state.py`, `propagated.py` (optional), `downloads_path.py` (when `TURBOAI_TOLLM_PATH` unset); `switch-skill.py` -> `resolve-skills.py`, `tai-state.py`.
 - `gateway_config.py` -> `provider_api.py`; `provider_loader.py` -> `gateway_config.py`, `provider_api.py` -> dynamically loads `providers/<provider>.py` (`tai_provider_<provider>` in `sys.modules`; `gemini.py`, `mock.py` -> `provider_api.py`).
 - `gateway-bridge.py` -> `gateway_config.py`, `provider_loader.py`, `gateway_classifier.py`, `provider_api.py`; lazy `importlib` of `process-from-llm.py`, `process-zip-and-scripts-from-llm.py`, `downloads_path.py`.
 - `gateway_classifier.py` -> `unbundler.py`, `genera_zip.py`, `process-zip-and-scripts-from-llm.py`.
@@ -92,15 +92,15 @@ Forbidden boundaries:
 - `startup-llm-session.py` (`resolve_expert_kb`, role `expert-system` only): includes the primary KB, never tool KBs; `K01` ERROR (missing) / WARNING (stale). CLI: `python artifacts\expert_kb.py`.
 
 ## 4. Status
-- Multi-channel orchestration (`A` `1.1.0`, `AB` `4.0.0`, `B`, `C`, `G` `1.1.0`), AI Studio rename (`aistudio-rename` 1.1), Base64 governance+env precedence, `tai-state` FSM + `tid-recover`, `propagated` (TDM 1.5), `documenter` (7 plug-ins), `plan-apply --archive-previous`, `tail-watch` dedup/ANSI: `[IMPLEMENTATO]`.
+- Multi-channel orchestration (`A` `1.1.0`, `AB` `4.0.0`, `B`, `C`, `G` `1.1.0`), AI Studio rename (`aistudio-rename` 1.2), Base64 governance+env precedence, `tai-state` FSM + `tid-recover`, `propagated` (TDM 1.5), `documenter` (7 plug-ins), `plan-apply --archive-previous`, `tail-watch` dedup/ANSI: `[IMPLEMENTATO]`.
 - Channel G (`GeminiBridge` M1-M4, TurboAI `1.6.0`, TDM `1.5.3`): `[IMPLEMENTATO]`. Smoke test reale Gemini free tier (`gemini-helium`, `4.5`): `5/5` PASS (`S1`-`S5`, exit `0`, `leak=False`, `repo.ack=False`).
-- `ToolsTests/` Python `unittest`: `529` test / `24` file (`Gateway*`: `190` = Api `22`, Config `15`, Providers `18`, Gemini `27`, Pipeline `43`, Classifier `25`, Bridge `40` [`34` FSM + `6` E2E]; altri: `tai-state` `85`, `StartupSkills` `67`, `PlanRoles` `48`, `extract-next-task` `41`, `Propagated` `37`, `AiStudioRename` `30`, `TailWatch` `18`, `test_aistudio_x_python` `4`, `Downloads` `3`, `Rotation` `3`, `Unbundler` `3`).
+- `GeminiBridge` M5 (`5.1`-`5.4`, TurboAI `1.6.1`, TDM `1.5.3`): `[IMPLEMENTATO]` (uniform `Downloads` resolution via `downloads_path.py` across `plan-apply.py`, `startup-llm-session.py`, `aistudio-rename.py`, `list-files.py`).
+- `ToolsTests/` Python `unittest`: `539` test / `24` file (`Gateway*`: `190` = Api `22`, Config `15`, Providers `18`, Gemini `27`, Pipeline `43`, Classifier `25`, Bridge `40` [`34` FSM + `6` E2E]; altri: `tai-state` `85`, `StartupSkills` `67`, `PlanRoles` `48`, `extract-next-task` `41`, `Propagated` `37`, `AiStudioRename` `30`, `TailWatch` `18`, `Downloads` `13`, `test_aistudio_x_python` `4`, `Rotation` `3`, `Unbundler` `3`; `test_process_to_llm_dedup.py`: `3` direct).
 - `Tools/TAIGUI` (M5 web automation): `[CONGELATO / DEPRECATO - NON MANTENUTO]` (ToS ban risk).
 
 ## 5. Known issues & unknowns
-1. `plan-apply.py`, `startup-llm-session.py` (`Path.home()/Downloads`), `aistudio-rename.py` CLI default (`USERPROFILE`) and `list-files.py` (Known Folder API) do not use `downloads_path.py`: with a redirected `Downloads` they may disagree.
-2. No dedicated architecture/security docs for `.turbo-ai/artifacts/*.py` (partly covered by `.turbo-ai/docs/TurboAI.md`).
-3. `ToolsTests/skill-verification` are LLM behavior tests, not part of the unit suite.
-4. Channel G `Downloads` isolation covers orchestrator logging only: an approved ZIP script can still write `Downloads\ToLlm.txt` directly (`api_key_env` is excluded since `4.2`, with `stdin=DEVNULL` and `script_timeout_s`).
-5. MitM file previews/diffs are truncated (`80` lines / `4000` chars); only the operational script is shown in full.
-6. `ToolsTests/UnitTests/TailWatch/test_process_to_llm_dedup.py` calls `PZ.main()` without mocking `sys.argv`: run directly (`python <file>`) rather than `unittest discover -s/-p/-t`.
+1. No dedicated architecture/security docs for `.turbo-ai/artifacts/*.py` (partly covered by `.turbo-ai/docs/TurboAI.md`).
+2. `ToolsTests/skill-verification` are LLM behavior tests, not part of the unit suite.
+3. Channel G `Downloads` isolation covers orchestrator logging only: an approved ZIP script can still write `Downloads\ToLlm.txt` directly (`api_key_env` is excluded since `4.2`, with `stdin=DEVNULL` and `script_timeout_s`).
+4. MitM file previews/diffs are truncated (`80` lines / `4000` chars); only the operational script is shown in full.
+5. `ToolsTests/UnitTests/TailWatch/test_process_to_llm_dedup.py` calls `PZ.main()` without mocking `sys.argv`: run directly (`python <file>`) rather than `unittest discover -s/-p/-t`.
