@@ -2,9 +2,9 @@
 title: Readme - Manuale Utente & Architettura TurboAI
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.8
-versione-turbo-ai: 1.6.0-alpha
-updated: 2026-12-30
+version: 1.9
+versione-turbo-ai: 1.6.0
+updated: 2026-12-31
 license: MIT
 ---
 
@@ -35,6 +35,8 @@ Lo script apre automaticamente due finestre di supporto:
 - **`tail-watch.cmd`** — mostra in tempo reale il log/output corrente (`tail-watch.py` v1.5.1 con buffering a riga UTF-8 ed evidenziazione ANSI di stati `OK`/`PASS`, warning, errori, `PROSSIMO PASSO:` e comandi `.\tais`/`git`), con output compatto `[TAI-OUTCOME]` in `ToLlm.txt`.
 
 Entrambe le finestre restano aperte per tutta la sessione di lavoro.
+
+Sul **canale `G`** (Gateway API), `aaa-startup-llm-session.cmd` (`v1.7`) non avvia automaticamente `from-llm-watcher`, `tail-watch` né scrive il banner su `Downloads\ToLlm.txt` (evita race condition su `Downloads`). Riattivabili con `--with-watchers` o `TAI_FORCE_WATCHERS=1`.
 
 All'avvio lo script rigenera `.ai-context/info_start_session/` (stato git, ultima sezione del changelog, `info_next_task.md` incluso eventuale blocco `##### Ereditato dai task chiusi`) e il bundle di avvio. Le skill del canale e del ruolo indicati in `tai-state.json` (`turbo-core` più la skill del ruolo) vengono materializzate da `skills/` in `info_start_session/info_skill_*.md`, con le direttive `<include path="..." />` espanse. Se l'estrazione del task segnala anomalie o la fase transitoria `<next_task>`, le righe `[TAI-DIAG]` compaiono in `ToLlm.txt` e in coda a `info_next_task.md`, nel blocco `TAI-DIAGNOSTICS`.
 
@@ -121,6 +123,12 @@ genera-zip.cmd
 ```
 Lo script produce `.turbo-ai\output\FromLlm-<descrizione>.zip`; spostare quindi lo ZIP in `Downloads` (o farlo elaborare manualmente da `process-from-llm`).
 
+## 6.1 Canale G (Gateway API & Bridge MitM), Canale A e Canale AB
+
+- **Canale `G` (`gateway-bridge.cmd`):** bridge locale sincrono con FSM MitM esplicita, plugin provider (`gemini` / `mock`), configurazione non segreta in `.turbo-ai/gateway-config.json` (`api_key_env`, `script_timeout_s` opzionale default `600`, `free_tier_privacy_ack: false` di default) e API key letta solo da variabile ambiente. Ogni consegna ZIP/V3 (senza `bytes=`/`sha256=` lato modello) richiede `[A]pprova`; le `context-request` sensibili (denylist, `.git/`, `git check-ignore` fail-closed, `# SecretWarnings`) passano dal gate `SENSITIVE_CONTEXT_GATE` (`--non-interactive`: uscita pulita `exit 0`). I sottoprocessi escludono `api_key_env`, usano `stdin=DEVNULL` e timeout (`exit 124`, terminazione albero processi). Su `Ctrl+C`: `exit 0` durante `provider.send`/verifica sensibile/CLI, `exit 1` (con avviso di possibile modifica parziale) durante `ContextBundler`/script; lo staging conserva `ToLlm.txt` redatto, file preesistenti e lo ZIP non applicato in `--non-interactive`. Con `provider == "gemini"` viene emesso l'avviso privacy free tier (`GEMINI_PRIVACY_WARNING`, richiesto `free_tier_privacy_ack: true` per inviare).
+- **Canale `A` (`skills/A/turbo-core.md` `1.1.0`):** agente autonomo che esegue il ciclo dei task TurboAI con report finale in `Downloads\ToLlm.txt` e gate `BANZAI`; transizioni `tais`, `git add` e `git commit` restano riservati all'utente.
+- **Canale `AB` (`skills/AB/turbo-core.md` `4.0.0`):** routing `A` / `B` / `AUTO`, prompt delegato costruito su `B`, handoff `Downloads\ToLlm.txt`, revisione e chiusura riservate a `B`.
+
 ## 7. Utility Script in .turbo-ai
 
 Layout delle Utility
@@ -130,6 +138,8 @@ Layout delle Utility
   ├── unbundler.cmd          # Wrapper Windows per unbundler.py (estrazione debug)
   ├── genera-zip.cmd         # Converte context-out-*.md in FromLlm-*.zip
   ├── purga-output.cmd       # Svuota la cartella output/ dagli ZIP generati
+  ├── gateway-bridge.cmd     # Wrapper UTF-8 per gateway-bridge.py (canale G, FSM MitM)
+  ├── gateway-config.json    # Config non segreta del canale G (mai segreti; free_tier_privacy_ack: false)
   ├── tais.cmd               # Wrapper per tai-state.py (comandi di stato: show, advance, enter-role, …)
   ├── aux-skills.cmd         # Menu interattivo per copiare una micro-skill da aux-skills/ in Downloads
   ├── aux-skills/            # Micro-skill ausiliarie e plug-in documenter (documenters/: architecture, bug-hunter-killer, database, file-flows, functional-specs, security, technical-specs)
@@ -137,6 +147,8 @@ Layout delle Utility
   ├── artifacts/
   │   ├── unbundler.py       # Motore di decompressione bundle (Format v3 e legacy)
   │   ├── genera_zip.py      # Motore di compressione bundle in ZIP
+  │   ├── gateway-bridge.py  # Runner/Bridge MitM del canale G (v1.4)
+  │   ├── providers/         # Plugin provider del canale G (gemini.py, mock.py)
   │   └── get-win-pos.ps1    # salva la posizione e dimensione delle finestre dei watcher al primo avvio in file json
   ├── output/                # Cartella di destinazione degli ZIP prodotti da genera-zip.cmd
   ├── temp/                  # Cartella di esecuzione script temporanea

@@ -1,12 +1,12 @@
 # TurboAI - Expert KB
-<!-- expert-kb-baseline: f17e66b -->
+<!-- expert-kb-baseline: 5552697 -->
 
 Root: `.` (`.turbo-ai/` + `.ai-context/`). Paths below are relative to `TurboAiWorkingRoot`.
-Docs: `.turbo-ai/docs/TurboAI.md` (TDM `1.5.2`), `.turbo-ai/Readme.md` (`1.6.0-alpha`), `Documentation/Changelog.md`, `.ai-context/spec/tdm-1.4-*.md`, `.ai-context/spec/tdm-1.5-propagazione.md`, `.ai-context/spec/channel-g-contract.md`.
+Docs: `.turbo-ai/docs/TurboAI.md` (TDM `1.5.3`), `.turbo-ai/Readme.md` (`1.6.0`), `Documentation/Changelog.md`, `.ai-context/spec/tdm-1.4-*.md`, `.ai-context/spec/tdm-1.5-propagazione.md`, `.ai-context/spec/channel-g-contract.md`.
 Sub-solutions: `Tools/ContextBundler/` (KB: `Tools/ContextBundler/.ai-context/EXPERT_KB.md`), `Tools/TAIGUI/` (`[CONGELATO - NON MANTENUTO]`, no KB).
 
 ## 1. Identity & constraints
-- Multi-channel AI orchestration (`AB`, `B`, `C`, `G`) + TDM `1.5.2`; TurboAI `1.5.4` (`7.10`-`7.15`) + Unreleased `1.6.0-alpha` (`GeminiBridge-1.1`..`3.5`), MIT License.
+- Multi-channel AI orchestration (`A`, `AB`, `B`, `C`, `G`) + TDM `1.5.3`; TurboAI `1.6.0` (`GeminiBridge-1.1`..`4.6`), MIT License.
 - Runtime: Python 3.10+ (stdlib; `from-llm-watcher.py` uses `watchdog` with polling fallback), PowerShell 7+, Git 2.30+, `rg` 15.1.0+, Windows (`chcp 65001`, `PYTHONUTF8=1`, `PYTHONIOENCODING=utf-8`), `.turbo-ai/artifacts/ContextBundler.exe` (`1.7.0.0`, `net11.0` Native AOT).
 - Governance (`.ai-context/SOLUTION_GOVERNANCE.md`): `ContextBundler_output_base64: false`; `plan-executor §4` AI-ref ban overridden for TurboAI's own docs/changelog (still default on client solutions); `.turbo-ai/Readme.md` `versione-turbo-ai` tracks `Documentation/Changelog.md`.
 - Active plan: `.ai-context/Piano-Multi-Task.md` (`Alias: GeminiBridge`); current `tid` only from `tai-state.json`.
@@ -17,13 +17,13 @@ Sub-solutions: `Tools/ContextBundler/` (KB: `Tools/ContextBundler/.ai-context/EX
 |---|---|---|
 | User `.cmd` wrappers | `.turbo-ai/aaa-startup-llm-session.cmd` (v1.7), `tais.cmd`, `gateway-bridge.cmd`, `switch-skill.cmd`, `from-llm-watcher.cmd`, `tail-watch.cmd`, `process-from-llm.cmd`, `process-c-channel.cmd`, `genera-zip.cmd`, `purga-output.cmd`, `unbundler.cmd`, `list-files.cmd`, `move-to-history.cmd`, `aux-skills.cmd`, `git-check.cmd`, `tick-tack.cmd` | Windows UTF-8 (`65001`) wrappers invoking `.turbo-ai/artifacts/*.py` |
 | Watchers & transport | `from-llm-watcher.py` (v1.8), `aistudio-rename.py` (v1.1), `tail-watch.py` (v1.5.1) | Downloads monitor, AI Studio rename, `ToLlm.txt` ANSI tail (`512` B reset signature) |
-| Bundle & ZIP pipeline | `process-from-llm.py` (v1.13), `process-zip-and-scripts-from-llm.py` (v1.10), `downloads_path.py` (v1.0), `genera_zip.py`, `unbundler.py` (v1.2), `ContextBundler.exe` (v1.7.0.0) | Orchestrates `context-request-*`, `FromC-*`, `FromLlm-*`; archive + extract + script exec |
+| Bundle & ZIP pipeline | `process-from-llm.py` (v1.14), `process-zip-and-scripts-from-llm.py` (v1.11), `downloads_path.py` (v1.0), `genera_zip.py`, `unbundler.py` (v1.2), `ContextBundler.exe` (v1.7.0.0) | Orchestrates `context-request-*`, `FromC-*`, `FromLlm-*`; archive + extract + guarded script exec |
 | State & session | `startup-llm-session.py` (v2.10), `expert_kb.py` (v1.0), `tai-state.py` (v2.4), `extract-next-task.py` (v2.0), `propagated.py` (v1.0), `resolve-skills.py` (v1.0), `switch-skill.py` (v2.1), `extract-latest-changelog.py` | Session bundle, state FSM, task extraction, `PROPAGATE TO`, skill resolution |
 | Plan & utilities | `plan-apply.py` (v1.8), `move-to-history.py`, `list-files.py`, `base64-to-file.py`, `file-to-base64.py`, `folder-bundler.ps1`, `get-win-pos.ps1` | Atomic plan edits + `--archive-previous`, history rotation, repo inventory |
-| Channel G providers | `.turbo-ai/artifacts/provider_api.py` (v1.0), `gateway_config.py` (v1.0), `provider_loader.py` (v1.0), `providers/gemini.py` (v1.1), `providers/mock.py` (v1.0), `.turbo-ai/gateway-config.json` | Provider types/redaction/retry, non-secret config loader, dynamic plugin loader, Gemini Interactions API & offline mock plugins |
-| Channel G bridge (M3) | `.turbo-ai/artifacts/gateway-bridge.py` (v1.0), `gateway_classifier.py` (v1.0), `.turbo-ai/gateway-bridge.cmd` | MitM FSM runner, deterministic response classifier |
-| Skills & aux | `.turbo-ai/skills/{default,AB,B,C,G}/`, `.turbo-ai/aux-skills/` (`documenters/` 7 plug-ins) | Materialized at startup into `.ai-context/info_start_session/info_skill_*.md` |
-| Tests & benchmark | `ToolsTests/` (`tai-state/`, `extract-next-task/`, `UnitTests/{GatewayApi,GatewayConfig,GatewayProviders,GatewayGemini,GatewayPipeline,GatewayClassifier,GatewayBridge}`, `skill-verification/` `01`..`09`), `TurboAI-Benchmark/` | Python `unittest` suites + isolated `testdir/` skill verification + E2E CSV->JSON |
+| Channel G providers | `.turbo-ai/artifacts/provider_api.py` (v1.1), `gateway_config.py` (v1.1), `provider_loader.py` (v1.0), `providers/gemini.py` (v1.1), `providers/mock.py` (v1.0), `.turbo-ai/gateway-config.json` | Provider types, literal vs pattern redaction, retry, non-secret config (`script_timeout_s` default `600`), dynamic plugin loader, Gemini/mock plugins |
+| Channel G bridge (M3-M4) | `.turbo-ai/artifacts/gateway-bridge.py` (v1.4), `gateway_classifier.py` (v1.0), `.turbo-ai/gateway-bridge.cmd` | MitM FSM runner, `SENSITIVE_CONTEXT_GATE`, `Ctrl+C`/cleanup staging, `GEMINI_PRIVACY_WARNING`, response classifier |
+| Skills & aux | `.turbo-ai/skills/{default,A,AB,B,C,G}/`, `.turbo-ai/aux-skills/` (`documenters/` 7 plug-ins) | `A` (`1.1.0`), `AB` (`4.0.0`), `G` (`1.1.0`); materialized into `.ai-context/info_start_session/info_skill_*.md` |
+| Tests & benchmark | `ToolsTests/` (`529` Python `unittest` tests / `24` files; `Gateway*`: `190`; `skill-verification/` `01`..`09` manual), `TurboAI-Benchmark/` | Python `unittest` suites + isolated `testdir/` skill verification + E2E CSV->JSON |
 
 Python sibling loading (`importlib.util.spec_from_file_location`, acyclic):
 - `from-llm-watcher.py`, `process-from-llm.py`, `process-zip-and-scripts-from-llm.py` import `downloads_path.py` (plain import, own dir on `sys.path`): single `Downloads` resolution (registry, fallback `~/Downloads`).
@@ -60,24 +60,25 @@ Forbidden boundaries:
 3. `process-zip-and-scripts-from-llm.py`: `run_and_capture:79` (sets `TURBOAI_TO_LLM_MANAGED="1"` `:88`, preserves child writes to `ToLlm.txt`), `invoke_llm_script:138`; ZIP kept in `history` (`T1.1`); `os.utime` on extracted files for MSBuild/dotnet incremental builds (`T4.1`); temp/extracted script `unlink()` in `finally` (`T2.1`-`T2.4`); `orchestrated` (`TURBOAI_ORCHESTRATED=1`) suppresses `ToLlm.txt` reset and final message.
 
 ### Channel G Gateway contract (`.ai-context/spec/channel-g-contract.md`, `.turbo-ai/skills/G/turbo-core.md`) `[SPEC / SKILL]`
-- Vendor-neutral synchronous API Gateway channel (`channel = "G"` in `tai-state.json`): `.turbo-ai/skills/G/turbo-core.md` (`1.0.0`), role skills inherited via `default/<role>.md` fallback.
+- Vendor-neutral synchronous API Gateway channel (`channel = "G"` in `tai-state.json`): `.turbo-ai/skills/G/turbo-core.md` (`1.1.0`, V3 without model `bytes=`/`sha256=`), role skills inherited via `default/<role>.md` fallback.
 - MitM FSM (`SEND_BUNDLE` -> `CLASSIFY_RESPONSE` -> `AMBIGUOUS_FAIL_SAFE` | `USER_QUESTION_STOP` | `ZIP_DELIVERY_MITM` | `CONTEXT_REQUEST_AUTO` | `TEXT_ONLY_STOP`; `APPLY_APPROVED_ZIP` with mandatory new `ZIP_DELIVERY_MITM` gate on every `fix-after-fail` patch).
 - Provider plugin contract (`.turbo-ai/artifacts/providers/<vendor>.py`, `create_provider(config, api_key)`), non-secret `.turbo-ai/gateway-config.json` (`api_key_env` only, `[REDACTED]` logs, `free_tier_privacy_ack`).
 
-### Channel G provider layer (M2) `[IMPLEMENTATO]`
-- `provider_api.py` (v1.0, stdlib): `ProviderRequest`/`ProviderResponse` (opaque `provider_steps`), `ProviderError` (`AuthError`, `RateLimitError` w/ `retry_after_s`, `TransientError`, `FatalError`), `redact()` (`[REDACTED]` on explicit secrets, `x-goog-api-key`, `Authorization`, `Bearer`, `?key=`/`&key=`), `call_with_retry()` (`retry_after_s` or `min(2**attempt, 60)`).
-- `gateway_config.py` (v1.0) + `.turbo-ai/gateway-config.json` (`free_tier_privacy_ack: false`): `load_gateway_config()` fail-fast (`utf-8-sig`, rejects duplicate/unknown/secret keys, `NaN`/`Infinity`, bool-as-int; optional `thinking_level`), `get_api_key()` from `api_key_env` (`AuthError` names env var only).
+### Channel G provider layer (M2, M4) `[IMPLEMENTATO]`
+- `provider_api.py` (v1.1, stdlib): `ProviderRequest`/`ProviderResponse` (opaque `provider_steps`), `ProviderError` (`AuthError`, `RateLimitError` w/ `retry_after_s`, `TransientError`, `FatalError`), `redact_secrets()` (literal secrets, content/MitM previews) vs `redact_patterns()` / `redact()` (headers/`Bearer`/`?key=`, logs/errors), `call_with_retry()` (`retry_after_s` or `min(2**attempt, 60)`).
+- `gateway_config.py` (v1.1) + `.turbo-ai/gateway-config.json` (`free_tier_privacy_ack: false`): `load_gateway_config()` fail-fast (`utf-8-sig`, rejects duplicate/unknown/secret keys, `NaN`/`Infinity`, bool-as-int; optional `thinking_level`, `script_timeout_s` default `600`), `get_api_key()` from `api_key_env` (`AuthError` names env var only).
 - `provider_loader.py` (v1.0): `load_provider()` validates `^[a-z0-9_-]+$`, loads `providers/<provider>.py` via `importlib.util` (`tai_provider_<provider>` in `sys.modules`, restored on failure), passes `api_key=""` for `mock` and `get_api_key()` otherwise, verifies `create_provider`/`send`, redacts errors preserving `ProviderError` types.
 - `providers/mock.py` (v1.0): `MockProvider` deterministic in-memory plugin consuming `config["mock_script"]` (`str | Exception`), records `requests`, ignores `api_key`.
 - `providers/gemini.py` (v1.1, stdlib `urllib.request`): `GeminiProvider` stateless (`store: false`) Interactions API client (`x-goog-api-key`, optional `system_instruction`/`generation_config.thinking_level`, opaque `provider_steps` round-trip, requires `free_tier_privacy_ack is True`), maps HTTP `401`/`403`/`400 API_KEY_INVALID` -> `AuthError`, `429` -> `RateLimitError` (`Retry-After` ASCII int `>= 0`), `408`/`5xx`/timeout/network -> `TransientError`, others -> `FatalError`; redacts & truncates body (`500` chars), suppresses chaining (`from None`), retries via `call_with_retry()`.
 
-### Channel G bridge & pipeline reuse (M3) `[IMPLEMENTATO, offline tests only]`
+### Channel G bridge & pipeline reuse (M3-M4) `[IMPLEMENTATO, smoke test reale PASS]`
+- M4: V3 without model `bytes=`/`sha256=` (`4.1`), subprocess guardrails `exclude_env`/`timeout_s`/`stdin_devnull` + `kill_process_tree()` exit `124` (`4.2`), `SENSITIVE_CONTEXT_GATE` pre-bundler (denylist, `.git/`, fail-closed `git check-ignore`) & post-bundler `# SecretWarnings` (`--non-interactive` exit `0`, `4.3`), `Ctrl+C` (`exit 0` send/check/CLI, `exit 1` w/ partial-write warning bundler/script), run-scoped staging cleanup, `GEMINI_PRIVACY_WARNING` (`4.4`).
 - `classify_response(text, *, staging_dir, solution_root, artifact_zip_path, description)`: order `AMBIGUOUS_FAIL_SAFE` > `USER_QUESTION_STOP` > `ZIP_DELIVERY_MITM` > `CONTEXT_REQUEST_AUTO` > `TEXT_ONLY_STOP`. The bridge never passes `artifact_zip_path`: deliveries come only as V3 text blocks.
 - `run_bridge(...)` (injectable `provider`, `input_fn`, `output_fn`, `request_runner`, `zip_runner`, `solution_root`, `staging_dir`): staging is a temp dir (refused inside `Downloads`) holding `ToLlm.txt`, context requests and bundles.
 - Limits: `max_auto_context_turns`, `max_consecutive_fix_attempts`. Context requests are sent without user approval; every ZIP (fix patches included) needs `[A]pprova`. No `advance`, commit or push by the bridge itself.
 - Exit codes: `0` ok/clean stop, `1` error, `2` config, `3` ambiguous, `4` limit reached.
 - CLI: `--config`, `--bundle` | `--prompt` (one required), `--system-file`, `--staging-dir`, `--non-interactive`. System instruction is empty unless `--system-file` is given.
-- `process_context_request(request_path, ...) -> ContextRequestResult` (v1.13); `process_zip_file(zip_path, *, solution_root, history_dir, log_file, write_tolllm_log, on_log) -> ZipProcessResult` (v1.10). Log: `write_tolllm_log=False` no file; `log_file` set -> only that file; otherwise `Downloads\ToLlm.txt`. CLI: `--zip`, `--log-file`, `--no-tolllm-log` (+ `--request` on `process-from-llm.py`; `--request` with `--zip` exits `2`).
+- `process_context_request(request_path, ...) -> ContextRequestResult` (v1.14); `process_zip_file(zip_path, *, solution_root, history_dir, log_file, write_tolllm_log, on_log, exclude_env, timeout_s, stdin_devnull) -> ZipProcessResult` (v1.11). Log: `write_tolllm_log=False` no file; `log_file` set -> only that file; otherwise `Downloads\ToLlm.txt`. CLI: `--zip`, `--log-file`, `--no-tolllm-log` (+ `--request` on `process-from-llm.py`; `--request` with `--zip` exits `2`).
 - `ContextBundler.exe` (verified in `3.2`): positional `<rootPath> <inputFile.md> [outputFile.md] [--stdout] [--base64]`, no `--request`; `--help` returns `1`.
 
 ### State, roles, propagation & plan edits (`tai-state.py`, `plan-apply.py`) `[IMPLEMENTATO]`
@@ -91,14 +92,15 @@ Forbidden boundaries:
 - `startup-llm-session.py` (`resolve_expert_kb`, role `expert-system` only): includes the primary KB, never tool KBs; `K01` ERROR (missing) / WARNING (stale). CLI: `python artifacts\expert_kb.py`.
 
 ## 4. Status
-- Multi-channel orchestration (`AB`/`B`/`C`), AI Studio rename (`aistudio-rename` 1.1), Base64 governance+env precedence, `tai-state` FSM + `tid-recover`, `propagated` (TDM 1.5), `documenter` (7 plug-ins), `plan-apply --archive-previous`, `tail-watch` dedup/ANSI, `ToolsTests`: `[IMPLEMENTATO]`.
-- Channel G (`GeminiBridge`): control plane + startup watcher guard (`1.2`) + `.turbo-ai/skills/G/turbo-core.md` (`1.3`) + M2 provider layer (`provider_api`, `gateway_config`, `provider_loader`, `providers/{gemini,mock}`, `gateway-config.json`, 77 unit tests) `[IMPLEMENTATO]`; M3 classifier, bridge, `.cmd` wrapper & pipeline APIs (`3.1`-`3.5`) `[IMPLEMENTATO]`; `Gateway*` suites `156` pass (Api 19, Config 13, Providers 18, Gemini 27, Pipeline 31, Classifier 25, Bridge 23), offline only: no live Gemini call verified.
+- Multi-channel orchestration (`A` `1.1.0`, `AB` `4.0.0`, `B`, `C`, `G` `1.1.0`), AI Studio rename (`aistudio-rename` 1.1), Base64 governance+env precedence, `tai-state` FSM + `tid-recover`, `propagated` (TDM 1.5), `documenter` (7 plug-ins), `plan-apply --archive-previous`, `tail-watch` dedup/ANSI: `[IMPLEMENTATO]`.
+- Channel G (`GeminiBridge` M1-M4, TurboAI `1.6.0`, TDM `1.5.3`): `[IMPLEMENTATO]`. Smoke test reale Gemini free tier (`gemini-helium`, `4.5`): `5/5` PASS (`S1`-`S5`, exit `0`, `leak=False`, `repo.ack=False`).
+- `ToolsTests/` Python `unittest`: `529` test / `24` file (`Gateway*`: `190` = Api `22`, Config `15`, Providers `18`, Gemini `27`, Pipeline `43`, Classifier `25`, Bridge `40` [`34` FSM + `6` E2E]; altri: `tai-state` `85`, `StartupSkills` `67`, `PlanRoles` `48`, `extract-next-task` `41`, `Propagated` `37`, `AiStudioRename` `30`, `TailWatch` `18`, `test_aistudio_x_python` `4`, `Downloads` `3`, `Rotation` `3`, `Unbundler` `3`).
 - `Tools/TAIGUI` (M5 web automation): `[CONGELATO / DEPRECATO - NON MANTENUTO]` (ToS ban risk).
 
 ## 5. Known issues & unknowns
 1. `plan-apply.py`, `startup-llm-session.py` (`Path.home()/Downloads`), `aistudio-rename.py` CLI default (`USERPROFILE`) and `list-files.py` (Known Folder API) do not use `downloads_path.py`: with a redirected `Downloads` they may disagree.
 2. No dedicated architecture/security docs for `.turbo-ai/artifacts/*.py` (partly covered by `.turbo-ai/docs/TurboAI.md`).
 3. `ToolsTests/skill-verification` are LLM behavior tests, not part of the unit suite.
-4. Channel G `Downloads` isolation covers orchestrator logging only: an approved ZIP script can still write `Downloads\ToLlm.txt` itself (not redacted).
-5. Approved ZIP scripts inherit the full environment, including the `api_key_env` variable; the staging log is redacted only after the script ends.
-6. MitM file previews/diffs are truncated (`80` lines / `4000` chars); only the operational script is shown in full.
+4. Channel G `Downloads` isolation covers orchestrator logging only: an approved ZIP script can still write `Downloads\ToLlm.txt` directly (`api_key_env` is excluded since `4.2`, with `stdin=DEVNULL` and `script_timeout_s`).
+5. MitM file previews/diffs are truncated (`80` lines / `4000` chars); only the operational script is shown in full.
+6. `ToolsTests/UnitTests/TailWatch/test_process_to_llm_dedup.py` calls `PZ.main()` without mocking `sys.argv`: run directly (`python <file>`) rather than `unittest discover -s/-p/-t`.

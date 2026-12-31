@@ -2,8 +2,8 @@
 title: Governance e Architettura Multi-Canale - TurboAI
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-TDM-version: 1.5.2
-updated: 2026-12-30
+TDM-version: 1.5.3
+updated: 2026-12-31
 ---
 
 # TurboAI - Governance Agentica Multi-Canale & Automazione Locale
@@ -17,7 +17,7 @@ Evolve il flusso agentico verso una piattaforma multi-canale agnostica e totalme
 > Governare intensamente le decisioni rischiose; eseguire in batch e verificare meccanicamente ciò che è deterministico, reversibile e già autorizzato.
 
 Target principali:
-- Gestione flessibile su 3 Canali (A, B, C) per garantire operatività sia in ambiente ad alta capacità (ufficio/flat) sia in mobilità/casa (fallback rate-limit).
+- Gestione flessibile su 5 modalità di canale (`A`, `AB`, `B`, `C`, `G`) per garantire operatività sia in ambiente ad alta capacità (ufficio/flat) sia in mobilità/casa o via API sincrona (Gateway `G`).
 - Integrazione completa dei daemon locali: `from-llm-watcher`, `process-from-llm`, `switch-skill` e monitoraggio streaming `tailwatch` su `ToLlm.txt`.
 - Segregazione AI Act: zero termini agentici in `Documentation/` o nei rilasci ufficiali di prodotto delle solution cliente (la documentazione di TurboAI stessa è esclusa, vedi §6 e §12.8).
 - TurboAI nasce per colmare il divario tra le chat LLM gratuite/limitate (senza esecuzione agentica autonoma) e i workflow full-agentic. È uno strumento di transizione: se in futuro modelli full-agentic diventeranno liberamente accessibili senza le restrizioni attuali, gran parte della ragion d'essere di TurboAI verrebbe meno.
@@ -130,7 +130,25 @@ Quando si lavora con interfacce web LLM che non permettono il download diretto d
 4. **Catena automatica end-to-end del Watcher:** Rilevato `FromC-<descrizione>.py` in `Downloads`, `from-llm-watcher` esegue lo script (che scrive `.turbo-ai/context-out-<descrizione>.md`), impacchetta `.turbo-ai/output/FromLlm-<descrizione>.zip`, attiva `process-from-llm` / `unbundler` per applicare i file nella root di repository ed eseguire l'eventuale script temporaneo in `.turbo-ai/temp/`, scrivendo l'esito finale in `Downloads/ToLlm.txt`.
 5. **Fallback manuale (solo se il watcher non è attivo):** Eseguire localmente `FromC-<descrizione>.py`, lanciare `.turbo-ai/genera-zip.cmd` dalla cartella `.turbo-ai` per generare `.turbo-ai/output/FromLlm-<descrizione>.zip` e spostare lo ZIP in `Downloads` (o farlo elaborare da `process-from-llm`).
 
-### 2.2 Con TurboAI gli scenari tipici sono due:
+### 2.2 Canale A standalone (`skills/A/turbo-core.md` `1.1.0`) e ridefinizione Canale AB (`4.0.0`)
+
+- **Canale `A` standalone (`1.1.0`):** agente autonomo con strumenti locali che esegue il ciclo dei task TurboAI con autorità operativa di Canale B (sostituisce ContextBundler, `context-request`, ZIP e script `.turbo-ai/temp/` con lettura/scrittura/verifica diretta). Adotta il gate interattivo `BANZAI` per ogni domanda bloccante e scrive il report finale compatto in `Downloads\ToLlm.txt` e in chat (`TID:`/`TIMESTAMP:`/`STATUS:`/`SUMMARY:`/`ATTENZIONE:`). Transizioni di stato (`tais advance`/`set`/`enter-role`/`restore`), `git add` e `git commit` restano sempre riservati all'utente.
+- **Canale `AB` (`4.0.0`, include `B/turbo-core.md`):** routing `A` / `B` / `AUTO` (complessità, rischio, crediti residui di `A`, overhead; riga `Executor: A | B — <motivo>`). Sul lato `B` costruisce il prompt delegato minimo completo (`VERIFIED`/`TARGET`/`DISCOVER`, decisioni vincolanti, vincoli ereditati, precedenza contratti, divieti, `BANZAI` gate); `A` esegue e consegna l'handoff obbligatorio `Downloads\ToLlm.txt` a campi fissi (`TID`, `TIMESTAMP`, `STATUS`, `SUMMARY`, `FILES ADDED/MODIFIED`, `VERIFICATION COMMANDS AND RESULTS`, `GIT STATUS`, `DEVIATIONS/BLOCKERS`, `ASSUMPTIONS`, `REVIEW NOTES`, `EXECUTION DELTAS`). Revisione indipendente, doc, changelog, propagazione, `tais advance` e commit restano riservati a `B`; re-delegazione via delta prompt.
+
+### 2.3 Architettura del Canale G (Gateway API & FSM MitM)
+
+Il canale `G` (`channel = "G"`, skill `.turbo-ai/skills/G/turbo-core.md` `1.1.0`, specifica `.ai-context/spec/channel-g-contract.md`) trasporta i turni in modo sincrono via API tramite `.turbo-ai/artifacts/gateway-bridge.py` (`v1.4`) e `.turbo-ai/gateway-bridge.cmd`, senza polling su `Downloads`.
+
+- **Avvio senza watcher (`aaa-startup-llm-session.cmd` `v1.7`):** su `channel == "G"` salta `from-llm-watcher.cmd`, `tail-watch.cmd` e banner `Downloads\ToLlm.txt`; riattivabili con `--with-watchers` o `TAI_FORCE_WATCHERS=1`.
+- **Plugin provider e config non segreta:** `provider_loader.py` (`v1.0`) carica `.turbo-ai/artifacts/providers/<vendor>.py`: `gemini` (`v1.1`, Interactions API stateless `store: false`, `x-goog-api-key`, `system_instruction`/`thinking_level` opzionali, round-trip opaco `provider_steps`, obbligo `free_tier_privacy_ack: true`, retry `call_with_retry`) e `mock` (`v1.0`, `mock_script` offline). `.turbo-ai/gateway-config.json` (validato fail-fast da `gateway_config.py` `v1.1`, `script_timeout_s` opzionale default `600`) contiene solo config non segreta (`api_key_env`, mai la chiave; `free_tier_privacy_ack: false` di default).
+- **API key e redazione (`provider_api.py` `v1.1`):** chiave solo in memoria da `os.environ[api_key_env]`. Redazione letterale (`redact_secrets()`) su contenuti e anteprime MitM (`gateway-bridge.py` `v1.1+`) per non corrompere codice legittimo; redazione a pattern (`redact_patterns()` / `redact()`: `x-goog-api-key`, `Authorization`, `Bearer`, `?key=`/`&key=`) su log, errori, `ToLlm.txt` ed esiti.
+- **FSM MitM e delivery V3 senza hash (`gateway_classifier.py` `v1.0`):** `SEND_BUNDLE` -> `CLASSIFY_RESPONSE` -> `AMBIGUOUS_FAIL_SAFE` | `USER_QUESTION_STOP` | `ZIP_DELIVERY_MITM` | `CONTEXT_REQUEST_AUTO` | `TEXT_ONLY_STOP`. Lato modello la delivery V3 usa `<<<FILE path="...">>>` ... `<<<END FILE>>>` senza `bytes=`/`sha256=` (verificati se presenti). Ogni ZIP (anche in `fix-after-fail` fino a `max_consecutive_fix_attempts`) richiede `[A]pprova`. Exit code: `0` ok/stop pulito/EOF/`Ctrl+C` fuori da subprocesso, `1` errore/`Ctrl+C` in subprocesso, `2` config, `3` ambiguo, `4` limite.
+- **Gate `SENSITIVE_CONTEXT_GATE` (`gateway-bridge.py` `v1.3`):** pre-bundler su denylist (`.env`, `.env.*`, `secrets.json`, `appsettings*.json`, `*.pfx`, `*.pem`, `*.key`), `.git/` e `git check-ignore --stdin -z` (fail-closed su errori/assenza `git`); post-bundler su `# SecretWarnings: N` (`N > 0`, solo path e avvisi redatti, mai valori). Con `--non-interactive`: uscita pulita `exit 0` senza invio.
+- **Guardrail sottoprocessi (`process-zip-and-scripts-from-llm.py` `v1.11`, `process-from-llm.py` `v1.14`):** `exclude_env`, `timeout_s`, `stdin_devnull` opzionali e `kill_process_tree()` (`taskkill /T /F` su Windows, `os.killpg` su POSIX, exit `124` su timeout). Il bridge `G` esclude `api_key_env`, usa `stdin=DEVNULL` e applica `script_timeout_s`.
+- **`Ctrl+C`, cleanup staging e privacy free tier (`gateway-bridge.py` `v1.4`):** `Ctrl+C` -> `exit 0` (`user_interrupt`) su `provider.send`/verifica sensibile/CLI (`user_eof` su EOF), `exit 1` su `ContextBundler`/script (albero processi terminato, script estratto rimosso da `.turbo-ai/temp/`, avviso possibile modifica parziale). Il cleanup rimuove solo i file creati dalla run in `staging_dir`; conserva `ToLlm.txt` redatto, file preesistenti e lo ZIP non applicato in `--non-interactive` (`zip_mitm_non_interactive`). Con `provider == "gemini"` emette `GEMINI_PRIVACY_WARNING` (`"AVVISO PRIVACY (Gemini free tier): prompt, codice e risposte possono essere utilizzati dal provider per migliorare i propri servizi. Non inviare segreti o dati riservati."`).
+- **Smoke test reale (`GeminiBridge-4.5`, `gemini-helium`):** `5/5` PASS (`S1`-`S5`, exit `0`, `leak=False`, `.turbo-ai/gateway-config.json` con `free_tier_privacy_ack: false`).
+
+### 2.4 Con TurboAI gli scenari tipici sono due:
 
 - Ambito lavorativo: si usa una combinazione di Canale A e B. Si usa il canale A per i compiti più complessi e delicati ed il canale B come ausilio al governo, brainstorming e fallback del canale A per risparmiarne il consumo.
 - Ambito personale lo cost: si può lavorare, anche senza pagare abbonamenti, sfruttando solo Canale B e C. Il canale B (ad esempio Claude Sonnet e Grok) ha la possibilità di utilizzare al 100% TurboAI. Se si usa il free tier, ha limitazioni forti di consumo token prima di incorrere in sospensioni di ore (reset delle soglie a finestre mobili). Anche i modelli che si possono scegliere sono limitati rispetto ai tier a pagamento. Il canale C ha capacità limitate e modelli meno performanti del livello B (anche del B free tier) ma si usa per ovviare alle risorse limitate sul canale B. Se si ha un abbonamento flat sul canale B, il canale C può giusto servire in casi particolari.
@@ -619,7 +637,7 @@ Per limitare il consumo viene estratto dal documento di Piano-Multi-Task.md solo
 
 ## 12. Stato, Ruoli e Skill Modulari
 
-Questa sezione descrive ciò che esiste nel codice di `.turbo-ai/` (Milestone M2, M3, M4, interventi completati in M5 e chiusura completa di M6 e M7; TDM 1.5.2).
+Questa sezione descrive ciò che esiste nel codice di `.turbo-ai/` (Milestone M2–M4, M6–M7 e piano `GeminiBridge` / TurboAI `1.6.0`; TDM `1.5.3`).
 
 ### 12.1 Stato di sessione: `tai-state.json` e comando `tais`
 
@@ -627,7 +645,7 @@ Questa sezione descrive ciò che esiste nel codice di `.turbo-ai/` (Milestone M2
 
 | Chiave | Significato |
 |---|---|
-| `channel` | Canale delle skill: una sottocartella di `skills/` diversa da `default` (oggi `AB`, `B`, `C`). Obbligatorio, non vuoto. |
+| `channel` | Canale delle skill: una sottocartella di `skills/` diversa da `default` (oggi `A`, `AB`, `B`, `C`, `G`). Obbligatorio, non vuoto. |
 | `role` | Ruolo attivo (§12.2), eventualmente parametrico come `documenter:<plug-in>` per `documenter` (§12.2). |
 | `tid` | Task corrente (`a.b.c`), `end` oppure vuoto. |
 | `role-recover` | Ruolo a cui tornare: vuoto o un ruolo valido (anche parametrico per `documenter`). |
@@ -635,7 +653,7 @@ Questa sezione descrive ciò che esiste nel codice di `.turbo-ai/` (Milestone M2
 
 Chiave extra `tid-recover` (dopo le chiavi note): conserva il `tid` sospeso quando si entra in `bug-hunter-killer` (§12.5). Si valorizza con `enter-role bug-hunter-killer`, si svuota con `restore` e non si modifica a mano: lo cambiano solo `tais` e i comandi stampati da `plan-apply.py`.
 
-Lo scrive solo `tai-state.py` (v2.3, con verifica `S09`/`S10` per TDM 1.5 §7.1.6 e output `[TAI-OUTCOME]` compatto, direttamente o tramite `switch-skill.py`): scrittura atomica, UTF-8 senza BOM, LF; `set` scrive solo se lo stato risultante è valido. Gli script operativi in `.turbo-ai/temp/` invocano esplicitamente `.turbo-ai/artifacts/tai-state.py` (così come `.turbo-ai/artifacts/extract-next-task.py`). L'LLM non modifica mai `tai-state.json`: propone il comando e lo esegue l'utente.
+Lo scrive solo `tai-state.py` (v2.4, con verifica `S09`/`S10` per TDM 1.5 §7.1.6 e output `[TAI-OUTCOME]` compatto, direttamente o tramite `switch-skill.py`): scrittura atomica, UTF-8 senza BOM, LF; `set` scrive solo se lo stato risultante è valido. Gli script operativi in `.turbo-ai/temp/` invocano esplicitamente `.turbo-ai/artifacts/tai-state.py` (così come `.turbo-ai/artifacts/extract-next-task.py`). L'LLM non modifica mai `tai-state.json`: propone il comando e lo esegue l'utente.
 
 **Convenzione utente:** i comandi di stato si lanciano da PowerShell nella cartella `.turbo-ai` come `.\tais <comando>`.  
 `.turbo-ai/tais.cmd` è un wrapper che esegue `python "%~dp0artifacts\tai-state.py" %*`, propaga l'exit code e usa UTF-8 come gli altri `.cmd`. Senza argomenti stampa l'uso ed esce con 1. I messaggi rivolti all'utente (plan-apply e skill plan-executor) stampano `.\tais ...`.
@@ -673,7 +691,7 @@ A fine piano `advance` imposta da sé `role=prepare-expert-system` e `role-recov
 .turbo-ai/skills/
   default/       plan-executor, plan-definer, plan-updater, plan-common,
                  expert-system, prepare-expert-system, documenter, bug-hunter-killer
-  AB/ B/ C/      turbo-core.md (una per canale)
+  A/ AB/ B/ C/ G/ turbo-core.md (una per canale)
 ```
 
 `resolve-skills.py` (v1.0) risolve `skills/<channel>/<nome>.md` e, se manca, `skills/default/<nome>.md`; non esistono altri fallback. Una cartella di canale può quindi sovrascrivere selettivamente qualunque file di `default`. `--list-channels` elenca le sottocartelle di `skills/` tranne `default`. Errori: `R01` skill non risolta, `R02` canale o nome non valido, `R03` cartella `skills/` mancante.
@@ -691,7 +709,7 @@ Le skill di piano (`plan-common`, `plan-definer`, `plan-updater`, `plan-executor
 
 ### 12.4 Avvio sessione e osservabilità `[TAI-OUTCOME]`
 
-`aaa-startup-llm-session.cmd` (v1.6) verifica stato e canale (`startup-llm-session.py --check-state`, exit 3 se mancano o non sono validi: richiama `switch-skill.cmd`), ruota la history, avvia i watcher e lancia `startup-llm-session.py` (v2.10), che:
+`aaa-startup-llm-session.cmd` (v1.7) verifica stato e canale (`startup-llm-session.py --check-state`, exit 3 se mancano o non sono validi: richiama `switch-skill.cmd`), ruota la history, avvia i watcher (saltati su `channel == "G"`, insieme al banner `ToLlm.txt`, salvo `--with-watchers` o `TAI_FORCE_WATCHERS=1`) e lancia `startup-llm-session.py` (v2.10), che:
 
 1. scrive `info_git.txt`;
 2. legge lo stato (schema non valido: diagnostica `S01`);
@@ -700,7 +718,7 @@ Le skill di piano (`plan-common`, `plan-definer`, `plan-updater`, `plan-executor
 5. scrive `info_Changelog.md` con l'ultima sezione del changelog;
 6. compone il manifest e invoca ContextBundler. Il manifest contiene la governance, `info_git.txt`, `info_Changelog.md`, `info_next_task.md`, le skill materializzate (core, poi ruolo), il piano attivo per plan-definer e plan-updater, l'handoff `.ai-context/temp/for-plan-updater.md` per plan-updater se esiste, e gli Extra Startup Files del task.
 
-`tai-state.py` (v2.3) e `startup-llm-session.py` (v2.10) tracciano in modo deterministico verso `ToLlm.txt` l'esito delle operazioni critiche con righe `[TAI-OUTCOME]` compatte (rimossa la seconda riga ridondante `status=OK diag=none`, mantenendo il tracciamento esplicito per `WARNING`/`ERROR`/`REFUSED`/`INVALID` e codici `Sxx`/`Nxx`). `tail-watch.py` (v1.5.1) gestisce lo streaming di `ToLlm.txt` con buffering a riga completa per chunk spezzati, decodifica UTF-8 incrementale ed evidenziazione ANSI per stati `OK`/`PASS`, warning, errori/`FAIL`, intestazioni `PROSSIMO PASSO:` e comandi `.\tais`/`git`.
+`tai-state.py` (v2.4) e `startup-llm-session.py` (v2.10) tracciano in modo deterministico verso `ToLlm.txt` l'esito delle operazioni critiche con righe `[TAI-OUTCOME]` compatte (rimossa la seconda riga ridondante `status=OK diag=none`, mantenendo il tracciamento esplicito per `WARNING`/`ERROR`/`REFUSED`/`INVALID` e codici `Sxx`/`Nxx`). `tail-watch.py` (v1.5.1) gestisce lo streaming di `ToLlm.txt` con buffering a riga completa per chunk spezzati, decodifica UTF-8 incrementale ed evidenziazione ANSI per stati `OK`/`PASS`, warning, errori/`FAIL`, intestazioni `PROSSIMO PASSO:` e comandi `.\tais`/`git`.
 
 ### 12.5 Ciclo del `tid` e task M.0
 

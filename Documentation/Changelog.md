@@ -11,7 +11,7 @@ updated: 2026-12-31
 
 Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
 
-## [Unreleased]
+## [1.6.0] - 2026-12-31
 
 ### Added
 
@@ -24,6 +24,7 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 - [GeminiBridge-3.3] `.turbo-ai/artifacts/gateway_classifier.py` (`1.0`): classificazione deterministica delle risposte nei `5` esiti del canale `G`, parsing rigoroso del bundle V3 e conversione in ZIP di staging, anteprime dei file; suite `ToolsTests/UnitTests/GatewayClassifier` (`25` test)
 - [GeminiBridge-3.4] `.turbo-ai/artifacts/gateway-bridge.py` (`1.0`): runner MitM a FSM esplicita con approvazione obbligatoria di ogni ZIP, context-request automatiche e fix-after-fail limitati, staging e log isolati, redazione dei segreti; opzioni `--config`, `--bundle`/`--prompt`, `--system-file`, `--staging-dir`, `--non-interactive`; suite `ToolsTests/UnitTests/GatewayBridge` (`19` test FSM)
 - [GeminiBridge-3.5] Wrapper `.turbo-ai/gateway-bridge.cmd` (UTF-8) e `4` test end-to-end offline (`GatewayBridge`: `23` test totali; suite `Gateway*`: `156` test)
+- [GeminiBridge-4.5] Smoke test reale end-to-end del canale `G` su Gemini free tier (`gemini-helium`): `5/5` scenari PASS (`S1` `TEXT_ONLY_STOP`, `S2` `CONTEXT_REQUEST_AUTO`, `S3` `ZIP_DELIVERY_MITM` `[A]`, `S4` `ZIP_DELIVERY_MITM` `[R:]`, `S5` `USER_QUESTION_STOP`; exit `0`, `leak=False`, `.turbo-ai/gateway-config.json` con `free_tier_privacy_ack: false`)
 - [Fuori piano] Skill di canale `.turbo-ai/skills/A/turbo-core.md` (`1.1.0`): agente autonomo che esegue il ciclo dei task TurboAI, con transizioni di stato, staging e commit riservati all'utente
 
 ### Changed
@@ -33,7 +34,15 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 - [GeminiBridge-2.5] `.turbo-ai/artifacts/providers/gemini.py` (`1.1`): mappatura errori HTTP (`401`/`403` e `400` con `API_KEY_INVALID` -> `AuthError`, `429` -> `RateLimitError` con `Retry-After` intero ASCII >= 0, `408`/`5xx`/timeout/rete -> `TransientError`, altri -> `FatalError`), redazione e troncamento body a `500` caratteri, soppressione chaining (`from None`) e retry via `call_with_retry()` con `sleep` iniettabile; suite `ToolsTests/UnitTests/GatewayGemini` (`27` test totali)
 - [GeminiBridge-3.1] `process-zip-and-scripts-from-llm.py` (`1.10`): API importabile `process_zip_file()` con esito strutturato `ZipProcessResult`, flag `--zip`, `--log-file`, `--no-tolllm-log` e validazione ZIP rafforzata; senza flag invariato il flusso su `Downloads`; suite `ToolsTests/UnitTests/GatewayPipeline/test_process_zip_api.py` (`16` test)
 - [GeminiBridge-3.2] `process-from-llm.py` (`1.13`): API importabile `process_context_request()` con esito strutturato `ContextRequestResult`, flag `--request`, `--zip`, `--log-file`, `--no-tolllm-log` e delega ZIP con path esplicito; suite `ToolsTests/UnitTests/GatewayPipeline/test_process_from_llm_api.py` (`15` test)
+- [GeminiBridge-4.1] Delivery V3 del canale `G` senza `bytes=`/`sha256=` lato modello (`.turbo-ai/skills/G/turbo-core.md` `1.1.0`, `.ai-context/spec/channel-g-contract.md` §3; verifica mantenuta se presenti) e separazione tra redazione letterale (`redact_secrets`) e a pattern (`redact_patterns`, `redact` retrocompatibile) in `provider_api.py` (`1.1`) e `gateway-bridge.py` (`1.1`) per non corrompere codice/anteprime MitM (`GatewayApi`: `22` test)
+- [GeminiBridge-4.2] Guardrail opzionali sottoprocessi (`exclude_env`, `timeout_s`, `stdin_devnull`, `kill_process_tree()`, timeout `exit 124`) in `process-zip-and-scripts-from-llm.py` (`1.11`) e `process-from-llm.py` (`1.14`); chiave opzionale `script_timeout_s` (default `600`) in `gateway_config.py` (`1.1`); il bridge `G` esclude `api_key_env`, imposta `stdin=DEVNULL` e applica `script_timeout_s` (`GatewayConfig`: `15`, `GatewayPipeline`: `43`)
+- [GeminiBridge-4.4] `gateway-bridge.py` (`1.4`): gestione `Ctrl+C` (`exit 0` su `provider.send`/verifica sensibile/CLI, `exit 1` con terminazione albero processi e avviso di possibile modifica parziale su `ContextBundler`/script), cleanup staging dei soli file creati dalla run (conservati `ToLlm.txt` redatto, ZIP non applicato in `--non-interactive` e file preesistenti) e avviso privacy `GEMINI_PRIVACY_WARNING` con `provider == "gemini"` (`GatewayBridge`: `34` test FSM + `6` E2E = `40`)
+- [GeminiBridge-4.6] Avanzamento `TDM-version` a `1.5.3` e taglio release `TurboAI 1.6.0`: allineati `.turbo-ai/docs/TurboAI.md`, `.turbo-ai/Readme.md` (`versione-turbo-ai: 1.6.0`) e `.ai-context/EXPERT_KB.md` (canali `A`, `AB`, `B`, `C`, `G`, smoke test `4.5`, conteggi test reali), archiviate le `8` doc-notes `GeminiBridge` (`1.1`–`1.3`, `4.1`–`4.5`) in `.ai-context/doc-notes/processed/` e verificata la regressione `ToolsTests/` (`529` test su `24` file, `Gateway*`: `190` test)
 - [Fuori piano] `.turbo-ai/skills/AB/turbo-core.md` (`4.0.0`): routing dell'esecutore `A`/`B`/automatico, regole di costruzione del prompt delegato, contratto di esecuzione e handoff, revisione e chiusura sul canale `B`
+
+### Security
+
+- [GeminiBridge-4.3] Gate MitM `SENSITIVE_CONTEXT_GATE` (`[A]pprova / [I]nterrompi`) in `gateway-bridge.py` (`1.3`) pre-bundler (denylist `.env`, `.env.*`, `secrets.json`, `appsettings*.json`, `*.pfx`, `*.pem`, `*.key`, `.git/`, `git check-ignore --stdin -z` fail-closed) e post-bundler su `# SecretWarnings` (solo path e avvisi redatti, mai valori); uscita pulita `exit 0` con `--non-interactive`; aggiornato `.ai-context/spec/channel-g-contract.md` (§2, §3, §7)
 
 ## [1.5.4] - 2026-12-30
 
