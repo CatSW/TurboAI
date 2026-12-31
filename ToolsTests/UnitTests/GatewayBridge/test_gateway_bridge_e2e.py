@@ -77,6 +77,19 @@ def _make_v3_bundle(entries: dict[str, str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _make_v3_bundle_no_hash(entries: dict[str, str]) -> str:
+    lines = [
+        "# CONTEXT BUNDLE",
+        "# BundleFormatVersion: 3",
+        "# Generated: 2026-12-31 00:00:00",
+    ]
+    for rel_path, content in entries.items():
+        lines.append(f'<<<FILE path="{rel_path}">>>')
+        lines.append(content)
+        lines.append("<<<END FILE>>>")
+    return "\n".join(lines) + "\n"
+
+
 def _create_dummy_zip(zip_path: Path, entries: dict[str, bytes]) -> None:
     zip_path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -446,6 +459,125 @@ class TestGatewayBridgeE2E(unittest.TestCase):
                 text.lower(),
                 msg=f"Riferimento hardcoded non consentito ({forbidden!r}) in gateway-bridge.cmd.",
             )
+
+
+    def test_e2e_v3_no_hash_preserves_csharp_auth_and_redacts_literal_secret(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="tai-e2e-nohash-") as tmp_raw:
+            tmp_root = Path(tmp_raw).resolve()
+            solution_root = tmp_root / "repo"
+            staging_dir = tmp_root / "staging"
+            solution_root.mkdir(parents=True)
+            staging_dir.mkdir(parents=True)
+
+            secret_value = "TAI_LITERAL_API_KEY_41_TEST"
+            cs_body = (
+                "using System.Net.Http.Headers;\n"
+                "public static class AuthSetup {\n"
+                "    // Nota: invia un Bearer token standard.\n"
+                "    public static void Apply(System.Net.Http.HttpClient client, string token) {\n"
+                '        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);\n'
+                f'        var debugKey = "{secret_value}";\n'
+                "    }\n"
+                "}"
+            )
+            initial_bundle = (
+                "Contesto C# iniziale:\n"
+                'client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);\n'
+                "La chiamata usa un Bearer token nella richiesta.\n"
+                f"Segreto da oscurare: {secret_value}\n"
+            )
+            v3_text = _make_v3_bundle_no_hash({"src/AuthSetup.cs": cs_body})
+            provider = mock_provider_mod.MockProvider([v3_text])
+            outputs: list[str] = []
+
+            result = gateway_bridge.run_bridge(
+                _make_config(),
+                initial_bundle,
+                provider=provider,
+                input_fn=lambda _prompt: "A",
+                output_fn=outputs.append,
+                solution_root=solution_root,
+                staging_dir=staging_dir,
+                environ={"TAI_E2E_FAKE_KEY": secret_value},
+            )
+
+            self.assertTrue(result.ok, msg=f"result.error={result.error}")
+            self.assertEqual(result.exit_code, gateway_bridge.EXIT_OK)
+            self.assertEqual(result.final_state, gateway_bridge.BridgeState.APPLY_APPROVED_ZIP)
+            self.assertEqual(result.stop_reason, "zip_applied_ok")
+            self.assertIn(gateway_bridge.BridgeState.ZIP_DELIVERY_MITM, result.state_history)
+
+            # Bundle iniziale inviato: sorgente C# e prosa integri, segreto letterale redatto
+            sent_initial = provider.requests[0].messages[0]["content"]
+            self.assertIn(
+                'client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);',
+                sent_initial,
+            )
+            self.assertIn("Bearer token nella richiesta", sent_initial)
+            self.assertIn("[REDACTED]", sent_initial)
+            self.assertNotIn(secret_value, sent_initial)
+
+            # File applicato byte per byte (con solo segreto letterale redatto)
+            expected_applied = cs_body.replace(secret_value, "[REDACTED]")
+            applied_path = solution_root / "src" / "AuthSetup.cs"
+            self.assertTrue(applied_path.is_file())
+            self.assertEqual(applied_path.read_bytes(), expected_applied.encode("utf-8"))
+
+            # Anteprima MitM: mostra esattamente cio' che viene applicato (no pattern redaction)
+            joined_out = "\n".join(outputs)
+            self.assertIn(
+                'client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);',
+                joined_out,
+            )
+            self.assertIn("Bearer token standard", joined_out)
+            self.assertNotIn(secret_value, joined_out)
+            self.assertIn('var debugKey = "[REDACTED]";', joined_out)
+
+            # Log persistito: mantiene la redazione a pattern e non contiene il segreto letterale
+            log_text = (staging_dir / "ToLlm.txt").read_text(encoding="utf-8")
+            self.assertNotIn(secret_value, log_text)
+            self.assertIn("Authorization = [REDACTED]", log_text)
+            self.assertIn("Bearer [REDACTED]", log_text)
+
+    def test_e2e_v3_without_end_file_is_ambiguous_fail_safe(self) -> None:
+        cases = [
+            (
+                "single_unclosed",
+                "# CONTEXT BUNDLE\n# BundleFormatVersion: 3\n"
+                '<<<FILE path="src/unclosed.txt">>>\ncontenuto senza chiusura\n',
+            ),
+            (
+                "two_files_first_unclosed",
+                "# CONTEXT BUNDLE\n# BundleFormatVersion: 3\n"
+                '<<<FILE path="src/first.txt">>>\nprima riga\n'
+                '<<<FILE path="src/second.txt">>>\nseconda riga\n<<<END FILE>>>\n',
+            ),
+        ]
+        for label, bad_v3 in cases:
+            with self.subTest(case=label):
+                with tempfile.TemporaryDirectory(prefix="tai-e2e-amb-") as tmp_raw:
+                    tmp_root = Path(tmp_raw).resolve()
+                    solution_root = tmp_root / "repo"
+                    staging_dir = tmp_root / "staging"
+                    solution_root.mkdir(parents=True)
+                    staging_dir.mkdir(parents=True)
+
+                    provider = mock_provider_mod.MockProvider([bad_v3])
+                    result = gateway_bridge.run_bridge(
+                        _make_config(),
+                        "Test V3 senza END FILE",
+                        provider=provider,
+                        input_fn=lambda _prompt: "A",
+                        output_fn=lambda _msg: None,
+                        solution_root=solution_root,
+                        staging_dir=staging_dir,
+                    )
+
+                    self.assertFalse(result.ok)
+                    self.assertEqual(result.exit_code, gateway_bridge.EXIT_AMBIGUOUS)
+                    self.assertEqual(result.final_state, gateway_bridge.BridgeState.AMBIGUOUS_FAIL_SAFE)
+                    self.assertEqual(result.applied_zip_count, 0)
+                    self.assertFalse((solution_root / "src").exists())
 
 
 if __name__ == "__main__":

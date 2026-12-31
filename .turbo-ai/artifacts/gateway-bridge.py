@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.0
+# Version 1.1
 """Runner/Bridge locale MitM per il canale G (FSM esplicita, redazione segreti, zero auto-commit)."""
 from __future__ import annotations
 
@@ -40,7 +40,8 @@ from provider_api import (  # noqa: E402
     ProviderError,
     ProviderRequest,
     ProviderResponse,
-    redact,
+    redact_patterns,
+    redact_secrets,
 )
 
 EXIT_OK = 0
@@ -229,13 +230,13 @@ def _scrub_and_read_log_delta(
         return ""
     delta_bytes = raw_bytes[pre_len:] if len(raw_bytes) >= pre_len else raw_bytes
     full_text = raw_bytes.decode("utf-8", errors="replace")
-    safe_full = redact(full_text, secrets)
+    safe_full = redact_patterns(full_text, secrets)
     if safe_full != full_text:
         try:
             log_path.write_text(safe_full, encoding="utf-8", newline="\n")
         except OSError:
             pass
-    return redact(delta_bytes.decode("utf-8", errors="replace"), secrets)
+    return redact_patterns(delta_bytes.decode("utf-8", errors="replace"), secrets)
 
 
 def _sanitize_cr_target(
@@ -296,7 +297,9 @@ def _emit_zip_inspection(
     classification: ClassificationResult,
     solution_root: Path,
     emit: Callable[[str], None],
+    emit_content: Callable[[str], None] | None = None,
 ) -> None:
+    eff_emit_content = emit_content if emit_content is not None else emit
     emit("=== STOP MitM: CONSEGNA ZIP DA ISPEZIONARE ===")
     emit(f"Motivo: {classification.reason}")
     emit(f"ZIP di staging: {classification.staged_zip_path}")
@@ -323,12 +326,12 @@ def _emit_zip_inspection(
         if declared_norm is not None and norm == declared_norm:
             continue
         emit(f"--- PREVIEW/DIFF: {norm} ---")
-        emit(preview)
+        eff_emit_content(preview)
 
     if declared_norm is not None:
         emit(f"=== SCRIPT OPERATIVO COMPLETO (NON TRONCATO): {declared_norm} ===")
         if classification.script_preview is not None:
-            emit(classification.script_preview)
+            eff_emit_content(classification.script_preview)
         else:
             emit("(contenuto script non disponibile)")
         emit("=== FINE SCRIPT OPERATIVO ===")
@@ -341,12 +344,12 @@ def _build_fix_feedback(
 ) -> str:
     rc = int(getattr(zip_res, "returncode", 1))
     raw_error = getattr(zip_res, "error", None)
-    safe_error = redact(str(raw_error), secrets).strip() if raw_error else ""
+    safe_error = redact_patterns(str(raw_error), secrets).strip() if raw_error else ""
     if log_delta.strip():
         safe_body = log_delta.strip()
     else:
         raw_lines = getattr(zip_res, "output_lines", None) or ()
-        safe_body = redact("\n".join(str(line) for line in raw_lines), secrets).strip()
+        safe_body = redact_patterns("\n".join(str(line) for line in raw_lines), secrets).strip()
 
     parts = [
         "[AUTO FIX-AFTER-FAIL]",
@@ -410,9 +413,14 @@ def run_bridge(
     timeout_s = int(config["http_timeout_s"])
 
     def emit(msg: str) -> None:
-        safe = redact(str(msg), eff_secrets)
+        safe = redact_patterns(str(msg), eff_secrets)
         eff_output(safe)
         _append_staging_log(staging_log_path, safe)
+
+    def emit_content(msg: str) -> None:
+        raw = str(msg)
+        eff_output(redact_secrets(raw, eff_secrets))
+        _append_staging_log(staging_log_path, redact_patterns(raw, eff_secrets))
 
     if provider is None:
         eff_provider = provider_loader.load_provider(config, environ=environ)
@@ -422,8 +430,8 @@ def run_bridge(
     if not callable(getattr(eff_provider, "send", None)):
         raise FatalError("Provider privo del metodo 'send'.")
 
-    safe_system = redact(system_instruction, eff_secrets)
-    safe_initial = redact(initial_content, eff_secrets)
+    safe_system = redact_secrets(system_instruction, eff_secrets)
+    safe_initial = redact_secrets(initial_content, eff_secrets)
     messages: list[dict[str, Any]] = [{"role": "user", "content": safe_initial}]
 
     state = BridgeState.SEND_BUNDLE
@@ -435,7 +443,7 @@ def run_bridge(
     last_response_text = ""
     last_classification: ClassificationResult | None = None
 
-    emit(f"=== gateway-bridge v1.0 (provider={config.get('provider')}, model={model_name}) ===")
+    emit(f"=== gateway-bridge v1.1 (provider={config.get('provider')}, model={model_name}) ===")
     emit(f"Staging isolato: {eff_staging_dir}")
     emit(f"Log isolato    : {staging_log_path}")
 
@@ -446,7 +454,7 @@ def run_bridge(
         stop_reason: str,
         error: str | None = None,
     ) -> BridgeRunResult:
-        safe_error = redact(error, eff_secrets) if error is not None else None
+        safe_error = redact_patterns(error, eff_secrets) if error is not None else None
         return BridgeRunResult(
             ok=ok,
             exit_code=exit_code,
@@ -479,7 +487,7 @@ def run_bridge(
             try:
                 response = eff_provider.send(request)
             except ProviderError as exc:
-                err_msg = redact(f"Errore provider ({type(exc).__name__}): {exc}", eff_secrets)
+                err_msg = redact_patterns(f"Errore provider ({type(exc).__name__}): {exc}", eff_secrets)
                 emit(f"ERRORE: {err_msg}")
                 return finish(
                     ok=False,
@@ -488,7 +496,7 @@ def run_bridge(
                     error=err_msg,
                 )
             except Exception as exc:
-                err_msg = redact(f"Errore imprevisto provider ({type(exc).__name__}): {exc}", eff_secrets)
+                err_msg = redact_patterns(f"Errore imprevisto provider ({type(exc).__name__}): {exc}", eff_secrets)
                 emit(f"ERRORE: {err_msg}")
                 return finish(
                     ok=False,
@@ -507,7 +515,7 @@ def run_bridge(
                     error=err_msg,
                 )
 
-            safe_text = redact(response.text, eff_secrets)
+            safe_text = redact_secrets(response.text, eff_secrets)
             assistant_msg: dict[str, Any] = {
                 "role": "assistant",
                 "content": safe_text,
@@ -557,7 +565,7 @@ def run_bridge(
                     stop_reason="max_auto_context_turns_reached",
                 )
 
-            cr_text = redact(last_classification.context_request_text or "", eff_secrets)
+            cr_text = redact_secrets(last_classification.context_request_text or "", eff_secrets)
             if not cr_text.strip():
                 err_msg = "Context-request priva di contenuto eseguibile."
                 emit(f"ERRORE: {err_msg}")
@@ -592,7 +600,7 @@ def run_bridge(
                 )
             except Exception as exc:
                 _scrub_and_read_log_delta(staging_log_path, pre_len, eff_secrets)
-                err_msg = redact(f"Errore esecuzione process_context_request: {exc}", eff_secrets)
+                err_msg = redact_patterns(f"Errore esecuzione process_context_request: {exc}", eff_secrets)
                 emit(f"ERRORE: {err_msg}")
                 return finish(
                     ok=False,
@@ -603,7 +611,7 @@ def run_bridge(
 
             log_delta = _scrub_and_read_log_delta(staging_log_path, pre_len, eff_secrets)
             if not getattr(req_res, "ok", False) or int(getattr(req_res, "returncode", 1)) != 0:
-                detail = redact(
+                detail = redact_patterns(
                     str(getattr(req_res, "error", None) or log_delta or "\n".join(getattr(req_res, "output_lines", ()))),
                     eff_secrets,
                 ).strip()
@@ -622,7 +630,7 @@ def run_bridge(
             bundle_path = getattr(req_res, "bundle_path", None)
             if bundle_path is None or not Path(bundle_path).is_file():
                 raw_lines = getattr(req_res, "output_lines", None) or ()
-                detail = redact(log_delta or "\n".join(str(x) for x in raw_lines), eff_secrets).strip()
+                detail = redact_patterns(log_delta or "\n".join(str(x) for x in raw_lines), eff_secrets).strip()
                 err_msg = (
                     "ContextBundler terminato con exit code 0 ma nessun bundle leggibile e' stato prodotto "
                     f"(limitazione contratto ContextBundler.exe). Output: {detail or '(vuoto)'}"
@@ -638,7 +646,7 @@ def run_bridge(
             try:
                 bundle_text = Path(bundle_path).read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError) as exc:
-                err_msg = redact(f"Impossibile leggere il bundle '{bundle_path}': {exc}", eff_secrets)
+                err_msg = redact_patterns(f"Impossibile leggere il bundle '{bundle_path}': {exc}", eff_secrets)
                 emit(f"ERRORE: {err_msg}")
                 return finish(
                     ok=False,
@@ -647,7 +655,7 @@ def run_bridge(
                     error=err_msg,
                 )
 
-            safe_bundle = redact(bundle_text, eff_secrets)
+            safe_bundle = redact_secrets(bundle_text, eff_secrets)
             messages.append(
                 {
                     "role": "user",
@@ -660,7 +668,7 @@ def run_bridge(
 
         if state == BridgeState.USER_QUESTION_STOP:
             emit("=== STOP MitM: DOMANDA / CONFERMA UTENTE ===")
-            emit(last_response_text)
+            emit_content(last_response_text)
             if non_interactive:
                 emit("==> Modalita' --non-interactive: uscita pulita in attesa di risposta utente.")
                 return finish(
@@ -683,14 +691,14 @@ def run_bridge(
                 if stripped.lower() in _ABORT_TOKENS:
                     emit("==> Sessione interrotta dall'utente.")
                     return finish(ok=True, exit_code=EXIT_OK, stop_reason="user_abort")
-                messages.append({"role": "user", "content": redact(stripped, eff_secrets)})
+                messages.append({"role": "user", "content": redact_secrets(stripped, eff_secrets)})
                 state = BridgeState.SEND_TO_LLM_AUTO
                 break
             continue
 
         if state == BridgeState.ZIP_DELIVERY_MITM:
             assert last_classification is not None
-            _emit_zip_inspection(last_classification, eff_solution_root, emit)
+            _emit_zip_inspection(last_classification, eff_solution_root, emit, emit_content=emit_content)
             if non_interactive:
                 emit("==> Modalita' --non-interactive: ZIP lasciato in staging, nessuna applicazione eseguita.")
                 return finish(
@@ -729,7 +737,7 @@ def run_bridge(
                         note = raw_note.strip()
                         if not note:
                             emit("La nota di rifiuto non puo' essere vuota.")
-                    safe_note = redact(note, eff_secrets)
+                    safe_note = redact_secrets(note, eff_secrets)
                     messages.append(
                         {
                             "role": "user",
@@ -766,7 +774,7 @@ def run_bridge(
                 )
             except Exception as exc:
                 _scrub_and_read_log_delta(staging_log_path, pre_len, eff_secrets)
-                err_msg = redact(f"Errore esecuzione process_zip_file: {exc}", eff_secrets)
+                err_msg = redact_patterns(f"Errore esecuzione process_zip_file: {exc}", eff_secrets)
                 emit(f"ERRORE: {err_msg}")
                 return finish(
                     ok=False,
@@ -815,7 +823,7 @@ def run_bridge(
 
         if state == BridgeState.TEXT_ONLY_STOP:
             emit("=== STOP MitM: RISPOSTA SOLO TESTUALE ===")
-            emit(last_response_text)
+            emit_content(last_response_text)
             if non_interactive:
                 emit("==> Modalita' --non-interactive: uscita pulita dopo risposta testuale.")
                 return finish(
@@ -838,7 +846,7 @@ def run_bridge(
                 if stripped.lower() in _ABORT_TOKENS:
                     emit("==> Sessione interrotta dall'utente.")
                     return finish(ok=True, exit_code=EXIT_OK, stop_reason="user_abort")
-                messages.append({"role": "user", "content": redact(stripped, eff_secrets)})
+                messages.append({"role": "user", "content": redact_secrets(stripped, eff_secrets)})
                 state = BridgeState.SEND_TO_LLM_AUTO
                 break
             continue
@@ -928,7 +936,7 @@ def main(
     secrets: tuple[str, ...] = ()
 
     def emit_error(msg: str) -> None:
-        safe = redact(msg, secrets)
+        safe = redact_patterns(msg, secrets)
         if output_fn is not None:
             eff_output(safe)
         else:

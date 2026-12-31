@@ -168,6 +168,52 @@ class RedactTests(unittest.TestCase):
         self.assertEqual(provider_api.redact(text), text)
 
 
+
+class RedactSeparationTests(unittest.TestCase):
+    def test_redact_secrets_preserves_csharp_auth_and_bearer_prose(self):
+        secret = "TAI_TEST_API_KEY_12345"
+        text = (
+            'client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);\n'
+            f"Nota: Bearer token standard; chiave={secret}; "
+            "x-goog-api-key: demo; ?key=queryval&alt=json"
+        )
+        out = provider_api.redact_secrets(text, secrets=["", None, secret])
+        self.assertIn(
+            'client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);',
+            out,
+        )
+        self.assertIn("Bearer token standard", out)
+        self.assertIn("x-goog-api-key: demo", out)
+        self.assertIn("?key=queryval&alt=json", out)
+        self.assertIn("chiave=[REDACTED]", out)
+        self.assertNotIn(secret, out)
+
+    def test_redact_secrets_longest_match_and_literal_metachars(self):
+        out = provider_api.redact_secrets(
+            "fail key=abcdef and abc and a+b*c?",
+            secrets=["", None, "abc", "abcdef", "a+b*c?"],
+        )
+        self.assertEqual(out, "fail key=[REDACTED] and [REDACTED] and [REDACTED]")
+
+    def test_redact_patterns_and_redact_alias_match(self):
+        secret = "TAI_SECRET_XYZ"
+        cases = [
+            f'Authorization = new AuthenticationHeaderValue("Bearer", token); key={secret}',
+            f"Bearer token-abc; x-goog-api-key: demo; https://example.com/?key=q123&s={secret}",
+        ]
+        for raw in cases:
+            with self.subTest(raw=raw):
+                pat_out = provider_api.redact_patterns(raw, secrets=[secret])
+                alias_out = provider_api.redact(raw, secrets=[secret])
+                self.assertEqual(pat_out, alias_out)
+                self.assertNotIn(secret, pat_out)
+                self.assertEqual(provider_api.redact_patterns(pat_out, secrets=[secret]), pat_out)
+        self.assertIn("Authorization = [REDACTED]", provider_api.redact_patterns(cases[0], secrets=[secret]))
+        self.assertIn("Bearer [REDACTED]", provider_api.redact_patterns(cases[1], secrets=[secret]))
+        self.assertIn("x-goog-api-key: [REDACTED]", provider_api.redact_patterns(cases[1], secrets=[secret]))
+        self.assertIn("?key=[REDACTED]", provider_api.redact_patterns(cases[1], secrets=[secret]))
+
+
 class RetryTests(unittest.TestCase):
     def test_success_first_attempt_no_sleep(self):
         sleeps = []

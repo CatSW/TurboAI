@@ -2,8 +2,8 @@
 title: turbo-core-g
 copyright: "© 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved."
 author: IK0VCK
-version: 1.0.0
-updated: 2026-12-30
+version: 1.1.0
+updated: 2026-12-31
 audience: LLM
 mode: Channel G (Gateway)
 ---
@@ -99,9 +99,9 @@ Use only when recoverable context is missing and **zero** doubts/questions exist
 ### 6.3 Delivery payload format (BundleFormatVersion 3)
 
 - Header (`# CONTEXT BUNDLE`, `# BundleFormatVersion: 3`, etc.) plus complete blocks:
-  `<<<FILE path="relative/path" bytes="N" sha256="hex">>>` ...exact UTF-8 content... `<<<END FILE>>>`
+  `<<<FILE path="relative/path">>>` ...exact UTF-8 content... `<<<END FILE>>>`
 - Safe relative paths from `TurboAiWorkingRoot` (no container dir, absolute paths, drive letters, or `..`).
-- `bytes=` = exact UTF-8 byte length; `sha256=` = SHA-256 hex of exact UTF-8 bytes.
+- Do **not** emit `bytes=` or `sha256=` attributes (unreliable over API without code execution). The classifier still validates them if present.
 - Max 1 operational script at `.turbo-ai/temp/FromLlm-<description>.py` (preferred) or `.ps1`.
 - Closing payload of a task declaring `PROPAGATE TO` includes `.ai-context/propagated/<plan-alias>-<tid>.md` (`<plan-alias>` = `Alias` under `## Active Plan` in kebab-case).
 
@@ -128,7 +128,7 @@ Use only when recoverable context is missing and **zero** doubts/questions exist
 
 Before emitting any response:
 1. One exclusive action type (`USER_QUESTION_STOP`, `CONTEXT_REQUEST_AUTO`, `ZIP_DELIVERY_MITM`, or `TEXT_ONLY_STOP`); zero mixed actions.
-2. Delivery: safe relative paths, untruncated `BundleFormatVersion 3`, exact `bytes=`/`sha256=`, <=1 script in `.turbo-ai/temp/`, and `PROPAGATE TO` file if declared.
+2. Delivery: safe relative paths, untruncated `BundleFormatVersion 3` (`<<<FILE path="...">>>` ... `<<<END FILE>>>`, no `bytes=`/`sha256=`), <=1 script in `.turbo-ai/temp/`, and `PROPAGATE TO` file if declared.
 3. Context-request: exact confirmed paths, zero wildcards, zero unresolved doubts.
 4. Zero API keys, tokens, headers, or secrets anywhere in payload/scripts.
 5. UTF-8 LF formatting, valid script syntax, and task scope compliance. Fix deterministically before emitting.

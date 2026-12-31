@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.0
+# Version 1.1
 """Tipi condivisi, eccezioni, redazione segreti e retry per i plugin provider del canale G."""
 from __future__ import annotations
 
@@ -86,20 +86,31 @@ class FatalError(ProviderError):
     """Richiesta invalida, errore di configurazione o risposta non recuperabile (nessun retry)."""
 
 
-def redact(text: str, secrets: Iterable[str] = ()) -> str:
-    """Sostituisce con ``[REDACTED]`` ogni secret non vuoto e i valori sensibili noti.
+def redact_secrets(text: str, secrets: Iterable[str] = ()) -> str:
+    """Sostituisce con ``[REDACTED]`` solo le occorrenze letterali dei segreti noti.
 
-    Redige:
-    - ogni stringa non vuota in ``secrets`` (lunghezza decrescente, match letterale);
-    - valori di ``x-goog-api-key`` e ``Authorization`` (header, dict/JSON, key=value);
-    - token ``Bearer``;
-    - parametri query ``?key=`` e ``&key=``.
+    Da usare per contenuti che devono restare integri byte per byte (bundle iniziale,
+    context bundle, messaggi utente, risposte del modello e anteprime MitM).
+    Ignora stringhe vuote o ``None`` e sostituisce per lunghezza decrescente.
     """
     result = text
     clean_secrets = sorted({s for s in secrets if s}, key=len, reverse=True)
     for secret in clean_secrets:
         result = result.replace(secret, _REDACTED)
+    return result
 
+
+def redact_patterns(text: str, secrets: Iterable[str] = ()) -> str:
+    """Sostituisce con ``[REDACTED]`` segreti letterali e pattern sensibili noti.
+
+    Da usare per log, errori, eccezioni, esiti e output degli script.
+    Redige:
+    - ogni stringa non vuota in ``secrets`` via ``redact_secrets()``;
+    - valori di ``x-goog-api-key`` e ``Authorization`` (header, dict/JSON, key=value);
+    - token ``Bearer``;
+    - parametri query ``?key=`` e ``&key=``.
+    """
+    result = redact_secrets(text, secrets)
     result = _QUOTED_KEY_VALUE_RE.sub(rf"\1\2\1\3\4{_REDACTED}\4", result)
     result = _UNQUOTED_KEY_QUOTED_VALUE_RE.sub(rf"\1\2\3{_REDACTED}\3", result)
     result = _X_GOOG_API_KEY_RE.sub(rf"\1\2{_REDACTED}", result)
@@ -107,6 +118,11 @@ def redact(text: str, secrets: Iterable[str] = ()) -> str:
     result = _BEARER_RE.sub(rf"\1{_REDACTED}", result)
     result = _QUERY_KEY_RE.sub(rf"\1{_REDACTED}", result)
     return result
+
+
+def redact(text: str, secrets: Iterable[str] = ()) -> str:
+    """Alias retrocompatibile di ``redact_patterns()`` per plugin, test e log."""
+    return redact_patterns(text, secrets)
 
 
 def call_with_retry(

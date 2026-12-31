@@ -663,11 +663,22 @@ class TestGatewayBridgeFsm(unittest.TestCase):
             environ={"TEST_GW_API_KEY": api_secret},
         )
         self.assertTrue(res.ok)
-        for leak in (api_secret, "HDR_SECRET_VAL", "QUERY_SECRET_VAL"):
-            self.assertNotIn(leak, self._joined_output())
-            self.assertNotIn(leak, (self.staging / "ToLlm.txt").read_text(encoding="utf-8"))
-            self.assertNotIn(leak, json.dumps(res.messages))
-            self.assertNotIn(leak, provider.requests[0].messages[0]["content"])
+        log_text = (self.staging / "ToLlm.txt").read_text(encoding="utf-8")
+        console_text = self._joined_output()
+        messages_json = json.dumps(res.messages)
+        sent_initial = provider.requests[0].messages[0]["content"]
+
+        # Segreto letterale sempre redatto ovunque (console, log, messages, bundle iniziale)
+        self.assertNotIn(api_secret, console_text)
+        self.assertNotIn(api_secret, log_text)
+        self.assertNotIn(api_secret, messages_json)
+        self.assertNotIn(api_secret, sent_initial)
+
+        # Log persistito mantiene la redazione a pattern; contenuti/vista risposta usano sola redazione letterale (TID 4.1)
+        for pattern_val in ("HDR_SECRET_VAL", "QUERY_SECRET_VAL"):
+            self.assertNotIn(pattern_val, log_text)
+            self.assertIn(pattern_val, messages_json)
+            self.assertIn(pattern_val, console_text)
 
     def test_no_double_retry_around_provider_send(self) -> None:
         secret = "KEY_NO_RETRY_777"

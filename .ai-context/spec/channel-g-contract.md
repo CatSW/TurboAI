@@ -43,7 +43,7 @@ Ordine di valutazione rigoroso (primo match vincente):
 1. **Malformato / misto / insicuro -> `AMBIGUOUS_FAIL_SAFE`**: path assoluti/drive/`..`, >1 script in `.turbo-ai/temp/`, header `<<<FILE` senza chiusura `<<<END FILE>>>`, payload troncato, oppure combinazione incompatibile di azioni (es. context-request + delivery ZIP nello stesso turno).
 2. **Dubbi / domande esplicite -> `USER_QUESTION_STOP`**: ha **precedenza assoluta** su `context-request` (evita auto-risposte mentre il modello chiede conferme o segnala contraddizioni).
 3. **Consegna ZIP / Bundle V3 -> `ZIP_DELIVERY_MITM`**:
-   - artefatto `FromLlm-*.zip` oppure blocco `BundleFormatVersion 3` (`# CONTEXT BUNDLE`, `# BundleFormatVersion: 3`, entry `<<<FILE path="..." bytes="..." sha256="...">>>` ... `<<<END FILE>>>`);
+   - artefatto `FromLlm-*.zip` oppure blocco `BundleFormatVersion 3` (`# CONTEXT BUNDLE`, `# BundleFormatVersion: 3`, entry `<<<FILE path="...">>>` ... `<<<END FILE>>>`; `bytes=` e `sha256=` NON emessi lato modello ma verificati dal classificatore se presenti);
    - validazione preventiva obbligatoria (`unbundler.safe_rel_path`, `unbundler.safe_target`, `validate_zip_members`, `find_zip_declared_script`);
    - conversione V3 -> ZIP sicuro in staging isolato del bridge (mai `Downloads`) riusando `unbundler.py` e `genera_zip.make_zip_from_tree`.
 4. **Context-request standard -> `CONTEXT_REQUEST_AUTO`**: blocco `context-request-*.md` con prima riga `# files needed for ...` e lista di path relativi sicuri (senza wildcard, senza dubbi espliciti); eventuali front-matter AI Studio rimossi solo secondo formato noto.
