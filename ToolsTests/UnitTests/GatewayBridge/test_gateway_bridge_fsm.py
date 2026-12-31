@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
-# Unit test offline per la FSM MitM di .turbo-ai/artifacts/gateway-bridge.py (TID 3.4 / 4.3).
+# Unit test offline per la FSM MitM di .turbo-ai/artifacts/gateway-bridge.py (TID 3.4 / 4.3 / 4.4).
 from __future__ import annotations
 
 import copy
@@ -1300,6 +1300,369 @@ class TestGatewayBridgeFsm(unittest.TestCase):
             ],
         )
 
+
+
+    # --- Ctrl+C, pulizia staging e avviso privacy (TID 4.4) -------------------
+
+    def test_keyboard_interrupt_during_provider_send_exits_zero(self) -> None:
+        secret = "SUPER_SECRET_INT_PROVIDER_123"
+
+        class InterruptProvider:
+            def send(self, request: ProviderRequest) -> ProviderResponse:
+                raise KeyboardInterrupt()
+
+        res = bridge.run_bridge(
+            _base_config(provider="gemini", api_key_env="GEMINI_API_KEY"),
+            f"Prompt con {secret}",
+            provider=InterruptProvider(),
+            output_fn=self.outputs.append,
+            solution_root=self.repo,
+            staging_dir=self.staging,
+            environ={"GEMINI_API_KEY": secret},
+        )
+        self.assertTrue(res.ok)
+        self.assertEqual(res.exit_code, bridge.EXIT_OK)
+        self.assertEqual(res.stop_reason, "user_interrupt")
+        log_path = self.staging / "ToLlm.txt"
+        self.assertTrue(log_path.is_file())
+        log_text = log_path.read_text(encoding="utf-8")
+        self.assertIn("Ctrl+C", log_text)
+        self.assertIn(bridge.GEMINI_PRIVACY_WARNING, log_text)
+        self.assertNotIn(secret, log_text)
+        self.assertNotIn(secret, self._joined_output())
+
+    def test_keyboard_interrupt_during_context_bundler_exits_one_and_cleans_staging(self) -> None:
+        secret = "SUPER_SECRET_INT_BUNDLER_456"
+        keep_file = self.staging / "preexisting.txt"
+        keep_file.write_text("KEEP-ME\n", encoding="utf-8", newline="\n")
+        cr = _make_cr("context-request-ctrlc.md", "ctrlc", ["README.md"])
+        provider = MockProvider([cr])
+
+        def interrupting_req_runner(
+            request_path: Path,
+            *,
+            solution_root: Path | None = None,
+            output_path: Path | None = None,
+            log_file: Path | None = None,
+            write_tolllm_log: bool = True,
+        ) -> Any:
+            assert output_path is not None
+            output_path.write_text("PARTIAL BUNDLE", encoding="utf-8", newline="\n")
+            if log_file is not None:
+                with log_file.open("a", encoding="utf-8", newline="\n") as handle:
+                    handle.write(f"partial output key={secret}\n")
+            raise KeyboardInterrupt()
+
+        with mock.patch.object(bridge.subprocess, "run", side_effect=_git_clean_runner):
+            res = bridge.run_bridge(
+                _base_config(),
+                "Bundle iniziale",
+                provider=provider,
+                output_fn=self.outputs.append,
+                request_runner=interrupting_req_runner,
+                solution_root=self.repo,
+                staging_dir=self.staging,
+                environ={"TEST_GW_API_KEY": secret},
+            )
+
+        self.assertFalse(res.ok)
+        self.assertEqual(res.exit_code, bridge.EXIT_ERROR)
+        self.assertEqual(res.stop_reason, "user_interrupt")
+        joined = self._joined_output().lower()
+        self.assertIn("in parte", joined)
+        self.assertIn("repository", joined)
+
+        remaining = {p.name for p in self.staging.iterdir()}
+        self.assertEqual(remaining, {"preexisting.txt", "ToLlm.txt"})
+        self.assertEqual(keep_file.read_text(encoding="utf-8"), "KEEP-ME\n")
+        log_text = (self.staging / "ToLlm.txt").read_text(encoding="utf-8")
+        self.assertNotIn(secret, log_text)
+        self.assertNotIn(secret, self._joined_output())
+
+    def test_keyboard_interrupt_during_zip_script_exits_one_and_cleans_staging(self) -> None:
+        secret = "SUPER_SECRET_INT_SCRIPT_789"
+        keep_file = self.staging / "preexisting.zip"
+        keep_file.write_bytes(b"USER-ZIP")
+        v3 = _make_v3_bundle(
+            {
+                "src/app.py": "x = 1\n",
+                ".turbo-ai/temp/FromLlm-ctrlc.py": "print('hi')\n",
+            }
+        )
+        provider = MockProvider([v3])
+
+        def interrupting_zip_runner(
+            zip_path: Path,
+            *,
+            solution_root: Path | None = None,
+            log_file: Path | None = None,
+            write_tolllm_log: bool = True,
+        ) -> Any:
+            if log_file is not None:
+                with log_file.open("a", encoding="utf-8", newline="\n") as handle:
+                    handle.write(f"script output key={secret}\n")
+            raise KeyboardInterrupt()
+
+        res = bridge.run_bridge(
+            _base_config(),
+            "Bundle iniziale",
+            provider=provider,
+            input_fn=_InputScript(["a"]),
+            output_fn=self.outputs.append,
+            zip_runner=interrupting_zip_runner,
+            solution_root=self.repo,
+            staging_dir=self.staging,
+            environ={"TEST_GW_API_KEY": secret},
+        )
+
+        self.assertFalse(res.ok)
+        self.assertEqual(res.exit_code, bridge.EXIT_ERROR)
+        self.assertEqual(res.stop_reason, "user_interrupt")
+        joined = self._joined_output().lower()
+        self.assertIn("repository", joined)
+        self.assertIn("in parte", joined)
+
+        remaining = {p.name for p in self.staging.iterdir()}
+        self.assertEqual(remaining, {"preexisting.zip", "ToLlm.txt"})
+        self.assertEqual(keep_file.read_bytes(), b"USER-ZIP")
+        log_text = (self.staging / "ToLlm.txt").read_text(encoding="utf-8")
+        self.assertNotIn(secret, log_text)
+        self.assertNotIn(secret, self._joined_output())
+
+    def test_process_helpers_kill_tree_and_remove_temp_script_on_ctrlc(self) -> None:
+        pfl_mod = bridge._load_local_module("tai_test_pfl_ctrlc", "process-from-llm.py")
+        zip_mod = bridge._load_local_module(
+            "tai_test_zip_ctrlc",
+            "process-zip-and-scripts-from-llm.py",
+        )
+
+        class FakeProc:
+            pid = 424242
+
+            def __init__(self) -> None:
+                self.stdout = self
+                self.waited = False
+
+            def __iter__(self) -> Any:
+                raise KeyboardInterrupt()
+
+            def wait(self, timeout: float | None = None) -> int:
+                self.waited = True
+                return -9
+
+            def poll(self) -> int:
+                return -9
+
+            def close(self) -> None:
+                pass
+
+        fake_proc = FakeProc()
+        with (
+            mock.patch.object(pfl_mod.subprocess, "Popen", return_value=fake_proc),
+            mock.patch.object(pfl_mod, "kill_process_tree") as kill_mock,
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                pfl_mod._run_bundler_subprocess(
+                    ["fake-bundler"],
+                    self.repo,
+                    {},
+                    lambda _line: None,
+                    stdin_devnull=True,
+                )
+        kill_mock.assert_called_once()
+        self.assertTrue(fake_proc.waited)
+
+        import zipfile
+
+        temp_zip = self.root / "FromLlm-ctrlc.zip"
+        with zipfile.ZipFile(temp_zip, "w") as zf:
+            zf.writestr(".turbo-ai/temp/FromLlm-ctrlc.py", "print('x')\n")
+        extracted_script = self.repo / ".turbo-ai" / "temp" / "FromLlm-ctrlc.py"
+        with mock.patch.object(zip_mod, "invoke_llm_script", side_effect=KeyboardInterrupt()):
+            with self.assertRaises(KeyboardInterrupt):
+                zip_mod.process_zip_file(
+                    temp_zip,
+                    solution_root=self.repo,
+                    history_dir=self.root / "history",
+                    write_tolllm_log=False,
+                    timeout_s=30,
+                    stdin_devnull=True,
+                )
+        self.assertFalse(extracted_script.exists())
+
+    def test_staging_cleanup_removes_only_run_files_and_keeps_preexisting(self) -> None:
+        old_note = self.staging / "note.txt"
+        old_note.write_text("USER-NOTE\n", encoding="utf-8", newline="\n")
+        old_bundle = self.staging / "context-bundle-turn-1.md"
+        old_bundle.write_text("OLD-BUNDLE\n", encoding="utf-8", newline="\n")
+        old_cr = self.staging / "context-request-demo.md"
+        old_cr.write_text("OLD-CR\n", encoding="utf-8", newline="\n")
+        old_zip = self.staging / "FromLlm-old.zip"
+        old_zip.write_bytes(b"OLD-ZIP")
+
+        cr = _make_cr("context-request-demo.md", "demo", ["README.md"])
+        v3_reject = _make_v3_bundle({"docs/a.txt": "v1\n"})
+        v3_abort = _make_v3_bundle({"docs/a.txt": "v2\n"})
+        provider = MockProvider([cr, v3_reject, v3_abort])
+
+        def ok_req(
+            request_path: Path,
+            *,
+            solution_root: Path | None = None,
+            output_path: Path | None = None,
+            log_file: Path | None = None,
+            write_tolllm_log: bool = True,
+        ) -> Any:
+            assert output_path is not None
+            output_path.write_text("RUN-BUNDLE\n", encoding="utf-8", newline="\n")
+            return SimpleNamespace(
+                ok=True,
+                returncode=0,
+                request_path=request_path,
+                bundle_path=output_path,
+                output_lines=[],
+                error=None,
+            )
+
+        with mock.patch.object(bridge.subprocess, "run", side_effect=_git_clean_runner):
+            res = bridge.run_bridge(
+                _base_config(),
+                "Bundle iniziale",
+                provider=provider,
+                input_fn=_InputScript(["r", "rifai", "i"]),
+                output_fn=self.outputs.append,
+                request_runner=ok_req,
+                solution_root=self.repo,
+                staging_dir=self.staging,
+            )
+
+        self.assertTrue(res.ok)
+        self.assertEqual(res.exit_code, bridge.EXIT_OK)
+        self.assertEqual(res.stop_reason, "user_abort")
+        remaining = {p.name for p in self.staging.iterdir()}
+        self.assertEqual(
+            remaining,
+            {"note.txt", "context-bundle-turn-1.md", "context-request-demo.md", "FromLlm-old.zip", "ToLlm.txt"},
+        )
+        self.assertEqual(old_note.read_text(encoding="utf-8"), "USER-NOTE\n")
+        self.assertEqual(old_bundle.read_text(encoding="utf-8"), "OLD-BUNDLE\n")
+        self.assertEqual(old_cr.read_text(encoding="utf-8"), "OLD-CR\n")
+        self.assertEqual(old_zip.read_bytes(), b"OLD-ZIP")
+
+    def test_staging_cleanup_non_interactive_keeps_unapplied_zip_and_log(self) -> None:
+        keep_file = self.staging / "keep.txt"
+        keep_file.write_text("KEEP\n", encoding="utf-8", newline="\n")
+
+        cr = _make_cr("context-request-ni.md", "ni", ["README.md"])
+        v3 = _make_v3_bundle({"docs/a.txt": "payload\n"})
+        provider = MockProvider([cr, v3])
+
+        def ok_req(
+            request_path: Path,
+            *,
+            solution_root: Path | None = None,
+            output_path: Path | None = None,
+            log_file: Path | None = None,
+            write_tolllm_log: bool = True,
+        ) -> Any:
+            assert output_path is not None
+            output_path.write_text("RUN-BUNDLE\n", encoding="utf-8", newline="\n")
+            return SimpleNamespace(
+                ok=True,
+                returncode=0,
+                request_path=request_path,
+                bundle_path=output_path,
+                output_lines=[],
+                error=None,
+            )
+
+        with mock.patch.object(bridge.subprocess, "run", side_effect=_git_clean_runner):
+            res = bridge.run_bridge(
+                _base_config(),
+                "Bundle iniziale",
+                provider=provider,
+                output_fn=self.outputs.append,
+                request_runner=ok_req,
+                solution_root=self.repo,
+                staging_dir=self.staging,
+                non_interactive=True,
+            )
+
+        self.assertTrue(res.ok)
+        self.assertEqual(res.stop_reason, "zip_mitm_non_interactive")
+        assert res.last_classification is not None
+        assert res.last_classification.staged_zip_path is not None
+        kept_zip_name = Path(res.last_classification.staged_zip_path).name
+        remaining = {p.name for p in self.staging.iterdir()}
+        self.assertEqual(remaining, {"keep.txt", "ToLlm.txt", kept_zip_name})
+        self.assertTrue(Path(res.last_classification.staged_zip_path).is_file())
+
+    def test_gemini_privacy_warning_and_no_key_in_transcript(self) -> None:
+        api_key = "GEMINI_FAKE_PRIVACY_TEST_KEY_2026"
+        out_gemini: list[str] = []
+        res_g = bridge.run_bridge(
+            _base_config(provider="gemini", api_key_env="GEMINI_API_KEY"),
+            f"Richiesta con chiave {api_key}",
+            provider=MockProvider([f"Risposta echo {api_key}"]),
+            output_fn=out_gemini.append,
+            solution_root=self.repo,
+            staging_dir=self.staging,
+            non_interactive=True,
+            environ={"GEMINI_API_KEY": api_key},
+        )
+        self.assertTrue(res_g.ok)
+        joined_g = "\n".join(out_gemini)
+        log_g = (self.staging / "ToLlm.txt").read_text(encoding="utf-8")
+        self.assertIn(bridge.GEMINI_PRIVACY_WARNING, joined_g)
+        self.assertIn(bridge.GEMINI_PRIVACY_WARNING, log_g)
+        self.assertIn("free tier", log_g.lower())
+        self.assertIn("prompt", log_g.lower())
+        self.assertIn("codice", log_g.lower())
+        self.assertIn("risposte", log_g.lower())
+        self.assertNotIn(api_key, joined_g)
+        self.assertNotIn(api_key, log_g)
+        self.assertNotIn(api_key, json.dumps(res_g.messages))
+
+        mock_staging = self.root / "staging_mock"
+        mock_staging.mkdir()
+        out_mock: list[str] = []
+        res_m = bridge.run_bridge(
+            _base_config(provider="mock"),
+            "Richiesta mock",
+            provider=MockProvider(["Risposta ok"]),
+            output_fn=out_mock.append,
+            solution_root=self.repo,
+            staging_dir=mock_staging,
+            non_interactive=True,
+        )
+        self.assertTrue(res_m.ok)
+        self.assertNotIn(bridge.GEMINI_PRIVACY_WARNING, "\n".join(out_mock))
+
+    def test_cli_keyboard_interrupt_returns_zero(self) -> None:
+        cfg_path = self.root / "gateway-config.json"
+        cfg_path.write_text(
+            json.dumps(
+                {
+                    "provider": "mock",
+                    "model": "mock-model",
+                    "api_key_env": "TEST_GW_API_KEY",
+                    "max_auto_context_turns": 2,
+                    "max_consecutive_fix_attempts": 1,
+                    "http_timeout_s": 30,
+                    "retry_max": 1,
+                    "free_tier_privacy_ack": True,
+                }
+            ),
+            encoding="utf-8",
+            newline="\n",
+        )
+        with mock.patch.object(bridge, "run_bridge", side_effect=KeyboardInterrupt()):
+            rc = bridge.main(
+                ["--config", str(cfg_path), "--prompt", "ciao"],
+                provider=MockProvider(["ok"]),
+                output_fn=self.outputs.append,
+            )
+        self.assertEqual(rc, bridge.EXIT_OK)
 
 if __name__ == "__main__":
     unittest.main()
