@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
-# Unit test offline per la FSM MitM di .turbo-ai/artifacts/gateway-bridge.py (TID 3.4).
+# Unit test offline per la FSM MitM di .turbo-ai/artifacts/gateway-bridge.py (TID 3.4 / 4.3).
 from __future__ import annotations
 
 import copy
 import hashlib
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -119,6 +120,12 @@ class _InputScript:
         return item
 
 
+def _git_clean_runner(cmd: list[str], *args: Any, **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+    if cmd[:2] == ["git", "check-ignore"]:
+        return subprocess.CompletedProcess(cmd, 1, b"", b"")
+    raise AssertionError(f"subprocess.run inatteso: {cmd!r}")
+
+
 class TestGatewayBridgeFsm(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="tai_test_gw_bridge_")
@@ -171,16 +178,17 @@ class TestGatewayBridgeFsm(unittest.TestCase):
                 error=None,
             )
 
-        res = bridge.run_bridge(
-            _base_config(max_auto_context_turns=2),
-            "Bundle iniziale",
-            provider=provider,
-            input_fn=_InputScript(["i"]),
-            output_fn=self.outputs.append,
-            request_runner=fake_request_runner,
-            solution_root=self.repo,
-            staging_dir=self.staging,
-        )
+        with mock.patch.object(bridge.subprocess, "run", side_effect=_git_clean_runner):
+            res = bridge.run_bridge(
+                _base_config(max_auto_context_turns=2),
+                "Bundle iniziale",
+                provider=provider,
+                input_fn=_InputScript(["i"]),
+                output_fn=self.outputs.append,
+                request_runner=fake_request_runner,
+                solution_root=self.repo,
+                staging_dir=self.staging,
+            )
 
         self.assertTrue(res.ok)
         self.assertEqual(res.exit_code, bridge.EXIT_OK)
@@ -223,16 +231,17 @@ class TestGatewayBridgeFsm(unittest.TestCase):
                 error=None,
             )
 
-        res = bridge.run_bridge(
-            _base_config(max_auto_context_turns=2),
-            "Bundle iniziale",
-            provider=provider,
-            output_fn=self.outputs.append,
-            request_runner=fake_request_runner,
-            solution_root=self.repo,
-            staging_dir=self.staging,
-            non_interactive=True,
-        )
+        with mock.patch.object(bridge.subprocess, "run", side_effect=_git_clean_runner):
+            res = bridge.run_bridge(
+                _base_config(max_auto_context_turns=2),
+                "Bundle iniziale",
+                provider=provider,
+                output_fn=self.outputs.append,
+                request_runner=fake_request_runner,
+                solution_root=self.repo,
+                staging_dir=self.staging,
+                non_interactive=True,
+            )
 
         self.assertTrue(res.ok)
         self.assertEqual(res.exit_code, bridge.EXIT_LIMIT)
@@ -262,15 +271,16 @@ class TestGatewayBridgeFsm(unittest.TestCase):
                 error=None,
             )
 
-        res = bridge.run_bridge(
-            _base_config(max_auto_context_turns=2),
-            "Bundle iniziale",
-            provider=provider,
-            output_fn=self.outputs.append,
-            request_runner=fake_request_runner,
-            solution_root=self.repo,
-            staging_dir=self.staging,
-        )
+        with mock.patch.object(bridge.subprocess, "run", side_effect=_git_clean_runner):
+            res = bridge.run_bridge(
+                _base_config(max_auto_context_turns=2),
+                "Bundle iniziale",
+                provider=provider,
+                output_fn=self.outputs.append,
+                request_runner=fake_request_runner,
+                solution_root=self.repo,
+                staging_dir=self.staging,
+            )
 
         self.assertFalse(res.ok)
         self.assertEqual(res.exit_code, bridge.EXIT_ERROR)
@@ -823,6 +833,472 @@ class TestGatewayBridgeFsm(unittest.TestCase):
                     solution_root=self.repo,
                     output_fn=self.outputs.append,
                 )
+
+
+    # --- Gate MitM context-request sensibili (TID 4.3) ------------------------
+
+    def test_sensitive_cr_denylist_patterns_trigger_gate_abort_and_approve(self) -> None:
+        patterns = [
+            ".env",
+            ".env.local",
+            "config/secrets.json",
+            "secrets.json:1-10",
+            "appsettings.json",
+            "appsettings.Development.json",
+            "certs/app.pfx",
+            "certs/server.pem",
+            "keys/priv.key",
+        ]
+        for rel_path in patterns:
+            with self.subTest(path=rel_path):
+                out: list[str] = []
+                cr = _make_cr("context-request-sens.md", "sens", [rel_path])
+                provider = MockProvider([cr])
+                req_called = False
+
+                def fail_req(*args: Any, **kwargs: Any) -> Any:
+                    nonlocal req_called
+                    req_called = True
+                    raise AssertionError("request_runner non doveva essere chiamato")
+
+                with mock.patch.object(bridge.subprocess, "run", side_effect=_git_clean_runner):
+                    res = bridge.run_bridge(
+                        _base_config(),
+                        "Bundle iniziale",
+                        provider=provider,
+                        input_fn=_InputScript(["i"]),
+                        output_fn=out.append,
+                        request_runner=fail_req,
+                        solution_root=self.repo,
+                        staging_dir=self.staging,
+                    )
+
+                self.assertTrue(res.ok)
+                self.assertEqual(res.exit_code, bridge.EXIT_OK)
+                self.assertEqual(res.final_state, bridge.BridgeState.SENSITIVE_CONTEXT_GATE)
+                self.assertEqual(res.stop_reason, "user_abort")
+                self.assertFalse(req_called)
+                self.assertEqual(len(provider.requests), 1)
+                self.assertIn(rel_path, "\n".join(out))
+
+        cr = _make_cr("context-request-env-ok.md", "env-ok", [".env.local"])
+        provider = MockProvider([cr, "Analisi ok."])
+        req_count = 0
+
+        def ok_req(
+            request_path: Path,
+            *,
+            solution_root: Path | None = None,
+            output_path: Path | None = None,
+            log_file: Path | None = None,
+            write_tolllm_log: bool = True,
+        ) -> Any:
+            nonlocal req_count
+            req_count += 1
+            assert output_path is not None
+            output_path.write_text("# CONTEXT BUNDLE\n# BundleFormatVersion: 3\n", encoding="utf-8", newline="\n")
+            return SimpleNamespace(
+                ok=True,
+                returncode=0,
+                request_path=request_path,
+                bundle_path=output_path,
+                output_lines=[],
+                error=None,
+            )
+
+        with mock.patch.object(bridge.subprocess, "run", side_effect=_git_clean_runner):
+            res = bridge.run_bridge(
+                _base_config(),
+                "Bundle iniziale",
+                provider=provider,
+                input_fn=_InputScript(["a", "i"]),
+                output_fn=self.outputs.append,
+                request_runner=ok_req,
+                solution_root=self.repo,
+                staging_dir=self.staging,
+            )
+        self.assertTrue(res.ok)
+        self.assertEqual(req_count, 1)
+        self.assertIn(bridge.BridgeState.SENSITIVE_CONTEXT_GATE, res.state_history)
+        self.assertEqual(len(provider.requests), 2)
+
+    def test_sensitive_cr_dot_git_path_triggers_gate(self) -> None:
+        for rel_path in (".git/config", "sub/.git/HEAD"):
+            with self.subTest(path=rel_path):
+                cr = _make_cr("context-request-dotgit.md", "dotgit", [rel_path])
+                provider = MockProvider([cr])
+                req_called = False
+
+                def fail_req(*args: Any, **kwargs: Any) -> Any:
+                    nonlocal req_called
+                    req_called = True
+                    raise AssertionError("request_runner non doveva essere chiamato")
+
+                with mock.patch.object(bridge.subprocess, "run", side_effect=_git_clean_runner):
+                    res = bridge.run_bridge(
+                        _base_config(),
+                        "Bundle iniziale",
+                        provider=provider,
+                        input_fn=_InputScript(["i"]),
+                        output_fn=self.outputs.append,
+                        request_runner=fail_req,
+                        solution_root=self.repo,
+                        staging_dir=self.staging,
+                    )
+
+                self.assertTrue(res.ok)
+                self.assertEqual(res.exit_code, bridge.EXIT_OK)
+                self.assertEqual(res.final_state, bridge.BridgeState.SENSITIVE_CONTEXT_GATE)
+                self.assertFalse(req_called)
+
+        with mock.patch.object(bridge.subprocess, "run", side_effect=_git_clean_runner):
+            self.assertEqual(
+                bridge.find_sensitive_request_paths([".github/workflows/ci.yml", ".gitignore"], self.repo),
+                [],
+            )
+
+    def test_sensitive_cr_git_check_ignore_and_innocuous_repo(self) -> None:
+        if shutil.which("git") is None:
+            self.skipTest("git non disponibile nell'ambiente di test")
+
+        git_repo = self.root / "real_git_repo"
+        git_repo.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=git_repo, check=True, stdin=subprocess.DEVNULL)
+        (git_repo / ".gitignore").write_text("local_notes.txt\n", encoding="utf-8", newline="\n")
+        (git_repo / "README.md").write_text("readme ok\n", encoding="utf-8", newline="\n")
+        (git_repo / "local_notes.txt").write_text("note private\n", encoding="utf-8", newline="\n")
+
+        cr_ign = _make_cr("context-request-ignored.md", "ignored", ["local_notes.txt"])
+        provider_ign = MockProvider([cr_ign])
+        req_called = False
+
+        def fail_req(*args: Any, **kwargs: Any) -> Any:
+            nonlocal req_called
+            req_called = True
+            raise AssertionError("request_runner non doveva essere chiamato")
+
+        res_ign = bridge.run_bridge(
+            _base_config(),
+            "Bundle iniziale",
+            provider=provider_ign,
+            input_fn=_InputScript(["i"]),
+            output_fn=self.outputs.append,
+            request_runner=fail_req,
+            solution_root=git_repo,
+            staging_dir=self.staging,
+        )
+        self.assertTrue(res_ign.ok)
+        self.assertEqual(res_ign.exit_code, bridge.EXIT_OK)
+        self.assertEqual(res_ign.final_state, bridge.BridgeState.SENSITIVE_CONTEXT_GATE)
+        self.assertFalse(req_called)
+        self.assertIn("git check-ignore", self._joined_output())
+
+        cr_ok = _make_cr("context-request-clean.md", "clean", ["README.md"])
+        provider_ok = MockProvider([cr_ok, "Completato."])
+
+        def boom_input(prompt: str) -> str:
+            raise AssertionError(f"input_fn non doveva essere chiamato: {prompt!r}")
+
+        def ok_req(
+            request_path: Path,
+            *,
+            solution_root: Path | None = None,
+            output_path: Path | None = None,
+            log_file: Path | None = None,
+            write_tolllm_log: bool = True,
+        ) -> Any:
+            assert output_path is not None
+            output_path.write_text(
+                "# CONTEXT BUNDLE\n# BundleFormatVersion: 3\n"
+                '<<<FILE path="README.md">>>\nreadme ok\n<<<END FILE>>>\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+            return SimpleNamespace(
+                ok=True,
+                returncode=0,
+                request_path=request_path,
+                bundle_path=output_path,
+                output_lines=[],
+                error=None,
+            )
+
+        res_ok = bridge.run_bridge(
+            _base_config(),
+            "Bundle iniziale",
+            provider=provider_ok,
+            input_fn=boom_input,
+            output_fn=self.outputs.append,
+            request_runner=ok_req,
+            solution_root=git_repo,
+            staging_dir=self.staging,
+            non_interactive=True,
+        )
+        self.assertTrue(res_ok.ok)
+        self.assertEqual(res_ok.exit_code, bridge.EXIT_OK)
+        self.assertEqual(res_ok.auto_context_turns, 1)
+        self.assertNotIn(bridge.BridgeState.SENSITIVE_CONTEXT_GATE, res_ok.state_history)
+        self.assertEqual(len(provider_ok.requests), 2)
+
+    def test_sensitive_cr_git_missing_and_error_fail_closed(self) -> None:
+        scenarios = [
+            ("git_missing", FileNotFoundError("git not found")),
+            ("git_rc_128", subprocess.CompletedProcess(["git"], 128, b"", b"fatal: not a git repo")),
+            ("git_timeout", subprocess.TimeoutExpired(["git"], 10)),
+            ("git_rc_0_empty", subprocess.CompletedProcess(["git"], 0, b"", b"")),
+        ]
+        for label, effect in scenarios:
+            with self.subTest(scenario=label):
+                out: list[str] = []
+                cr = _make_cr("context-request-failclosed.md", "fc", ["README.md"])
+                provider = MockProvider([cr])
+                req_called = False
+
+                def fail_req(*args: Any, **kwargs: Any) -> Any:
+                    nonlocal req_called
+                    req_called = True
+                    raise AssertionError("request_runner non doveva essere chiamato")
+
+                patch_kwargs: dict[str, Any] = (
+                    {"side_effect": effect} if isinstance(effect, BaseException) else {"return_value": effect}
+                )
+                with mock.patch.object(bridge.subprocess, "run", **patch_kwargs):
+                    res = bridge.run_bridge(
+                        _base_config(),
+                        "Bundle iniziale",
+                        provider=provider,
+                        input_fn=_InputScript(["i"]),
+                        output_fn=out.append,
+                        request_runner=fail_req,
+                        solution_root=self.repo,
+                        staging_dir=self.staging,
+                    )
+
+                self.assertTrue(res.ok)
+                self.assertEqual(res.exit_code, bridge.EXIT_OK)
+                self.assertEqual(res.final_state, bridge.BridgeState.SENSITIVE_CONTEXT_GATE)
+                self.assertFalse(req_called)
+                self.assertIn("fail-closed", "\n".join(out))
+
+    def test_post_bundler_secret_warnings_gate_hides_values(self) -> None:
+        fake_key = "SUPER_FAKE_POST_BUNDLER_KEY_998877"
+        fake_bearer = "SUPER_FAKE_POST_BUNDLER_BEARER_554433"
+        bundle_with_warnings = (
+            "# CONTEXT BUNDLE\n"
+            "# BundleFormatVersion: 3\n"
+            "# ContextBundler V1.7.0.0 by IK0VCK @ CatSW\n"
+            "# SecretWarnings: 2\n"
+            "#   src/app.py | api key | riga 1\n"
+            "#   src/app.py | bearer token | riga 2\n"
+            '<<<FILE path="src/app.py">>>\n'
+            f'api_key = "{fake_key}"\n'
+            f"Authorization: Bearer {fake_bearer}\n"
+            "<<<END FILE>>>\n"
+        )
+
+        def make_bundle_runner(content: str) -> Any:
+            def _runner(
+                request_path: Path,
+                *,
+                solution_root: Path | None = None,
+                output_path: Path | None = None,
+                log_file: Path | None = None,
+                write_tolllm_log: bool = True,
+            ) -> Any:
+                assert output_path is not None
+                output_path.write_text(content, encoding="utf-8", newline="\n")
+                return SimpleNamespace(
+                    ok=True,
+                    returncode=0,
+                    request_path=request_path,
+                    bundle_path=output_path,
+                    output_lines=[],
+                    error=None,
+                )
+
+            return _runner
+
+        cr = _make_cr("context-request-postwarn.md", "postwarn", ["src/app.py"])
+        provider_abort = MockProvider([cr])
+        out_abort: list[str] = []
+        with mock.patch.object(bridge.subprocess, "run", side_effect=_git_clean_runner):
+            res_abort = bridge.run_bridge(
+                _base_config(),
+                "Bundle iniziale",
+                provider=provider_abort,
+                input_fn=_InputScript(["invalid", "i"]),
+                output_fn=out_abort.append,
+                request_runner=make_bundle_runner(bundle_with_warnings),
+                solution_root=self.repo,
+                staging_dir=self.staging,
+            )
+
+        self.assertTrue(res_abort.ok)
+        self.assertEqual(res_abort.exit_code, bridge.EXIT_OK)
+        self.assertEqual(res_abort.final_state, bridge.BridgeState.SENSITIVE_CONTEXT_GATE)
+        self.assertEqual(res_abort.stop_reason, "user_abort")
+        self.assertEqual(len(provider_abort.requests), 1)
+        joined_abort = "\n".join(out_abort)
+        log_text = (self.staging / "ToLlm.txt").read_text(encoding="utf-8")
+        self.assertIn("src/app.py | api key | riga 1", joined_abort)
+        self.assertIn("src/app.py | bearer token | riga 2", joined_abort)
+        self.assertIn("Scelta non valida", joined_abort)
+        self.assertNotIn(fake_key, joined_abort)
+        self.assertNotIn(fake_bearer, joined_abort)
+        self.assertNotIn(fake_key, log_text)
+        self.assertNotIn(fake_bearer, log_text)
+
+        provider_ok = MockProvider([cr, "Ricevuto."])
+        with mock.patch.object(bridge.subprocess, "run", side_effect=_git_clean_runner):
+            res_ok = bridge.run_bridge(
+                _base_config(),
+                "Bundle iniziale",
+                provider=provider_ok,
+                input_fn=_InputScript(["a", "i"]),
+                output_fn=self.outputs.append,
+                request_runner=make_bundle_runner(bundle_with_warnings),
+                solution_root=self.repo,
+                staging_dir=self.staging,
+            )
+        self.assertTrue(res_ok.ok)
+        self.assertIn(bridge.BridgeState.SENSITIVE_CONTEXT_GATE, res_ok.state_history)
+        self.assertEqual(len(provider_ok.requests), 2)
+
+        body_only = (
+            "# CONTEXT BUNDLE\n# BundleFormatVersion: 3\n"
+            "# SecretWarnings: 0\n"
+            '<<<FILE path="docs/note.md">>>\n'
+            "# SecretWarnings: 9\n"
+            "#   fake.txt | api key | riga 1\n"
+            "<<<END FILE>>>\n"
+        )
+        provider_body = MockProvider([cr, "Nessun falso positivo."])
+        with mock.patch.object(bridge.subprocess, "run", side_effect=_git_clean_runner):
+            res_body = bridge.run_bridge(
+                _base_config(),
+                "Bundle iniziale",
+                provider=provider_body,
+                input_fn=lambda p: (_ for _ in ()).throw(AssertionError(f"input inatteso: {p}")),
+                output_fn=self.outputs.append,
+                request_runner=make_bundle_runner(body_only),
+                solution_root=self.repo,
+                staging_dir=self.staging,
+                non_interactive=True,
+            )
+        self.assertTrue(res_body.ok)
+        self.assertNotIn(bridge.BridgeState.SENSITIVE_CONTEXT_GATE, res_body.state_history)
+        self.assertEqual(len(provider_body.requests), 2)
+
+    def test_sensitive_gate_non_interactive_exits_cleanly(self) -> None:
+        def boom_input(prompt: str) -> str:
+            raise AssertionError(f"input_fn non doveva essere chiamato: {prompt!r}")
+
+        cr_pre = _make_cr("context-request-ni-pre.md", "ni-pre", [".env"])
+        provider_pre = MockProvider([cr_pre])
+        with mock.patch.object(bridge.subprocess, "run", side_effect=_git_clean_runner):
+            res_pre = bridge.run_bridge(
+                _base_config(),
+                "Bundle iniziale",
+                provider=provider_pre,
+                input_fn=boom_input,
+                output_fn=self.outputs.append,
+                request_runner=lambda *a, **k: (_ for _ in ()).throw(AssertionError("request_runner")),
+                solution_root=self.repo,
+                staging_dir=self.staging,
+                non_interactive=True,
+            )
+        self.assertTrue(res_pre.ok)
+        self.assertEqual(res_pre.exit_code, bridge.EXIT_OK)
+        self.assertEqual(res_pre.final_state, bridge.BridgeState.SENSITIVE_CONTEXT_GATE)
+        self.assertEqual(res_pre.stop_reason, "sensitive_context_request_non_interactive")
+        self.assertEqual(len(provider_pre.requests), 1)
+
+        cr_post = _make_cr("context-request-ni-post.md", "ni-post", ["src/app.py"])
+        provider_post = MockProvider([cr_post])
+        fake_secret = "NI_POST_BUNDLER_SECRET_DO_NOT_SHOW"
+
+        def warn_runner(
+            request_path: Path,
+            *,
+            solution_root: Path | None = None,
+            output_path: Path | None = None,
+            log_file: Path | None = None,
+            write_tolllm_log: bool = True,
+        ) -> Any:
+            assert output_path is not None
+            output_path.write_text(
+                "# CONTEXT BUNDLE\n# BundleFormatVersion: 3\n"
+                "# SecretWarnings: 1\n"
+                "#   src/app.py | api key | riga 1\n"
+                f'<<<FILE path="src/app.py">>>\nkey = "{fake_secret}"\n<<<END FILE>>>\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+            return SimpleNamespace(
+                ok=True,
+                returncode=0,
+                request_path=request_path,
+                bundle_path=output_path,
+                output_lines=[],
+                error=None,
+            )
+
+        out_post: list[str] = []
+        with mock.patch.object(bridge.subprocess, "run", side_effect=_git_clean_runner):
+            res_post = bridge.run_bridge(
+                _base_config(),
+                "Bundle iniziale",
+                provider=provider_post,
+                input_fn=boom_input,
+                output_fn=out_post.append,
+                request_runner=warn_runner,
+                solution_root=self.repo,
+                staging_dir=self.staging,
+                non_interactive=True,
+            )
+        self.assertTrue(res_post.ok)
+        self.assertEqual(res_post.exit_code, bridge.EXIT_OK)
+        self.assertEqual(res_post.final_state, bridge.BridgeState.SENSITIVE_CONTEXT_GATE)
+        self.assertEqual(res_post.stop_reason, "secret_warnings_non_interactive")
+        self.assertEqual(len(provider_post.requests), 1)
+        self.assertNotIn(fake_secret, "\n".join(out_post))
+
+    def test_parse_bundle_header_warnings_real_v17_format(self) -> None:
+        header = (
+            "# CONTEXT BUNDLE\n"
+            "# BundleFormatVersion: 3\n"
+            "# ContextBundler V1.7.0.0 by IK0VCK @ CatSW\n"
+            "# ExcludedEntries: 2\n"
+            "#   missing_file.txt | mancante\n"
+            "#   ../outside.txt | fuori root\n"
+            "# SecretWarnings: 2\n"
+            "#   secret_sample.txt | api key | riga 1\n"
+            "#   secret_sample.txt | bearer token | riga 2 | SHOULD_BE_DROPPED\n"
+            "# git status --short\n"
+            "#   should_not_be_parsed\n"
+            '<<<FILE path="clean.txt">>>\n'
+            "hello\n"
+            "<<<END FILE>>>\n"
+        )
+        parsed = bridge.parse_bundle_header_warnings(header)
+        self.assertTrue(parsed.has_secret_warnings)
+        self.assertTrue(parsed.has_excluded_entries)
+        self.assertEqual(parsed.secret_warning_count, 2)
+        self.assertEqual(
+            parsed.secret_warnings,
+            [
+                "secret_sample.txt | api key | riga 1",
+                "secret_sample.txt | bearer token | riga 2",
+            ],
+        )
+        self.assertEqual(parsed.excluded_entry_count, 2)
+        self.assertEqual(
+            parsed.excluded_entries,
+            [
+                "missing_file.txt | mancante",
+                "../outside.txt | fuori root",
+            ],
+        )
 
 
 if __name__ == "__main__":

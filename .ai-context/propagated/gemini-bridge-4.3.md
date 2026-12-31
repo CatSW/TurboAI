@@ -1,0 +1,8 @@
+tid: 4.3
+## TO 4.4
+- `ContextBundler.exe` V1.7.0.0 exit code reali verificati: `0` su bundle pulito o con solo `# SecretWarnings`; `2` quando e' presente almeno una entry esclusa (`# ExcludedEntries`), ma il file bundle `outputFile.md` viene comunque scritto (anche con `0/1 entry incluse`). `ContextBundler.exe` NON esclude `.env`, `*.pem`, `appsettings.json`, `secrets.json` ne' file git-ignored.
+- Formato reale `# SecretWarnings` (header, zero valori segreti emessi): `# SecretWarnings: <N>` seguito da righe `#   <rel_path> | <kind> | riga <line>` (es. `#   secret_sample.txt | api key | riga 1`, `#   certs/test.pem | private key block | riga 1`).
+- Formato reale `# ExcludedEntries` (header): `# ExcludedEntries: <N>` seguito da righe `#   <path> | <reason>` (es. `#   does_not_exist.txt | mancante`, `#   ../outside.txt | fuori root`).
+- Con `--stdout`, `ContextBundler.exe` scrive il bundle su stdout e gli avvisi testuali (`Possibili dati sensibili...`, `File non trovati...`, `Entry rifiutate...`) su stderr.
+- Helper introdotti in `.turbo-ai/artifacts/gateway-bridge.py` (`v1.3`): `SENSITIVE_EXACT_NAMES`, `SENSITIVE_GLOB_PATTERNS`, `DEFAULT_GIT_CHECK_TIMEOUT_S = 10.0`, `BundleHeaderWarnings`, `find_sensitive_request_paths(paths, solution_root, *, exclude_env=(), git_timeout_s=10.0)`, `parse_bundle_header_warnings(bundle_text)`, stato FSM `BridgeState.SENSITIVE_CONTEXT_GATE`.
+- Exit code e `stop_reason` del gate sensibile: uscita pulita `EXIT_OK` (`0`) con `stop_reason` tra `"user_abort"`, `"user_eof"`, `"sensitive_context_request_non_interactive"`, `"secret_warnings_non_interactive"` (nessuna modifica agli exit code M3 `0/1/2/3/4`).

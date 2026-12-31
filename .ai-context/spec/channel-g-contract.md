@@ -1,6 +1,6 @@
 # Channel G Contract — Gateway, FSM MitM e Plugin Provider
 
-- Status: Implemented (M2-M3, TID `3.6`; test solo offline) · Scope: vendor-neutral (`channel = "G"`)
+- Status: Implemented (M2-M4, TID `4.3`; test solo offline) · Scope: vendor-neutral (`channel = "G"`)
 - Encoding: UTF-8 LF · Non-secret config only · No auto-commit / auto-advance
 
 ## 1. Codice canale e startup verificato
@@ -24,7 +24,12 @@ Stati e transizioni ammessi (tutte le transizioni applicative su codice/repo res
 
 - `SEND_BUNDLE` -> `CLASSIFY_RESPONSE` (invia bundle iniziale / follow-up al plugin provider).
 - `CLASSIFY_RESPONSE` -> uno solo dei 5 esiti esclusivi:
-  1. `CONTEXT_REQUEST_AUTO`: `context-request-*.md` standard valido, **zero** dubbi/domande esplicite, sotto `max_auto_context_turns` -> esegue `ContextBundler.exe` sul path esplicito -> `SEND_TO_LLM_AUTO`. (Se raggiunto il cap -> stop utente.)
+  1. `CONTEXT_REQUEST_AUTO`: `context-request-*.md` standard valido, **zero** dubbi/domande esplicite, sotto `max_auto_context_turns`:
+     - **gate pre-bundler (`SENSITIVE_CONTEXT_GATE`)**: controlla ogni path richiesto (rimuovendo eventuale suffisso slice `:start-end`); se rientra nella denylist (`.env`, `.env.*`, `secrets.json`, `appsettings*.json`, `*.pfx`, `*.pem`, `*.key`), si trova sotto `.git/` oppure e' ignorato da git (`git check-ignore --stdin -z`), ferma il flusso con `[A]pprova / [I]nterrompi`. Se `git` e' assente, in timeout o restituisce errore (`exit != 0` e `!= 1`), applica comportamento **fail-closed** trattando il path come sensibile;
+     - esegue `ContextBundler.exe` sul path esplicito;
+     - **gate post-bundler (`SENSITIVE_CONTEXT_GATE`)**: se l'header del bundle (prima del primo `<<<FILE `) riporta `# SecretWarnings: N` (`N > 0`), ferma il flusso con `[A]pprova / [I]nterrompi` prima dell'invio al provider mostrando **solo** path e avvisi redatti (mai valori dei segreti);
+     - con `--non-interactive`: uscita pulita (`exit 0`) senza invocare `ContextBundler` (pre-gate) ne' inviare il bundle al provider (post-gate);
+     - se non bloccato o approvato -> `SEND_TO_LLM_AUTO`. (Se raggiunto il cap -> stop utente `exit 4`.)
   2. `USER_QUESTION_STOP`: presenza di dubbi, richieste di scelta o domande esplicite -> stop MitM, risposta utente prima di proseguire.
   3. `ZIP_DELIVERY_MITM`: consegna `FromLlm-*.zip` o blocco `BundleFormatVersion 3` convertito in ZIP sicuro -> stop MitM obbligatorio con anteprima file, diff e script `.turbo-ai/temp/FromLlm-*.{py|ps1}` (max 1). Su approvazione utente -> `APPLY_APPROVED_ZIP`; su rifiuto -> stop/feedback utente.
   4. `TEXT_ONLY_STOP`: risposta testuale senza context-request né delivery ZIP -> stop utente.
@@ -46,7 +51,8 @@ Ordine di valutazione rigoroso (primo match vincente):
    - artefatto `FromLlm-*.zip` oppure blocco `BundleFormatVersion 3` (`# CONTEXT BUNDLE`, `# BundleFormatVersion: 3`, entry `<<<FILE path="...">>>` ... `<<<END FILE>>>`; `bytes=` e `sha256=` NON emessi lato modello ma verificati dal classificatore se presenti);
    - validazione preventiva obbligatoria (`unbundler.safe_rel_path`, `unbundler.safe_target`, `validate_zip_members`, `find_zip_declared_script`);
    - conversione V3 -> ZIP sicuro in staging isolato del bridge (mai `Downloads`) riusando `unbundler.py` e `genera_zip.make_zip_from_tree`.
-4. **Context-request standard -> `CONTEXT_REQUEST_AUTO`**: blocco `context-request-*.md` con prima riga `# files needed for ...` e lista di path relativi sicuri (senza wildcard, senza dubbi espliciti); eventuali front-matter AI Studio rimossi solo secondo formato noto.
+4. **Context-request standard -> `CONTEXT_REQUEST_AUTO`**: blocco `context-request-*.md` con prima riga `# files needed for ...` e lista di path relativi sicuri (senza wildcard, senza dubbi espliciti); eventuali front-matter AI Studio rimossi solo secondo formato noto. La classificazione resta `CONTEXT_REQUEST_AUTO`: il gate `SENSITIVE_CONTEXT_GATE` (pre-bundler e post-bundler) viene applicato dal bridge prima di `ContextBundler.exe` e prima dell'invio al provider.
+   - Contratto reale verificato `ContextBundler.exe` V1.7.0.0: exit `0` anche con `# SecretWarnings`, exit `2` con `# ExcludedEntries` (file bundle comunque scritto su `outputFile.md`); header `# SecretWarnings: <N>` seguito da `#   <rel_path> | <kind> | riga <line>` e `# ExcludedEntries: <N>` seguito da `#   <path> | <reason>` (nessun valore di segreto emesso nell'header).
 5. **Solo testo -> `TEXT_ONLY_STOP`**: nessuna richiesta strutturata né artefatto da applicare.
 
 ## 4. Strategia riuso pipeline TurboAI (M3)
@@ -130,4 +136,5 @@ Verifica su `process-from-llm.py` (v1.12) e `process-zip-and-scripts-from-llm.py
   - `tai-state.py advance` (salvo esecuzione dentro script approvato dall'utente in `ZIP_DELIVERY_MITM`);
   - `git commit`, `git push`, rewrite history, deploy;
   - modifica manuale di `.ai-context/tai-state.json` e `.ai-context/SOLUTION_GOVERNANCE.md`.
+- **Gate MitM sulle `context-request` sensibili**: i path in denylist (`.env`, `.env.*`, `secrets.json`, `appsettings*.json`, `*.pfx`, `*.pem`, `*.key`), sotto `.git/` o ignorati da git (`git check-ignore`, fail-closed se `git` assente/errore) richiedono approvazione esplicita `[A]pprova / [I]nterrompi` prima di eseguire `ContextBundler.exe`; allo stesso modo un bundle con `# SecretWarnings` nell'header richiede approvazione esplicita prima dell'invio al provider (con `--non-interactive`: uscita pulita `exit 0` senza invio). Nei prompt MitM e nei log sono ammessi solo path e avvisi redatti, **mai** valori dei segreti.
 - **Nota privacy free tier**: sui piani API free tier i prompt, i bundle di codice e le risposte possono essere registrati o utilizzati dal provider per migliorare i propri modelli secondo i relativi Terms of Service. Verificare sempre di non inviare segreti/credenziali/dati riservati e confermare consapevolmente `free_tier_privacy_ack: true` solo quando accettabile.

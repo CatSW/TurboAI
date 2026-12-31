@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.2
+# Version 1.3
 """Runner/Bridge locale MitM per il canale G (FSM esplicita, redazione segreti, zero auto-commit)."""
 from __future__ import annotations
 
@@ -13,11 +13,13 @@ import inspect
 import io
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
+from fnmatch import fnmatchcase
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -56,6 +58,21 @@ _ABORT_TOKENS = frozenset({"i", "interrompi", "[i]"})
 _APPROVE_TOKENS = frozenset({"a", "approva", "[a]"})
 _REJECT_TOKENS = frozenset({"r", "rifiuta", "[r]"})
 
+SENSITIVE_EXACT_NAMES = frozenset({".env", "secrets.json"})
+SENSITIVE_GLOB_PATTERNS: tuple[str, ...] = (
+    ".env.*",
+    "appsettings*.json",
+    "*.pfx",
+    "*.pem",
+    "*.key",
+)
+DEFAULT_GIT_CHECK_TIMEOUT_S = 10.0
+
+_SLICE_SUFFIX_RE = re.compile(r":\d+-\d+(?:,\d+-\d+)*$")
+_SECRET_WARNINGS_HEADER_RE = re.compile(r"^#\s*SecretWarnings\s*:\s*(\d+)\s*$")
+_EXCLUDED_ENTRIES_HEADER_RE = re.compile(r"^#\s*ExcludedEntries\s*:\s*(\d+)\s*$")
+_HEADER_DETAIL_RE = re.compile(r"^#\s{2,}(\S.*)$")
+
 _LAZY_MODULE_CACHE: dict[str, ModuleType] = {}
 
 
@@ -65,6 +82,7 @@ class BridgeState(str, Enum):
     SEND_BUNDLE = "SEND_BUNDLE"
     CLASSIFY_RESPONSE = "CLASSIFY_RESPONSE"
     CONTEXT_REQUEST_AUTO = "CONTEXT_REQUEST_AUTO"
+    SENSITIVE_CONTEXT_GATE = "SENSITIVE_CONTEXT_GATE"
     USER_QUESTION_STOP = "USER_QUESTION_STOP"
     ZIP_DELIVERY_MITM = "ZIP_DELIVERY_MITM"
     APPLY_APPROVED_ZIP = "APPLY_APPROVED_ZIP"
@@ -296,6 +314,252 @@ def _sanitize_cr_target(
     return target
 
 
+
+@dataclass
+class BundleHeaderWarnings:
+    """Avvisi estratti dall'header di un bundle V3 (prima del primo <<<FILE)."""
+
+    secret_warning_count: int = 0
+    secret_warnings: list[str] = field(default_factory=list)
+    excluded_entry_count: int = 0
+    excluded_entries: list[str] = field(default_factory=list)
+
+    @property
+    def has_secret_warnings(self) -> bool:
+        return self.secret_warning_count > 0 or bool(self.secret_warnings)
+
+    @property
+    def has_excluded_entries(self) -> bool:
+        return self.excluded_entry_count > 0 or bool(self.excluded_entries)
+
+
+def _normalize_request_path(raw_path: str) -> str:
+    """Rimuove eventuale suffisso slice TurboAI (path:start-end) e normalizza separatori."""
+    cleaned = _SLICE_SUFFIX_RE.sub("", raw_path.strip()).replace("\\", "/")
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    return cleaned
+
+
+def _match_sensitive_path_pattern(raw_path: str) -> str | None:
+    """Restituisce il motivo se il path rientra nella denylist sensibile o sotto .git/."""
+    norm = _normalize_request_path(raw_path)
+    parts = [p for p in norm.split("/") if p]
+    if not parts:
+        return None
+    if any(p.lower() == ".git" for p in parts):
+        return "path sotto .git/"
+    base = parts[-1].lower()
+    if base in SENSITIVE_EXACT_NAMES:
+        return f"file sensibile ({base})"
+    for pattern in SENSITIVE_GLOB_PATTERNS:
+        if fnmatchcase(base, pattern):
+            return f"file sensibile ({pattern})"
+    return None
+
+
+def _child_env_without(exclude_env: Iterable[str] = ()) -> dict[str, str]:
+    env = os.environ.copy()
+    excluded = tuple(name for name in exclude_env if isinstance(name, str) and name)
+    if excluded:
+        if os.name == "nt":
+            excluded_upper = {name.upper() for name in excluded}
+            for key in [k for k in env if k.upper() in excluded_upper]:
+                env.pop(key, None)
+        else:
+            excluded_set = set(excluded)
+            for key in [k for k in env if k in excluded_set]:
+                env.pop(key, None)
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
+def _extract_request_paths(classification: ClassificationResult, cr_text: str) -> list[str]:
+    if classification.context_request_paths:
+        return [str(p).strip() for p in classification.context_request_paths if str(p).strip()]
+    extracted: list[str] = []
+    for raw_line in cr_text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or line == "---":
+            continue
+        extracted.append(line)
+    return extracted
+
+
+def find_sensitive_request_paths(
+    paths: Iterable[str],
+    solution_root: Path,
+    *,
+    exclude_env: Iterable[str] = (),
+    git_timeout_s: float = DEFAULT_GIT_CHECK_TIMEOUT_S,
+) -> list[tuple[str, str]]:
+    """Controlla ogni path di una context-request contro denylist, .git/ e git check-ignore.
+
+    Ritorna una lista di coppie ``(path_richiesto, motivo)`` per i path sensibili.
+    Fail-closed: se ``git`` e' assente, va in timeout o restituisce errore (!= 0 e != 1),
+    tutti i path non gia' coperti dalla denylist vengono marcati come sensibili.
+    """
+    flagged: list[tuple[str, str]] = []
+    unchecked: list[tuple[str, str]] = []
+
+    for raw in paths:
+        orig = str(raw).strip()
+        if not orig:
+            continue
+        norm = _normalize_request_path(orig)
+        reason = _match_sensitive_path_pattern(norm)
+        if reason is not None:
+            flagged.append((orig, reason))
+        else:
+            unchecked.append((orig, norm))
+
+    if not unchecked:
+        return flagged
+
+    stdin_payload = b"\0".join(norm.encode("utf-8") for _, norm in unchecked)
+    try:
+        proc = subprocess.run(
+            ["git", "check-ignore", "--stdin", "-z"],
+            cwd=str(Path(solution_root).resolve()),
+            input=stdin_payload,
+            capture_output=True,
+            timeout=git_timeout_s,
+            env=_child_env_without(exclude_env),
+            check=False,
+        )
+    except FileNotFoundError:
+        for orig, _ in unchecked:
+            flagged.append((orig, "git assente (fail-closed)"))
+        return flagged
+    except (subprocess.TimeoutExpired, subprocess.SubprocessError, OSError):
+        for orig, _ in unchecked:
+            flagged.append((orig, "errore esecuzione git check-ignore (fail-closed)"))
+        return flagged
+
+    if proc.returncode == 1:
+        return flagged
+
+    if proc.returncode != 0:
+        for orig, _ in unchecked:
+            flagged.append((orig, f"git check-ignore errore (exit {proc.returncode}; fail-closed)"))
+        return flagged
+
+    stdout_bytes = proc.stdout or b""
+    ignored_exact: set[str] = set()
+    ignored_lower: set[str] = set()
+    for chunk in stdout_bytes.split(b"\0"):
+        if not chunk:
+            continue
+        norm_ignored = chunk.decode("utf-8", errors="replace").replace("\\", "/")
+        while norm_ignored.startswith("./"):
+            norm_ignored = norm_ignored[2:]
+        if norm_ignored:
+            ignored_exact.add(norm_ignored)
+            ignored_lower.add(norm_ignored.lower())
+
+    if not ignored_exact:
+        for orig, _ in unchecked:
+            flagged.append((orig, "git check-ignore output ambiguo (fail-closed)"))
+        return flagged
+
+    for orig, norm in unchecked:
+        if norm in ignored_exact or norm.lower() in ignored_lower:
+            flagged.append((orig, "ignorato da git (git check-ignore)"))
+    return flagged
+
+
+def _sanitize_header_warning_line(raw_detail: str) -> str:
+    """Mantiene al massimo i 3 campi canonici '<path> | <kind> | <loc>' per evitare leak."""
+    parts = [part.strip() for part in raw_detail.split("|")]
+    if len(parts) >= 3:
+        return " | ".join(parts[:3])
+    return raw_detail.strip()
+
+
+def parse_bundle_header_warnings(bundle_text: str) -> BundleHeaderWarnings:
+    """Parsa ``# SecretWarnings`` e ``# ExcludedEntries`` reali di ContextBundler V1.7.0.0.
+
+    Scansiona esclusivamente le righe header precedenti al primo blocco ``<<<FILE ``.
+    Formato verificato:
+        # SecretWarnings: <N>
+        #   <rel_path> | <kind> | riga <line>
+        # ExcludedEntries: <N>
+        #   <path> | <reason>
+    """
+    result = BundleHeaderWarnings()
+    active_section: str | None = None
+
+    for raw_line in bundle_text.splitlines():
+        if raw_line.startswith("<<<FILE "):
+            break
+
+        sm = _SECRET_WARNINGS_HEADER_RE.match(raw_line)
+        if sm:
+            result.secret_warning_count = max(result.secret_warning_count, int(sm.group(1)))
+            active_section = "secret"
+            continue
+
+        em = _EXCLUDED_ENTRIES_HEADER_RE.match(raw_line)
+        if em:
+            result.excluded_entry_count = max(result.excluded_entry_count, int(em.group(1)))
+            active_section = "excluded"
+            continue
+
+        if active_section is not None:
+            dm = _HEADER_DETAIL_RE.match(raw_line)
+            if dm:
+                entry = _sanitize_header_warning_line(dm.group(1))
+                if entry:
+                    if active_section == "secret":
+                        result.secret_warnings.append(entry)
+                    else:
+                        result.excluded_entries.append(entry)
+                continue
+            active_section = None
+
+    return result
+
+
+def _prompt_sensitive_gate(
+    *,
+    title: str,
+    lines: Iterable[str],
+    non_interactive: bool,
+    non_interactive_reason: str,
+    input_fn: Callable[[str], str],
+    emit: Callable[[str], None],
+    emit_detail: Callable[[str], None] | None = None,
+) -> tuple[bool, str]:
+    """Gate MitM ``[A]pprova / [I]nterrompi`` per context-request sensibili o # SecretWarnings.
+
+    Usa ``emit_detail`` (se fornito) per preservare in console etichette come
+    ``bearer token`` redigendo comunque i segreti noti, mantenendo la redazione
+    a pattern sul log persistito.
+
+    Ritorna ``(approved, stop_reason)``.
+    """
+    eff_emit_detail = emit_detail if emit_detail is not None else emit
+    emit(f"=== STOP MitM: {title} ===")
+    for item in lines:
+        eff_emit_detail(f"  - {item}")
+    if non_interactive:
+        emit("==> Modalita' --non-interactive: uscita pulita senza inviare il bundle al provider.")
+        return False, non_interactive_reason
+    while True:
+        raw = _read_user_input("[A]pprova / [I]nterrompi: ", input_fn)
+        if raw is None:
+            emit("==> EOF/interruzione utente: invio annullato.")
+            return False, "user_eof"
+        lower = raw.strip().lower()
+        if lower in _APPROVE_TOKENS:
+            return True, ""
+        if lower in _ABORT_TOKENS:
+            emit("==> Invio annullato dall'utente. Nessun dato sensibile trasmesso al provider.")
+            return False, "user_abort"
+        emit("Scelta non valida. Usa [A]pprova oppure [I]nterrompi.")
+
+
 def _read_user_input(prompt: str, input_fn: Callable[[str], str]) -> str | None:
     try:
         return input_fn(prompt)
@@ -486,7 +750,7 @@ def run_bridge(
     last_response_text = ""
     last_classification: ClassificationResult | None = None
 
-    emit(f"=== gateway-bridge v1.2 (provider={config.get('provider')}, model={model_name}) ===")
+    emit(f"=== gateway-bridge v1.3 (provider={config.get('provider')}, model={model_name}) ===")
     emit(f"Staging isolato: {eff_staging_dir}")
     emit(f"Log isolato    : {staging_log_path}")
 
@@ -619,6 +883,32 @@ def run_bridge(
                     error=err_msg,
                 )
 
+            cr_paths = _extract_request_paths(last_classification, cr_text)
+            sensitive_paths = find_sensitive_request_paths(
+                cr_paths,
+                eff_solution_root,
+                exclude_env=excluded_env_vars,
+            )
+            if sensitive_paths:
+                state = BridgeState.SENSITIVE_CONTEXT_GATE
+                state_history.append(state)
+                approved, stop_reason = _prompt_sensitive_gate(
+                    title="CONTEXT-REQUEST SENSIBILE (pre-ContextBundler)",
+                    lines=[f"{path}: {reason}" for path, reason in sensitive_paths],
+                    non_interactive=non_interactive,
+                    non_interactive_reason="sensitive_context_request_non_interactive",
+                    input_fn=input_fn,
+                    emit=emit,
+                    emit_detail=emit_content,
+                )
+                if not approved:
+                    return finish(
+                        ok=True,
+                        exit_code=EXIT_OK,
+                        stop_reason=stop_reason,
+                    )
+                emit("==> Approvazione utente ricevuta per context-request sensibile.")
+
             auto_context_turns += 1
             req_path = _sanitize_cr_target(
                 last_classification.context_request_name,
@@ -699,6 +989,34 @@ def run_bridge(
                     stop_reason="context_bundle_unreadable",
                     error=err_msg,
                 )
+
+            header_warnings = parse_bundle_header_warnings(bundle_text)
+            if header_warnings.has_secret_warnings:
+                state = BridgeState.SENSITIVE_CONTEXT_GATE
+                state_history.append(state)
+                warn_total = max(
+                    header_warnings.secret_warning_count,
+                    len(header_warnings.secret_warnings),
+                )
+                gate_lines = list(header_warnings.secret_warnings) or [
+                    f"{warn_total} avviso/i # SecretWarnings segnalato/i nell'header (dettaglio non disponibile)"
+                ]
+                approved, stop_reason = _prompt_sensitive_gate(
+                    title=f"AVVISI SEGRETI NEL BUNDLE (# SecretWarnings: {warn_total})",
+                    lines=gate_lines,
+                    non_interactive=non_interactive,
+                    non_interactive_reason="secret_warnings_non_interactive",
+                    input_fn=input_fn,
+                    emit=emit,
+                    emit_detail=emit_content,
+                )
+                if not approved:
+                    return finish(
+                        ok=True,
+                        exit_code=EXIT_OK,
+                        stop_reason=stop_reason,
+                    )
+                emit("==> Approvazione utente ricevuta per invio bundle con # SecretWarnings.")
 
             safe_bundle = redact_secrets(bundle_text, eff_secrets)
             messages.append(
