@@ -919,7 +919,7 @@ Rollback: `git restore` dei documenti modificati e ripristino delle doc-notes da
 
 ---
 
-## M5 — Unificazione `downloads_path.py` (Debito `EXPERT_KB.md` §5.1) [BOZZA]
+## M5 — Unificazione `downloads_path.py` (Debito `EXPERT_KB.md` §5.1) [DETTAGLIATA]
 
 ### Definizione dei task di M5
 <task tid="5.0">
@@ -956,4 +956,135 @@ Intestazione: M5 — Unificazione `downloads_path.py` (Debito `EXPERT_KB.md` §5
 - .turbo-ai/artifacts/aistudio-rename.py
 - .turbo-ai/artifacts/list-files.py
 - .ai-context/EXPERT_KB.md
+</task>
+
+### Adozione `downloads_path.py` in `plan-apply.py` e `startup-llm-session.py`
+<task tid="5.1">
+5.1 - Adozione `downloads_path.py` in `plan-apply.py` e `startup-llm-session.py`
+
+Objective: sostituire il fallback hardcoded `Path.home() / "Downloads" / "ToLlm.txt"` in `plan-apply.py` e `startup-llm-session.py` con `downloads_path.get_downloads_path()`, preservando la precedenza di `TURBOAI_TOLLM_PATH` in `plan-apply.py` e l'attributo di modulo `TO_LLM_PATH` patchabile dai test in entrambi gli script.
+Risk: R2 · Dependencies: 5.0 · Doc impact: note
+
+Target Paths / Actions:
+1. In `.turbo-ai/artifacts/plan-apply.py`: spostare l'inizializzazione di `TO_LLM_PATH` dopo la definizione di `ApplyError` e `_load_sibling` (attualmente `TO_LLM_PATH` e' a riga 81 prima di `ApplyError` riga 84 e `_load_sibling` riga 124; `log()` continua a leggere il globale `TO_LLM_PATH`). Caricare `downloads_path.py` tramite `_load_sibling("downloads_path", "downloads_path.py")` (senza assumere `.turbo-ai/artifacts` in `sys.path`): se `os.environ.get("TURBOAI_TOLLM_PATH")` e' valorizzata mantiene la precedenza, altrimenti usa `get_downloads_path() / "ToLlm.txt"`. Mantenere `TO_LLM_PATH` come attributo di modulo di tipo `Path` e aggiornare `# Version 1.9` / `VERSION = "1.9"`.
+2. In `.turbo-ai/artifacts/startup-llm-session.py`: spostare l'inizializzazione di `TO_LLM_PATH` dopo la definizione di `find_script` e `_load_sibling` (attualmente `TO_LLM_PATH` e' a riga 275 prima di `_load_sibling` riga 567; `log()` continua a leggere il globale `TO_LLM_PATH`). Caricare `downloads_path.py` tramite `_load_sibling("downloads_path", "downloads_path.py", Path(__file__).resolve().parent)` (senza assumere `.turbo-ai/artifacts` in `sys.path`) e impostare `TO_LLM_PATH = get_downloads_path() / "ToLlm.txt"`. In `main()`, prima di `TO_LLM_PATH.write_text("", encoding="utf-8")`, eseguire `TO_LLM_PATH.parent.mkdir(parents=True, exist_ok=True)`. Mantenere `TO_LLM_PATH` come attributo di modulo di tipo `Path` (non introdurre variabili env non richieste come `TURBOAI_TOLLM_PATH`). Aggiornare `# Version 2.11` / `VERSION = "2.11"`.
+3. Eseguire `ToolsTests/UnitTests/PlanRoles/test_plan_roles.py` e `ToolsTests/UnitTests/StartupSkills/test_startup_skills.py` verificando che tutti i test passino senza scrivere nella vera cartella `Downloads`.
+4. Produrre la nota `.ai-context/doc-notes/GeminiBridge-5.1.md` (max 15 righe, prima riga `tid: 5.1`, layout `plan-common`).
+
+Acceptance criteria:
+- Nessun riferimento residuo a `Path.home() / "Downloads"` in `plan-apply.py` e `startup-llm-session.py`.
+- `TURBOAI_TOLLM_PATH` mantiene la precedenza assoluta in `plan-apply.py`.
+- Entrambi i moduli funzionano anche se caricati via `importlib.util.spec_from_file_location` senza `.turbo-ai/artifacts` in `sys.path` e senza `NameError` in import.
+- `PlanRoles` e `StartupSkills` passano interamente senza toccare la vera `Downloads`.
+- Nota `.ai-context/doc-notes/GeminiBridge-5.1.md` presente nello ZIP di chiusura e nel `git add`.
+- PROPAGATE TO 5.4: versioni finali di `plan-apply.py` e `startup-llm-session.py`, esito dei test `PlanRoles` e `StartupSkills`.
+
+Out of scope: modificare `downloads_path.py`, `aistudio-rename.py`, `list-files.py`, `ToolsTests/skill-verification/sync-turbo-ai.py` o la documentazione.
+Rollback: `git checkout -- .turbo-ai/artifacts/plan-apply.py .turbo-ai/artifacts/startup-llm-session.py` e rimozione di `.ai-context/doc-notes/GeminiBridge-5.1.md`.
+
+##### Extra Startup Files
+- .turbo-ai/artifacts/downloads_path.py
+- .turbo-ai/artifacts/plan-apply.py
+- .turbo-ai/artifacts/startup-llm-session.py
+- ToolsTests/UnitTests/PlanRoles/test_plan_roles.py
+- ToolsTests/UnitTests/StartupSkills/test_startup_skills.py
+</task>
+
+### Adozione `downloads_path.py` in `aistudio-rename.py` e `list-files.py`
+<task tid="5.2">
+5.2 - Adozione `downloads_path.py` in `aistudio-rename.py` e `list-files.py`
+
+Objective: unificare la risoluzione di `Downloads` in `aistudio-rename.py` (default CLI) e `list-files.py` (rimuovendo la Known Folder API duplicata via `ctypes`) delegando a `downloads_path.get_downloads_path()`.
+Risk: R2 · Dependencies: 5.0 · Doc impact: note
+
+Target Paths / Actions:
+1. In `.turbo-ai/artifacts/aistudio-rename.py`: aggiungere un loader locale basato su `importlib.util.spec_from_file_location` ancorato a `Path(__file__).resolve().parent` (che riusa `sys.modules["downloads_path"]` se gia' caricato, senza richiedere `.turbo-ai/artifacts` in `sys.path`). Far restituire a `default_downloads() -> Path` il valore di `get_downloads_path()`. Mantenere invariato il flag `--downloads` e aggiornare il testo `help` rimuovendo `%%USERPROFILE%%\Downloads` (indicare il default risolto via `downloads_path.py`). Aggiornare `# Version 1.2` e la docstring `Version 1.2`.
+2. In `.turbo-ai/artifacts/list-files.py`: rimuovere il blocco duplicato `ctypes` / `SHGetKnownFolderPath(FOLDERID_Downloads)` in `get_downloads_dir()` e delegare a `downloads_path.get_downloads_path()` caricato via `importlib.util.spec_from_file_location` ancorato a `Path(__file__).resolve().parent` (riuso di `sys.modules["downloads_path"]` se presente). Preservare il tipo di ritorno `str` e il comportamento fail-fast: se `not path.is_dir()`, sollevare `RuntimeError("Impossibile individuare la cartella Download dell'utente corrente.")`, altrimenti restituire `str(path)`. Aggiornare `# Version 3.1`.
+3. Eseguire `ToolsTests/UnitTests/AiStudioRename/test_aistudio_rename.py`; aggiornare solo eventuali asserzioni sul default `USERPROFILE` mockando `winreg`/`downloads_path` senza toccare la vera `Downloads`.
+4. Produrre la nota `.ai-context/doc-notes/GeminiBridge-5.2.md` (max 15 righe, prima riga `tid: 5.2`, layout `plan-common`).
+
+Acceptance criteria:
+- `aistudio-rename.py` non legge piu' `USERPROFILE` in `default_downloads()`; `--downloads` continua a sovrascrivere il default.
+- `list-files.py` non contiene piu' `SHGetKnownFolderPath` ne' `ctypes` per `FOLDERID_Downloads`, ritorna `str` e solleva `RuntimeError` se la directory non esiste.
+- Entrambi i moduli funzionano se caricati dinamicamente senza `.turbo-ai/artifacts` in `sys.path`.
+- `ToolsTests/UnitTests/AiStudioRename/test_aistudio_rename.py` passa interamente.
+- Nota `.ai-context/doc-notes/GeminiBridge-5.2.md` presente nello ZIP di chiusura e nel `git add`.
+- PROPAGATE TO 5.4: versioni finali di `aistudio-rename.py` e `list-files.py`, esito dei test `AiStudioRename`.
+
+Out of scope: modificare `downloads_path.py`, `from-llm-watcher.py`, `plan-apply.py`, `startup-llm-session.py` o la documentazione.
+Rollback: `git checkout -- .turbo-ai/artifacts/aistudio-rename.py .turbo-ai/artifacts/list-files.py ToolsTests/UnitTests/AiStudioRename/test_aistudio_rename.py` e rimozione di `.ai-context/doc-notes/GeminiBridge-5.2.md`.
+
+##### Extra Startup Files
+- .turbo-ai/artifacts/downloads_path.py
+- .turbo-ai/artifacts/aistudio-rename.py
+- .turbo-ai/artifacts/list-files.py
+- ToolsTests/UnitTests/AiStudioRename/test_aistudio_rename.py
+</task>
+
+### Unit test `Downloads` reindirizzata e regressione `ToolsTests/`
+<task tid="5.3">
+5.3 - Unit test `Downloads` reindirizzata e regressione `ToolsTests/`
+
+Objective: estendere `ToolsTests/UnitTests/Downloads/test_downloads_path.py` per verificare i 4 tool migrati (`plan-apply.py`, `startup-llm-session.py`, `aistudio-rename.py`, `list-files.py`) con Registro Windows mockato (inclusa `Downloads` reindirizzata) e fallback `Path.home() / "Downloads"`, senza mai toccare la vera `Downloads`; poi eseguire la regressione completa `ToolsTests/`.
+Risk: R1 · Dependencies: 5.1, 5.2 · Doc impact: none
+
+Target Paths / Actions:
+1. Conservare i 3 test esistenti in `ToolsTests/UnitTests/Downloads/test_downloads_path.py` e aggiungere test deterministici e isolati (`TemporaryDirectory` + mock `sys.platform = "win32"` + mock `sys.modules["winreg"]` + mock `Path.home()` + ripristino di `sys.modules` e `os.environ` in `tearDown`/`try-finally`, rimuovendo `downloads_path` e i moduli caricati dinamicamente tra un test e l'altro) per:
+   - `plan-apply.py`: `TO_LLM_PATH` usa il percorso reindirizzato dal Registro Windows mockato (senza `TURBOAI_TOLLM_PATH`), ricade su `Path.home() / "Downloads" / "ToLlm.txt"` su `OSError` del Registro, e rispetta la precedenza di `TURBOAI_TOLLM_PATH`.
+   - `startup-llm-session.py`: `TO_LLM_PATH` usa il percorso reindirizzato dal Registro Windows mockato e ricade su `Path.home() / "Downloads" / "ToLlm.txt"` su `OSError`.
+   - `aistudio-rename.py`: `default_downloads()` restituisce la cartella reindirizzata dal Registro Windows mockato e ricade su `Path.home() / "Downloads"` su `OSError` (senza usare `USERPROFILE`).
+   - `list-files.py`: `get_downloads_dir()` restituisce come `str` la cartella reindirizzata dal Registro Windows mockato, ricade su `Path.home() / "Downloads"` se esistente, e solleva `RuntimeError` se la cartella risolta non esiste.
+2. Eseguire la suite `Downloads` (`python -m unittest ToolsTests/UnitTests/Downloads/test_downloads_path.py -v`).
+3. Eseguire la regressione completa `ToolsTests/` ricordando la nota `EXPERT_KB.md` §5.6: `ToolsTests/UnitTests/TailWatch/test_process_to_llm_dedup.py` chiama `PZ.main()` senza mockare `sys.argv`, quindi va eseguito direttamente con `python ToolsTests/UnitTests/TailWatch/test_process_to_llm_dedup.py` e non tramite `unittest discover -s/-p/-t`. Rilevare i conteggi reali (totale test, numero file, conteggio `Downloads`, conteggio `Gateway*`).
+
+Acceptance criteria:
+- Tutti i nuovi test e i 3 test preesistenti in `test_downloads_path.py` passano senza toccare la vera cartella `Downloads`.
+- Regressione completa `ToolsTests/` verde (0 fail, 0 error), inclusa l'esecuzione diretta di `test_process_to_llm_dedup.py`.
+- PROPAGATE TO 5.4: conteggio reale dei test `ToolsTests/` (totale test, numero file, conteggio `Downloads`, conteggio `Gateway*`) ed esito regressione inclusa esecuzione diretta di `test_process_to_llm_dedup.py`.
+
+Out of scope: modificare codice di produzione in `.turbo-ai/artifacts/`, cambiare `ToolsTests/skill-verification/sync-turbo-ai.py`, aggiornare documentazione o Changelog.
+Rollback: `git checkout -- ToolsTests/UnitTests/Downloads/test_downloads_path.py`.
+
+##### Extra Startup Files
+- ToolsTests/UnitTests/Downloads/test_downloads_path.py
+- .turbo-ai/artifacts/downloads_path.py
+- .turbo-ai/artifacts/plan-apply.py
+- .turbo-ai/artifacts/startup-llm-session.py
+- .turbo-ai/artifacts/aistudio-rename.py
+- .turbo-ai/artifacts/list-files.py
+</task>
+
+### Chiusura debito `EXPERT_KB.md` §5.1, Changelog `1.6.1` e allineamento finale
+<task tid="5.4">
+5.4 - Chiusura debito `EXPERT_KB.md` §5.1, Changelog `1.6.1` e allineamento finale
+
+Objective: chiudere il debito §5.1 in `.ai-context/EXPERT_KB.md`, rilasciare `TurboAI 1.6.1` in `Documentation/Changelog.md`, allineare `.turbo-ai/Readme.md` (`versione-turbo-ai`) e verificare la coerenza di `.turbo-ai/docs/TurboAI.md`.
+Risk: R1 · Dependencies: 5.1, 5.2, 5.3 · Doc impact: none
+
+Target Paths / Actions:
+1. Leggere `.ai-context/doc-notes/GeminiBridge-5.1.md`, `.ai-context/doc-notes/GeminiBridge-5.2.md` e i valori in `##### Ereditato dai task chiusi`.
+2. In `.ai-context/EXPERT_KB.md`: rimuovere il punto §5.1 (debito risolto, rinumerando se opportuno), aggiornare nella sezione §2 le versioni reali di `plan-apply.py`, `startup-llm-session.py`, `aistudio-rename.py` e `list-files.py` e la riga di dipendenza verso `downloads_path.py` (ora estesa ai 4 tool), aggiornare i conteggi reali di `ToolsTests/` in §4 con i valori ereditati da `5.3`, aggiornare la sintesi versione a `1.6.1` (TDM resta `1.5.3`) e aggiornare `expert-kb-baseline` solo con un commit gia' esistente (mai con l'hash del commit corrente che lo introduce).
+3. In `Documentation/Changelog.md`: preservare integralmente lo storico e aggiungere la nuova sezione Keep a Changelog `## [1.6.1] - <YYYY-MM-DD>` con le voci `[GeminiBridge-5.1]`, `[GeminiBridge-5.2]`, `[GeminiBridge-5.3]` e `[GeminiBridge-5.4]` (usando le versioni e i conteggi reali ereditati). (In TurboAI vige l'override di `SOLUTION_GOVERNANCE.md` su `plan-executor` §4.)
+4. In `.turbo-ai/Readme.md`: allineare `versione-turbo-ai: 1.6.1` nel front matter (coerenza richiesta da `SOLUTION_GOVERNANCE.md`).
+5. Verificare `.turbo-ai/docs/TurboAI.md` per eventuali riferimenti obsoleti alla risoluzione di `Downloads` (aggiornare solo se presenti; lasciare `TDM-version: 1.5.3`).
+6. Spostare solo le note di input `.ai-context/doc-notes/GeminiBridge-5.1.md` e `.ai-context/doc-notes/GeminiBridge-5.2.md` in `.ai-context/doc-notes/processed/` includendo lo spostamento nel `git add` di chiusura.
+
+Acceptance criteria:
+- Debito §5.1 rimosso da `.ai-context/EXPERT_KB.md` e versioni/dipendenze/conteggi allineati ai valori ereditati da `5.1`–`5.3`.
+- `Documentation/Changelog.md` contiene `## [1.6.1]` in formato Keep a Changelog con storico intatto.
+- `.turbo-ai/Readme.md` ha `versione-turbo-ai: 1.6.1`.
+- `.turbo-ai/docs/TurboAI.md` verificato e coerente (`TDM-version: 1.5.3`).
+- `GeminiBridge-5.1.md` e `GeminiBridge-5.2.md` spostati in `.ai-context/doc-notes/processed/`.
+- Nessuna modifica a codice o test.
+
+Out of scope: modificare `.turbo-ai/artifacts/*`, `ToolsTests/*`, `ToolsTests/skill-verification/sync-turbo-ai.py`, `SOLUTION_GOVERNANCE.md` o avanzare `TDM-version`.
+Rollback: `git checkout -- .ai-context/EXPERT_KB.md Documentation/Changelog.md .turbo-ai/Readme.md .turbo-ai/docs/TurboAI.md` e ripristino delle due doc-notes da `.ai-context/doc-notes/processed/`.
+
+##### Extra Startup Files
+- .ai-context/EXPERT_KB.md
+- Documentation/Changelog.md
+- .turbo-ai/Readme.md
+- .turbo-ai/docs/TurboAI.md
+- .ai-context/doc-notes/GeminiBridge-5.1.md
+- .ai-context/doc-notes/GeminiBridge-5.2.md
 </task>
