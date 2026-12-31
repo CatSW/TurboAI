@@ -24,6 +24,7 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 - [GeminiBridge-3.3] `.turbo-ai/artifacts/gateway_classifier.py` (`1.0`): classificazione deterministica delle risposte nei `5` esiti del canale `G`, parsing rigoroso del bundle V3 e conversione in ZIP di staging, anteprime dei file; suite `ToolsTests/UnitTests/GatewayClassifier` (`25` test)
 - [GeminiBridge-3.4] `.turbo-ai/artifacts/gateway-bridge.py` (`1.0`): runner MitM a FSM esplicita con approvazione obbligatoria di ogni ZIP, context-request automatiche e fix-after-fail limitati, staging e log isolati, redazione dei segreti; opzioni `--config`, `--bundle`/`--prompt`, `--system-file`, `--staging-dir`, `--non-interactive`; suite `ToolsTests/UnitTests/GatewayBridge` (`19` test FSM)
 - [GeminiBridge-3.5] Wrapper `.turbo-ai/gateway-bridge.cmd` (UTF-8) e `4` test end-to-end offline (`GatewayBridge`: `23` test totali; suite `Gateway*`: `156` test)
+- [Fuori piano] Skill di canale `.turbo-ai/skills/A/turbo-core.md` (`1.1.0`): agente autonomo che esegue il ciclo dei task TurboAI, con transizioni di stato, staging e commit riservati all'utente
 
 ### Changed
 
@@ -32,6 +33,7 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 - [GeminiBridge-2.5] `.turbo-ai/artifacts/providers/gemini.py` (`1.1`): mappatura errori HTTP (`401`/`403` e `400` con `API_KEY_INVALID` -> `AuthError`, `429` -> `RateLimitError` con `Retry-After` intero ASCII >= 0, `408`/`5xx`/timeout/rete -> `TransientError`, altri -> `FatalError`), redazione e troncamento body a `500` caratteri, soppressione chaining (`from None`) e retry via `call_with_retry()` con `sleep` iniettabile; suite `ToolsTests/UnitTests/GatewayGemini` (`27` test totali)
 - [GeminiBridge-3.1] `process-zip-and-scripts-from-llm.py` (`1.10`): API importabile `process_zip_file()` con esito strutturato `ZipProcessResult`, flag `--zip`, `--log-file`, `--no-tolllm-log` e validazione ZIP rafforzata; senza flag invariato il flusso su `Downloads`; suite `ToolsTests/UnitTests/GatewayPipeline/test_process_zip_api.py` (`16` test)
 - [GeminiBridge-3.2] `process-from-llm.py` (`1.13`): API importabile `process_context_request()` con esito strutturato `ContextRequestResult`, flag `--request`, `--zip`, `--log-file`, `--no-tolllm-log` e delega ZIP con path esplicito; suite `ToolsTests/UnitTests/GatewayPipeline/test_process_from_llm_api.py` (`15` test)
+- [Fuori piano] `.turbo-ai/skills/AB/turbo-core.md` (`4.0.0`): routing dell'esecutore `A`/`B`/automatico, regole di costruzione del prompt delegato, contratto di esecuzione e handoff, revisione e chiusura sul canale `B`
 
 ## [1.5.4] - 2026-12-30
 
