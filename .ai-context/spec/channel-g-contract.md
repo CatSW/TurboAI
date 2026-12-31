@@ -1,9 +1,11 @@
 # Channel G Contract — Gateway, FSM MitM e Plugin Provider
 
-- Status: Drafted (TID `1.1`) · Scope: vendor-neutral (`channel = "G"`)
+- Status: Implemented (M2-M3, TID `3.6`; test solo offline) · Scope: vendor-neutral (`channel = "G"`)
 - Encoding: UTF-8 LF · Non-secret config only · No auto-commit / auto-advance
 
 ## 1. Codice canale e startup verificato
+
+Nota: rilevazione storica di M1 (`1.1`). Dal TID `1.2` `aaa-startup-llm-session.cmd` (v1.7) implementa la decisione sotto: su `G` watcher e `tail-watch` non partono.
 
 - Codice canale in `.ai-context/tai-state.json`: `G` (Gateway API, vendor-neutral).
 - File reali verificati sul repository (M1 discovery `1.1`):

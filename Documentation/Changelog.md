@@ -5,7 +5,7 @@ author: IK0VCK
 type: changelog
 product: Turbo-AI Tools
 license: MIT
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 # Changelog TurboAI
 
@@ -21,12 +21,17 @@ Redatto seguendo le convenzioni di [Keep a Changelog](https://keepachangelog.com
 - [GeminiBridge-2.2] `.turbo-ai/artifacts/gateway_config.py` (`1.0`) e `.turbo-ai/gateway-config.json` (non segreto, `free_tier_privacy_ack: false`): `load_gateway_config()` fail-fast (UTF-8 BOM, no chiavi duplicate/`NaN`/`Infinity`/sconosciute/segreti, validazione tipi e limiti senza esporre valori) e `get_api_key()` da variabile ambiente `api_key_env`; suite `ToolsTests/UnitTests/GatewayConfig` (`13` test)
 - [GeminiBridge-2.3] `.turbo-ai/artifacts/provider_loader.py` (`1.0`) e `.turbo-ai/artifacts/providers/mock.py` (`1.0`): caricamento dinamico via `importlib.util` (`tai_provider_<provider>` in `sys.modules`, ripristino su errore, redazione eccezioni) con `api_key=""` per `mock` e `get_api_key()` per gli altri provider; `MockProvider` in memoria basato su `config["mock_script"]`; suite `ToolsTests/UnitTests/GatewayProviders` (`18` test)
 - [GeminiBridge-2.4] `.turbo-ai/artifacts/providers/gemini.py` (solo stdlib, `urllib.request`): `GeminiProvider` e `create_provider()` per Gemini Interactions API stateless (`store: false`, header `x-goog-api-key`, `system_instruction` e `generation_config.thinking_level` opzionali, round-trip opaco `provider_steps`, obbligo `free_tier_privacy_ack: true`, parsing `status == "completed"`, `model_output` text e `usage`); test in `ToolsTests/UnitTests/GatewayGemini/test_gemini_payload.py`
+- [GeminiBridge-3.3] `.turbo-ai/artifacts/gateway_classifier.py` (`1.0`): classificazione deterministica delle risposte nei `5` esiti del canale `G`, parsing rigoroso del bundle V3 e conversione in ZIP di staging, anteprime dei file; suite `ToolsTests/UnitTests/GatewayClassifier` (`25` test)
+- [GeminiBridge-3.4] `.turbo-ai/artifacts/gateway-bridge.py` (`1.0`): runner MitM a FSM esplicita con approvazione obbligatoria di ogni ZIP, context-request automatiche e fix-after-fail limitati, staging e log isolati, redazione dei segreti; opzioni `--config`, `--bundle`/`--prompt`, `--system-file`, `--staging-dir`, `--non-interactive`; suite `ToolsTests/UnitTests/GatewayBridge` (`19` test FSM)
+- [GeminiBridge-3.5] Wrapper `.turbo-ai/gateway-bridge.cmd` (UTF-8) e `4` test end-to-end offline (`GatewayBridge`: `23` test totali; suite `Gateway*`: `156` test)
 
 ### Changed
 
 - [GeminiBridge-1.2] `aaa-startup-llm-session.cmd` (`1.7`): sul canale `G` non avvia `from-llm-watcher`, `tail-watch` né il banner `ToLlm.txt` (riattivabili con `--with-watchers` o `TAI_FORCE_WATCHERS=1`); test `StartupSkills` e `tai-state` estesi
 - [GeminiBridge-2.1] Emendato `.ai-context/spec/channel-g-contract.md`: aggiunti `provider_steps` in `ProviderRequest`/`ProviderResponse`, `retry_after_s` in `RateLimitError`, `thinking_level` opzionale e vincoli plugin `gemini` (`store: false`, `free_tier_privacy_ack: true`)
 - [GeminiBridge-2.5] `.turbo-ai/artifacts/providers/gemini.py` (`1.1`): mappatura errori HTTP (`401`/`403` e `400` con `API_KEY_INVALID` -> `AuthError`, `429` -> `RateLimitError` con `Retry-After` intero ASCII >= 0, `408`/`5xx`/timeout/rete -> `TransientError`, altri -> `FatalError`), redazione e troncamento body a `500` caratteri, soppressione chaining (`from None`) e retry via `call_with_retry()` con `sleep` iniettabile; suite `ToolsTests/UnitTests/GatewayGemini` (`27` test totali)
+- [GeminiBridge-3.1] `process-zip-and-scripts-from-llm.py` (`1.10`): API importabile `process_zip_file()` con esito strutturato `ZipProcessResult`, flag `--zip`, `--log-file`, `--no-tolllm-log` e validazione ZIP rafforzata; senza flag invariato il flusso su `Downloads`; suite `ToolsTests/UnitTests/GatewayPipeline/test_process_zip_api.py` (`16` test)
+- [GeminiBridge-3.2] `process-from-llm.py` (`1.13`): API importabile `process_context_request()` con esito strutturato `ContextRequestResult`, flag `--request`, `--zip`, `--log-file`, `--no-tolllm-log` e delega ZIP con path esplicito; suite `ToolsTests/UnitTests/GatewayPipeline/test_process_from_llm_api.py` (`15` test)
 
 ## [1.5.4] - 2026-12-30
 
