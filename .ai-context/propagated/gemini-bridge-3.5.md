@@ -1,0 +1,30 @@
+tid: 3.5
+## TO 3.6
+- File M3 (aggiunto): .turbo-ai/gateway-bridge.cmd
+- File M3 (aggiunto): .turbo-ai/artifacts/gateway-bridge.py
+- File M3 (aggiunto): .turbo-ai/artifacts/gateway_classifier.py
+- File M3 (modificato): .turbo-ai/artifacts/process-from-llm.py
+- File M3 (modificato): .turbo-ai/artifacts/process-zip-and-scripts-from-llm.py
+- File M3 (aggiunto): ToolsTests/UnitTests/GatewayBridge/__init__.py
+- File M3 (aggiunto): ToolsTests/UnitTests/GatewayBridge/test_gateway_bridge_fsm.py
+- File M3 (aggiunto): ToolsTests/UnitTests/GatewayBridge/test_gateway_bridge_e2e.py
+- File M3 (aggiunto): ToolsTests/UnitTests/GatewayClassifier/__init__.py
+- File M3 (aggiunto): ToolsTests/UnitTests/GatewayClassifier/test_gateway_classifier.py
+- File M3 (aggiunto): ToolsTests/UnitTests/GatewayPipeline/__init__.py
+- File M3 (aggiunto): ToolsTests/UnitTests/GatewayPipeline/test_process_from_llm_api.py
+- File M3 (aggiunto): ToolsTests/UnitTests/GatewayPipeline/test_process_zip_api.py
+- File M3 (modificato): .ai-context/Piano-Multi-Task.md
+- File M3 (modificato): .ai-context/tai-state.json
+- File M3 (aggiunto): .ai-context/propagated/gemini-bridge-3.1.md
+- File M3 (aggiunto): .ai-context/propagated/gemini-bridge-3.2.md
+- File M3 (aggiunto): .ai-context/propagated/gemini-bridge-3.3.md
+- File M3 (aggiunto): .ai-context/propagated/gemini-bridge-3.4.md
+- File M3 (aggiunto): .ai-context/propagated/gemini-bridge-3.5.md
+- Test verificati ToolsTests/UnitTests/GatewayApi: 19 pass
+- Test verificati ToolsTests/UnitTests/GatewayConfig: 13 pass
+- Test verificati ToolsTests/UnitTests/GatewayProviders: 18 pass
+- Test verificati ToolsTests/UnitTests/GatewayGemini: 27 pass
+- Test verificati ToolsTests/UnitTests/GatewayPipeline: 31 pass
+- Test verificati ToolsTests/UnitTests/GatewayClassifier: 25 pass
+- Test verificati ToolsTests/UnitTests/GatewayBridge: 23 pass
+- Totale test Gateway*: 156 pass (GatewayBridge = 19 FSM + 4 E2E)
