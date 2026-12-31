@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.1
+# Version 1.2
 r"""
 aistudio-rename.py
 Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
-Version 1.1
+Version 1.2
 
 Rinomina in sicurezza i download di Google AI Studio (Canale C):
 `ai_studio_code.<ext>` / `ai_studio_code (n).<ext>` con ext in py, txt, md,
@@ -27,6 +27,7 @@ Uso:
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import logging
 import os
 import re
@@ -84,9 +85,26 @@ def configure_utf8_stdio() -> None:
             stream.reconfigure(encoding="utf-8", errors="strict")
 
 
+def _load_downloads_path():
+    mod = sys.modules.get("downloads_path")
+    if mod is not None:
+        return mod
+    path = Path(__file__).resolve().parent / "downloads_path.py"
+    spec = importlib.util.spec_from_file_location("downloads_path", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Impossibile caricare downloads_path da {path}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["downloads_path"] = mod
+    try:
+        spec.loader.exec_module(mod)
+    except Exception:
+        sys.modules.pop("downloads_path", None)
+        raise
+    return mod
+
+
 def default_downloads() -> Path:
-    base = os.environ.get("USERPROFILE")
-    return (Path(base) if base else Path.home()) / "Downloads"
+    return _load_downloads_path().get_downloads_path()
 
 
 def is_candidate_name(name: str) -> bool:
@@ -278,7 +296,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     configure_utf8_stdio()
     parser = argparse.ArgumentParser(description="Auto-rename dei download AI Studio (Canale C).")
     parser.add_argument("--downloads", type=Path, default=None,
-                        help="cartella da esaminare (default: %%USERPROFILE%%\\Downloads)")
+                        help="cartella da esaminare (default: risolta via downloads_path.py)")
     parser.add_argument("--dry-run", action="store_true", help="mostra le azioni senza eseguirle")
     args = parser.parse_args(argv)
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 3.0
-# Last modified: 2026-12-01
+# Version 3.1
+# Last modified: 2026-12-31
 
 """Genera ls.txt (nella cartella Download) con l'elenco dei file rilevanti della repository.
 
@@ -11,9 +11,11 @@ Uso: list-files.py [target]   (senza argomenti mostra il menu interattivo)
 """
 
 import fnmatch
+import importlib.util
 import os
 import sys
 from datetime import datetime
+from pathlib import Path
 
 # --------------------------------------------------------------------------- #
 # Configurazione
@@ -72,42 +74,29 @@ def clear_screen():
 # Percorsi
 # --------------------------------------------------------------------------- #
 
+def _load_downloads_path():
+    mod = sys.modules.get("downloads_path")
+    if mod is not None:
+        return mod
+    path = Path(__file__).resolve().parent / "downloads_path.py"
+    spec = importlib.util.spec_from_file_location("downloads_path", path)
+    if spec is None or spec.loader is None:
+        raise ImportError("Impossibile caricare downloads_path da {}".format(path))
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["downloads_path"] = mod
+    try:
+        spec.loader.exec_module(mod)
+    except Exception:
+        sys.modules.pop("downloads_path", None)
+        raise
+    return mod
+
+
 def get_downloads_dir():
-    """Cartella Download dell'utente (Known Folder su Windows, ~/Downloads altrove)."""
-    if os.name == 'nt':
-        try:
-            import ctypes
-            from ctypes import wintypes
-
-            class GUID(ctypes.Structure):
-                _fields_ = [('Data1', wintypes.DWORD),
-                            ('Data2', wintypes.WORD),
-                            ('Data3', wintypes.WORD),
-                            ('Data4', ctypes.c_ubyte * 8)]
-
-            # FOLDERID_Downloads = {374DE290-123F-4565-9164-39C4925E467B}
-            folder_id = GUID(0x374DE290, 0x123F, 0x4565,
-                             (ctypes.c_ubyte * 8)(0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B))
-            path_ptr = ctypes.c_void_p()
-            shell32 = ctypes.windll.shell32
-            ole32 = ctypes.windll.ole32
-            shell32.SHGetKnownFolderPath.argtypes = [
-                ctypes.POINTER(GUID), wintypes.DWORD, wintypes.HANDLE,
-                ctypes.POINTER(ctypes.c_void_p)]
-            ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
-
-            if shell32.SHGetKnownFolderPath(ctypes.byref(folder_id), 0, None,
-                                            ctypes.byref(path_ptr)) == 0:
-                try:
-                    return ctypes.wstring_at(path_ptr.value)
-                finally:
-                    ole32.CoTaskMemFree(path_ptr)
-        except Exception:
-            pass  # fallback sotto
-
-    fallback = os.path.join(os.path.expanduser('~'), 'Downloads')
-    if os.path.isdir(fallback):
-        return fallback
+    """Cartella Download dell'utente (risolta via downloads_path.py)."""
+    path = Path(_load_downloads_path().get_downloads_path())
+    if path.is_dir():
+        return str(path)
     raise RuntimeError("Impossibile individuare la cartella Download dell'utente corrente.")
 
 
