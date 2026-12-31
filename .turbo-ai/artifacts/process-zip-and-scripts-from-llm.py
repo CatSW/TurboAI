@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.10
+# Version 1.11
 from __future__ import annotations
 
 import argparse
+import math
 import os
+import queue
 import shutil
+import signal
 import subprocess
 import sys
+import threading
+import time
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from downloads_path import get_downloads_path  # noqa: E402
@@ -26,11 +32,89 @@ def configure_utf8_stdio() -> None:
             stream.reconfigure(encoding="utf-8", errors="strict")
 
 
-def utf8_child_env() -> dict[str, str]:
+TIMEOUT_RETURNCODE = 124
+
+
+def _normalize_exclude_env(exclude_env: Iterable[str] | None) -> tuple[str, ...]:
+    if exclude_env is None:
+        return ()
+    if isinstance(exclude_env, (str, bytes)):
+        raise TypeError("exclude_env deve essere un iterabile di nomi variabili, non str/bytes.")
+    return tuple(name for name in exclude_env if isinstance(name, str) and name)
+
+
+def _validate_timeout_s(timeout_s: float | None) -> float | None:
+    if timeout_s is None:
+        return None
+    if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)):
+        raise ValueError("timeout_s non valido: atteso numero > 0 o None (bool non ammessi).")
+    val = float(timeout_s)
+    if not math.isfinite(val) or val <= 0.0:
+        raise ValueError("timeout_s non valido: atteso numero finito > 0 o None.")
+    return val
+
+
+def utf8_child_env(exclude_env: Iterable[str] | None = None) -> dict[str, str]:
     env = os.environ.copy()
+    excluded = _normalize_exclude_env(exclude_env)
+    if excluded:
+        if os.name == "nt":
+            excluded_upper = {name.upper() for name in excluded}
+            for key in [k for k in env if k.upper() in excluded_upper]:
+                env.pop(key, None)
+        else:
+            excluded_set = set(excluded)
+            for key in [k for k in env if k in excluded_set]:
+                env.pop(key, None)
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     return env
+
+
+def kill_process_tree(process: subprocess.Popen[Any], *, pgid: int | None = None) -> None:
+    """Termina l'intero albero di processi del sottoprocesso figlio (riusabile su timeout o Ctrl+C)."""
+    pid = getattr(process, "pid", None)
+    if os.name == "nt":
+        if isinstance(pid, int) and pid > 0:
+            try:
+                subprocess.run(
+                    ["taskkill", "/PID", str(pid), "/T", "/F"],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                    timeout=10,
+                )
+            except (OSError, subprocess.SubprocessError):
+                pass
+        try:
+            if process.poll() is None:
+                process.kill()
+        except OSError:
+            pass
+        return
+
+    target_pgid = pgid
+    if target_pgid is None and isinstance(pid, int) and pid > 0:
+        try:
+            target_pgid = os.getpgid(pid)
+        except OSError:
+            target_pgid = None
+    if target_pgid is not None and target_pgid > 0:
+        try:
+            my_pgid = os.getpgrp()
+        except OSError:
+            my_pgid = None
+        if target_pgid != my_pgid:
+            try:
+                os.killpg(target_pgid, signal.SIGKILL)
+            except OSError:
+                pass
+    try:
+        if process.poll() is None:
+            process.kill()
+    except OSError:
+        pass
 
 
 configure_utf8_stdio()
@@ -108,57 +192,166 @@ def run_and_capture(
     write_tolllm_log: bool = True,
     on_log: Callable[[str], None] | None = None,
     output_lines: list[str] | None = None,
+    exclude_env: Iterable[str] | None = None,
+    timeout_s: float | None = None,
+    stdin_devnull: bool = False,
 ) -> int:
     """Esegue cmd catturando sempre stdout/stderr in memoria (output_lines) e,
     se il logging su file e' abilitato, inoltra al target (log_file o TO_LLM_PATH)
-    prevenendo duplicazioni se lo script figlio scrive direttamente sul file."""
+    prevenendo duplicazioni se lo script figlio scrive direttamente sul file.
+
+    Guardrail opzionali (default invariati per AB/B/C):
+    - exclude_env: nomi di variabili d'ambiente da rimuovere dal processo figlio.
+    - timeout_s: timeout wall-clock in secondi; allo scadere termina l'intero albero
+      processi e ritorna TIMEOUT_RETURNCODE (124) con messaggio esplicito in output_lines.
+    - stdin_devnull: se True passa stdin=subprocess.DEVNULL al processo figlio.
+    """
+    eff_timeout = _validate_timeout_s(timeout_s)
+    eff_exclude = _normalize_exclude_env(exclude_env)
     target = _resolve_log_target(log_file, write_tolllm_log)
     pre_bytes = target.read_bytes() if (target is not None and target.exists()) else b""
     expected_size = len(pre_bytes)
     external_write = False
     captured: list[str] = []
-    env = utf8_child_env()
+    env = utf8_child_env(exclude_env=eff_exclude)
     env["TURBOAI_TO_LLM_MANAGED"] = "1"
+
+    def _handle_line(line: str) -> None:
+        nonlocal expected_size, external_write
+        captured.append(line)
+        if output_lines is not None:
+            output_lines.append(line)
+        print(line)
+        if on_log is not None:
+            on_log(line)
+        if target is not None:
+            try:
+                cur_size = target.stat().st_size if target.exists() else 0
+            except OSError:
+                cur_size = -1
+            if cur_size != expected_size:
+                external_write = True
+            if not external_write:
+                with target.open("a", encoding="utf-8", newline="\n") as f:
+                    f.write(line + "\n")
+                try:
+                    expected_size = target.stat().st_size
+                except OSError:
+                    external_write = True
 
     if target is not None:
         target.parent.mkdir(parents=True, exist_ok=True)
 
-    with subprocess.Popen(
-        cmd,
-        cwd=cwd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        bufsize=1,
-        env=env,
-    ) as process:
+    popen_kwargs: dict[str, Any] = {
+        "cwd": cwd,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.STDOUT,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "bufsize": 1,
+        "env": env,
+    }
+    if stdin_devnull:
+        popen_kwargs["stdin"] = subprocess.DEVNULL
+    if eff_timeout is not None:
+        if os.name == "nt":
+            popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        else:
+            popen_kwargs["start_new_session"] = True
+
+    process = subprocess.Popen(cmd, **popen_kwargs)
+    pgid: int | None = process.pid if (eff_timeout is not None and os.name != "nt") else None
+    timed_out = False
+    returncode = 1
+    reader: threading.Thread | None = None
+
+    try:
         assert process.stdout is not None
-        for raw_line in process.stdout:
-            line = raw_line.rstrip("\r\n")
-            captured.append(line)
-            if output_lines is not None:
-                output_lines.append(line)
-            print(line)
-            if on_log is not None:
-                on_log(line)
-            if target is not None:
+        if eff_timeout is None:
+            for raw_line in process.stdout:
+                _handle_line(raw_line.rstrip("\r\n"))
+            process.wait()
+            returncode = process.returncode if process.returncode is not None else 1
+        else:
+            line_queue: queue.Queue[str | None] = queue.Queue()
+
+            def _reader() -> None:
                 try:
-                    cur_size = target.stat().st_size if target.exists() else 0
-                except OSError:
-                    cur_size = -1
-                if cur_size != expected_size:
-                    external_write = True
-                if not external_write:
-                    with target.open("a", encoding="utf-8", newline="\n") as f:
-                        f.write(line + "\n")
+                    assert process.stdout is not None
+                    for raw_line in process.stdout:
+                        line_queue.put(raw_line.rstrip("\r\n"))
+                except (OSError, ValueError):
+                    pass
+                finally:
+                    line_queue.put(None)
+
+            reader = threading.Thread(target=_reader, daemon=True)
+            reader.start()
+            deadline = time.monotonic() + eff_timeout
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    timed_out = True
+                    break
+                try:
+                    item = line_queue.get(timeout=min(remaining, 0.2))
+                except queue.Empty:
+                    continue
+                if item is None:
+                    break
+                _handle_line(item)
+
+            if not timed_out:
+                remaining = max(0.0, deadline - time.monotonic())
+                try:
+                    process.wait(timeout=remaining)
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+                else:
+                    returncode = process.returncode if process.returncode is not None else 1
+
+            if timed_out:
+                kill_process_tree(process, pgid=pgid)
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
                     try:
-                        expected_size = target.stat().st_size
+                        process.kill()
                     except OSError:
-                        external_write = True
-        process.wait()
-        returncode = process.returncode
+                        pass
+                    try:
+                        process.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        pass
+                while True:
+                    try:
+                        extra = line_queue.get_nowait()
+                    except queue.Empty:
+                        break
+                    if extra is not None:
+                        _handle_line(extra)
+                timeout_msg = (
+                    f"TIMEOUT: esecuzione sottoprocesso interrotta dopo {eff_timeout:g}s; "
+                    "albero processi terminato."
+                )
+                _handle_line(timeout_msg)
+                returncode = TIMEOUT_RETURNCODE
+    except BaseException:
+        kill_process_tree(process, pgid=pgid)
+        try:
+            process.wait(timeout=5)
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+        raise
+    finally:
+        if reader is not None:
+            reader.join(timeout=1.5)
+        if process.stdout is not None and (reader is None or not reader.is_alive()):
+            try:
+                process.stdout.close()
+            except OSError:
+                pass
 
     if target is not None:
         if not external_write:
@@ -185,6 +378,9 @@ def invoke_llm_script(
     write_tolllm_log: bool = True,
     on_log: Callable[[str], None] | None = None,
     output_lines: list[str] | None = None,
+    exclude_env: Iterable[str] | None = None,
+    timeout_s: float | None = None,
+    stdin_devnull: bool = False,
 ) -> int:
     log(
         f"==> Esecuzione script LLM: {script.name}...",
@@ -203,6 +399,9 @@ def invoke_llm_script(
         write_tolllm_log=write_tolllm_log,
         on_log=on_log,
         output_lines=output_lines,
+        exclude_env=exclude_env,
+        timeout_s=timeout_s,
+        stdin_devnull=stdin_devnull,
     )
 
 
@@ -356,6 +555,9 @@ def process_zip_file(
     log_file: Path | None = None,
     write_tolllm_log: bool = True,
     on_log: Callable[[str], None] | None = None,
+    exclude_env: Iterable[str] | None = None,
+    timeout_s: float | None = None,
+    stdin_devnull: bool = False,
 ) -> ZipProcessResult:
     """
     Processa uno ZIP esplicito: verifica esistenza e leggibilita', archivia in
@@ -368,7 +570,14 @@ def process_zip_file(
     - write_tolllm_log=True e log_file fornito -> scrive solo su log_file
     - write_tolllm_log=True e log_file=None -> scrive su TO_LLM_PATH
     - write_tolllm_log=False -> nessuna scrittura su file (output_lines e on_log restano attivi)
+
+    Guardrail opzionali sottoprocesso (default invariati per AB/B/C):
+    - exclude_env: nomi di variabili d'ambiente escluse dal processo figlio.
+    - timeout_s: timeout wall-clock in secondi (su scadenza termina l'albero processi e ritorna 124).
+    - stdin_devnull: se True imposta stdin=subprocess.DEVNULL per il processo figlio.
     """
+    eff_timeout = _validate_timeout_s(timeout_s)
+    eff_exclude = _normalize_exclude_env(exclude_env)
     src_zip = Path(zip_path)
     eff_solution_root = (solution_root if solution_root is not None else SOLUTION_ROOT).resolve()
     eff_history_dir = (
@@ -531,6 +740,9 @@ def process_zip_file(
             write_tolllm_log=write_tolllm_log,
             on_log=on_log,
             output_lines=captured_output,
+            exclude_env=eff_exclude,
+            timeout_s=eff_timeout,
+            stdin_devnull=stdin_devnull,
         )
         if rc != 0:
             _log(f"==> {script_path.name} terminato con exit code {rc}.")
@@ -556,7 +768,7 @@ def process_zip_file(
         script_removed=script_removed,
         touched_count=touched,
         output_lines=captured_output,
-        error=(None if rc == 0 else f"Script terminato con exit code {rc}."),
+        error=(None if rc == 0 else (f"Script terminato per timeout dopo {eff_timeout:g}s (exit code {rc})." if (eff_timeout is not None and rc == TIMEOUT_RETURNCODE and any("TIMEOUT:" in line for line in captured_output)) else f"Script terminato con exit code {rc}.")),
     )
 
 
@@ -601,7 +813,7 @@ def main(argv: list[str] | None = None) -> int:
     if not orchestrated and log_target is not None:
         log_target.parent.mkdir(parents=True, exist_ok=True)
         log_target.write_text("", encoding="utf-8", newline="\n")
-    _log("=== process-zip-and-scripts-from-llm v1.10 (Python) ===")
+    _log("=== process-zip-and-scripts-from-llm v1.11 (Python) ===")
     _log(f"Esecuzione avviata: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     _log(f"Solution Root: {SOLUTION_ROOT}")
 

@@ -516,6 +516,227 @@ class TestProcessZipApi(unittest.TestCase):
         if sys.platform != "win32":
             self.assertFalse((fake_dl / "ToLlm.txt").exists())
 
+    @staticmethod
+    def _is_pid_alive(pid: int) -> bool:
+        if pid <= 0:
+            return False
+        if os.name == "nt":
+            try:
+                proc = subprocess.run(
+                    ["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    check=False,
+                    timeout=5,
+                )
+                return f'"{pid}"' in proc.stdout
+            except (OSError, subprocess.SubprocessError):
+                return False
+        proc_stat = Path(f"/proc/{pid}/stat")
+        if proc_stat.is_file():
+            try:
+                fields = proc_stat.read_text(encoding="utf-8").split()
+                if len(fields) >= 3 and fields[2] == "Z":
+                    return False
+            except OSError:
+                return False
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+
+    def test_exclude_env_hides_api_key_from_child_script(self) -> None:
+        script_body = (
+            "import os\n"
+            "print('HAS_KEY=' + str('GEMINI_API_KEY' in os.environ))\n"
+            "print('HAS_OTHER=' + str('KEEP_ME_VAR' in os.environ))\n"
+        ).encode("utf-8")
+        src_zip = make_zip(
+            self.downloads_dir / "FromLlm-env.zip",
+            [(".turbo-ai/temp/FromLlm-env.py", script_body, None, None)],
+        )
+        with mock.patch.dict(
+            os.environ,
+            {"GEMINI_API_KEY": "DUMMY_SECRET_42", "KEEP_ME_VAR": "visible"},
+            clear=False,
+        ):
+            res = self._run_silenced(
+                self.mod.process_zip_file,
+                src_zip,
+                solution_root=self.solution_root,
+                history_dir=self.history_dir,
+                write_tolllm_log=False,
+                exclude_env=("GEMINI_API_KEY",),
+            )
+            self.assertEqual(os.environ.get("GEMINI_API_KEY"), "DUMMY_SECRET_42")
+
+        self.assertTrue(res.ok)
+        self.assertIn("HAS_KEY=False", res.output_lines)
+        self.assertIn("HAS_OTHER=True", res.output_lines)
+
+    def test_utf8_child_env_case_insensitive_on_windows(self) -> None:
+        with (
+            mock.patch.object(self.mod.os, "name", "nt"),
+            mock.patch.dict(os.environ, {"gemini_api_key": "DUMMY_WIN_KEY", "SAFE_VAR": "ok"}, clear=True),
+        ):
+            child_env = self.mod.utf8_child_env(exclude_env=("GEMINI_API_KEY",))
+        self.assertNotIn("gemini_api_key", child_env)
+        self.assertEqual(child_env.get("SAFE_VAR"), "ok")
+        self.assertEqual(child_env.get("PYTHONUTF8"), "1")
+        self.assertEqual(child_env.get("PYTHONIOENCODING"), "utf-8")
+
+    def test_stdin_devnull_unblocks_input_call(self) -> None:
+        script_body = (
+            "try:\n"
+            "    input()\n"
+            "    print('UNEXPECTED_INPUT')\n"
+            "except EOFError:\n"
+            "    print('INPUT_EOF_HANDLED')\n"
+        ).encode("utf-8")
+        src_zip = make_zip(
+            self.downloads_dir / "FromLlm-stdin.zip",
+            [(".turbo-ai/temp/FromLlm-stdin.py", script_body, None, None)],
+        )
+        t0 = time.monotonic()
+        res = self._run_silenced(
+            self.mod.process_zip_file,
+            src_zip,
+            solution_root=self.solution_root,
+            history_dir=self.history_dir,
+            write_tolllm_log=False,
+            stdin_devnull=True,
+            timeout_s=10,
+        )
+        elapsed = time.monotonic() - t0
+        self.assertTrue(res.ok)
+        self.assertLess(elapsed, 5.0)
+        self.assertIn("INPUT_EOF_HANDLED", res.output_lines)
+        self.assertNotIn("UNEXPECTED_INPUT", res.output_lines)
+
+    def test_timeout_kills_process_tree_and_returns_nonzero_with_message(self) -> None:
+        pid_file = self.tmp / "grandchild.pid"
+        script_body = (
+            "import subprocess, sys, time\n"
+            "from pathlib import Path\n"
+            "gc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+            f"Path({str(pid_file)!r}).write_text(str(gc.pid), encoding='utf-8')\n"
+            "time.sleep(30)\n"
+        ).encode("utf-8")
+        src_zip = make_zip(
+            self.downloads_dir / "FromLlm-timeout-tree.zip",
+            [(".turbo-ai/temp/FromLlm-timeout-tree.py", script_body, None, None)],
+        )
+        t0 = time.monotonic()
+        res = self._run_silenced(
+            self.mod.process_zip_file,
+            src_zip,
+            solution_root=self.solution_root,
+            history_dir=self.history_dir,
+            write_tolllm_log=False,
+            stdin_devnull=True,
+            timeout_s=1.0,
+        )
+        elapsed = time.monotonic() - t0
+
+        self.assertFalse(res.ok)
+        self.assertEqual(res.returncode, self.mod.TIMEOUT_RETURNCODE)
+        self.assertLess(elapsed, 10.0)
+        self.assertTrue(any("TIMEOUT:" in line for line in res.output_lines))
+        self.assertIsNotNone(res.error)
+        self.assertTrue(res.script_removed)
+        self.assertFalse((self.solution_root / ".turbo-ai" / "temp" / "FromLlm-timeout-tree.py").exists())
+        self.assertTrue(pid_file.is_file(), "Il nipote non e' stato avviato prima del timeout")
+        gc_pid = int(pid_file.read_text(encoding="utf-8").strip())
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and self._is_pid_alive(gc_pid):
+            time.sleep(0.1)
+        self.assertFalse(self._is_pid_alive(gc_pid), f"Il processo nipote PID {gc_pid} e' rimasto vivo")
+
+    def test_timeout_silent_child_without_output(self) -> None:
+        script_body = b"import time\ntime.sleep(30)\n"
+        src_zip = make_zip(
+            self.downloads_dir / "FromLlm-silent.zip",
+            [(".turbo-ai/temp/FromLlm-silent.py", script_body, None, None)],
+        )
+        t0 = time.monotonic()
+        res = self._run_silenced(
+            self.mod.process_zip_file,
+            src_zip,
+            solution_root=self.solution_root,
+            history_dir=self.history_dir,
+            write_tolllm_log=False,
+            timeout_s=0.6,
+        )
+        elapsed = time.monotonic() - t0
+        self.assertFalse(res.ok)
+        self.assertEqual(res.returncode, self.mod.TIMEOUT_RETURNCODE)
+        self.assertLess(elapsed, 10.0)
+        self.assertTrue(any("TIMEOUT:" in line for line in res.output_lines))
+
+    def test_default_guardrail_parameters_keep_ab_b_c_behavior(self) -> None:
+        script_body = (
+            "import os\n"
+            "print('DEFAULT_HAS_KEY=' + str('GEMINI_API_KEY' in os.environ))\n"
+        ).encode("utf-8")
+        src_zip = make_zip(
+            self.downloads_dir / "FromLlm-defaults.zip",
+            [(".turbo-ai/temp/FromLlm-defaults.py", script_body, None, None)],
+        )
+        captured_kwargs: dict[str, object] = {}
+        real_popen = subprocess.Popen
+
+        def spy_popen(*args, **kwargs):
+            captured_kwargs.update(kwargs)
+            return real_popen(*args, **kwargs)
+
+        with (
+            mock.patch.dict(os.environ, {"GEMINI_API_KEY": "DUMMY_VISIBLE"}, clear=False),
+            mock.patch.object(self.mod.subprocess, "Popen", side_effect=spy_popen),
+        ):
+            res = self._run_silenced(
+                self.mod.process_zip_file,
+                src_zip,
+                solution_root=self.solution_root,
+                history_dir=self.history_dir,
+                write_tolllm_log=False,
+            )
+
+        self.assertTrue(res.ok)
+        self.assertIn("DEFAULT_HAS_KEY=True", res.output_lines)
+        self.assertNotIn("stdin", captured_kwargs)
+        self.assertNotIn("start_new_session", captured_kwargs)
+        self.assertNotIn("creationflags", captured_kwargs)
+
+    def test_invalid_timeout_and_exclude_env_raise(self) -> None:
+        src_zip = make_zip(
+            self.downloads_dir / "FromLlm-badarg.zip",
+            [("a.txt", b"ok", None, None)],
+        )
+        for bad_timeout in (0, -1, True, False, "10", float("nan"), float("inf")):
+            with self.subTest(timeout_s=bad_timeout):
+                with self.assertRaises(ValueError):
+                    self.mod.process_zip_file(
+                        src_zip,
+                        solution_root=self.solution_root,
+                        history_dir=self.history_dir,
+                        write_tolllm_log=False,
+                        timeout_s=bad_timeout,  # type: ignore[arg-type]
+                    )
+        with self.assertRaises(TypeError):
+            self.mod.process_zip_file(
+                src_zip,
+                solution_root=self.solution_root,
+                history_dir=self.history_dir,
+                write_tolllm_log=False,
+                exclude_env="GEMINI_API_KEY",  # type: ignore[arg-type]
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

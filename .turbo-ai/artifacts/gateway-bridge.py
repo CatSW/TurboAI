@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.1
+# Version 1.2
 """Runner/Bridge locale MitM per il canale G (FSM esplicita, redazione segreti, zero auto-commit)."""
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import argparse
 import contextlib
 import copy
 import importlib.util
+import inspect
 import io
 import os
 import re
@@ -166,6 +167,20 @@ def _collect_secrets(
     return tuple(sorted(found, key=len, reverse=True))
 
 
+def _filter_supported_kwargs(
+    fn: Callable[..., Any],
+    extra_kwargs: Mapping[str, Any],
+) -> dict[str, Any]:
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return {}
+    params = sig.parameters
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return dict(extra_kwargs)
+    return {k: v for k, v in extra_kwargs.items() if k in params}
+
+
 def _default_request_runner(
     request_path: Path,
     *,
@@ -173,6 +188,9 @@ def _default_request_runner(
     output_path: Path | None = None,
     log_file: Path | None = None,
     write_tolllm_log: bool = True,
+    exclude_env: Iterable[str] | None = None,
+    timeout_s: float | None = None,
+    stdin_devnull: bool = False,
 ) -> Any:
     mod = _load_local_module("tai_gw_bridge_process_from_llm", "process-from-llm.py")
     fn = getattr(mod, "process_context_request", None)
@@ -185,6 +203,9 @@ def _default_request_runner(
             output_path=output_path,
             log_file=log_file,
             write_tolllm_log=write_tolllm_log,
+            exclude_env=exclude_env,
+            timeout_s=timeout_s,
+            stdin_devnull=stdin_devnull,
         )
 
 
@@ -194,6 +215,9 @@ def _default_zip_runner(
     solution_root: Path | None = None,
     log_file: Path | None = None,
     write_tolllm_log: bool = True,
+    exclude_env: Iterable[str] | None = None,
+    timeout_s: float | None = None,
+    stdin_devnull: bool = False,
 ) -> Any:
     mod = _load_local_module(
         "tai_gw_bridge_process_zip",
@@ -208,6 +232,9 @@ def _default_zip_runner(
             solution_root=solution_root,
             log_file=log_file,
             write_tolllm_log=write_tolllm_log,
+            exclude_env=exclude_env,
+            timeout_s=timeout_s,
+            stdin_devnull=stdin_devnull,
         )
 
 
@@ -387,8 +414,8 @@ def run_bridge(
     - ``provider``: istanza con metodo ``send(ProviderRequest) -> ProviderResponse``
     - ``input_fn(prompt: str) -> str``
     - ``output_fn(message: str) -> None``
-    - ``request_runner(request_path, *, solution_root, output_path, log_file, write_tolllm_log)``
-    - ``zip_runner(zip_path, *, solution_root, log_file, write_tolllm_log)``
+    - ``request_runner(request_path, *, solution_root, output_path, log_file, write_tolllm_log, exclude_env, timeout_s, stdin_devnull)``
+    - ``zip_runner(zip_path, *, solution_root, log_file, write_tolllm_log, exclude_env, timeout_s, stdin_devnull)``
     - ``solution_root``: Path radice repository (default: SOLUTION_ROOT)
     - ``staging_dir``: Path isolato (mai dentro Downloads)
     - ``environ``: mapping variabili ambiente per lettura sicura della chiave
@@ -411,6 +438,22 @@ def run_bridge(
     max_consecutive_fix_attempts = int(config["max_consecutive_fix_attempts"])
     model_name = str(config["model"])
     timeout_s = int(config["http_timeout_s"])
+    raw_script_timeout = config.get("script_timeout_s", gateway_config.DEFAULT_SCRIPT_TIMEOUT_S)
+    if (
+        isinstance(raw_script_timeout, bool)
+        or not isinstance(raw_script_timeout, int)
+        or raw_script_timeout <= 0
+    ):
+        raise FatalError("Campo 'script_timeout_s' non valido: atteso int > 0 (bool non ammessi).")
+    raw_api_key_env = config.get("api_key_env")
+    excluded_env_vars: tuple[str, ...] = (
+        (raw_api_key_env,) if isinstance(raw_api_key_env, str) and raw_api_key_env else ()
+    )
+    runner_guardrails: dict[str, Any] = {
+        "exclude_env": excluded_env_vars,
+        "timeout_s": raw_script_timeout,
+        "stdin_devnull": True,
+    }
 
     def emit(msg: str) -> None:
         safe = redact_patterns(str(msg), eff_secrets)
@@ -443,7 +486,7 @@ def run_bridge(
     last_response_text = ""
     last_classification: ClassificationResult | None = None
 
-    emit(f"=== gateway-bridge v1.1 (provider={config.get('provider')}, model={model_name}) ===")
+    emit(f"=== gateway-bridge v1.2 (provider={config.get('provider')}, model={model_name}) ===")
     emit(f"Staging isolato: {eff_staging_dir}")
     emit(f"Log isolato    : {staging_log_path}")
 
@@ -591,12 +634,14 @@ def run_bridge(
             )
             pre_len = staging_log_path.stat().st_size if staging_log_path.exists() else 0
             try:
+                req_extra = _filter_supported_kwargs(eff_req_runner, runner_guardrails)
                 req_res = eff_req_runner(
                     req_path,
                     solution_root=eff_solution_root,
                     output_path=bundle_out,
                     log_file=staging_log_path,
                     write_tolllm_log=True,
+                    **req_extra,
                 )
             except Exception as exc:
                 _scrub_and_read_log_delta(staging_log_path, pre_len, eff_secrets)
@@ -766,11 +811,13 @@ def run_bridge(
             emit(f"==> Applicazione ZIP approvato: {staged_zip}")
             pre_len = staging_log_path.stat().st_size if staging_log_path.exists() else 0
             try:
+                zip_extra = _filter_supported_kwargs(eff_zip_runner, runner_guardrails)
                 zip_res = eff_zip_runner(
                     staged_zip,
                     solution_root=eff_solution_root,
                     log_file=staging_log_path,
                     write_tolllm_log=True,
+                    **zip_extra,
                 )
             except Exception as exc:
                 _scrub_and_read_log_delta(staging_log_path, pre_len, eff_secrets)

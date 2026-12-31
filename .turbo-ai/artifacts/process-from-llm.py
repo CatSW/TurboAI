@@ -1,22 +1,29 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.13
+# Version 1.14
 
 from __future__ import annotations
 
 import argparse
 import importlib.util
+import inspect
+import math
 import os
+import queue
 import re
 import shutil
+import signal
 import subprocess
 import sys
-from collections.abc import Callable
+import threading
+import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from downloads_path import get_downloads_path  # noqa: E402
@@ -32,11 +39,103 @@ def configure_utf8_stdio() -> None:
             stream.reconfigure(encoding="utf-8", errors="strict")
 
 
-def utf8_child_env() -> dict[str, str]:
+TIMEOUT_RETURNCODE = 124
+
+
+def _normalize_exclude_env(exclude_env: Iterable[str] | None) -> tuple[str, ...]:
+    if exclude_env is None:
+        return ()
+    if isinstance(exclude_env, (str, bytes)):
+        raise TypeError("exclude_env deve essere un iterabile di nomi variabili, non str/bytes.")
+    return tuple(name for name in exclude_env if isinstance(name, str) and name)
+
+
+def _validate_timeout_s(timeout_s: float | None) -> float | None:
+    if timeout_s is None:
+        return None
+    if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)):
+        raise ValueError("timeout_s non valido: atteso numero > 0 o None (bool non ammessi).")
+    val = float(timeout_s)
+    if not math.isfinite(val) or val <= 0.0:
+        raise ValueError("timeout_s non valido: atteso numero finito > 0 o None.")
+    return val
+
+
+def utf8_child_env(exclude_env: Iterable[str] | None = None) -> dict[str, str]:
     env = os.environ.copy()
+    excluded = _normalize_exclude_env(exclude_env)
+    if excluded:
+        if os.name == "nt":
+            excluded_upper = {name.upper() for name in excluded}
+            for key in [k for k in env if k.upper() in excluded_upper]:
+                env.pop(key, None)
+        else:
+            excluded_set = set(excluded)
+            for key in [k for k in env if k in excluded_set]:
+                env.pop(key, None)
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     return env
+
+
+def kill_process_tree(process: subprocess.Popen[Any], *, pgid: int | None = None) -> None:
+    """Termina l'intero albero di processi del sottoprocesso figlio (riusabile su timeout o Ctrl+C)."""
+    pid = getattr(process, "pid", None)
+    if os.name == "nt":
+        if isinstance(pid, int) and pid > 0:
+            try:
+                subprocess.run(
+                    ["taskkill", "/PID", str(pid), "/T", "/F"],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                    timeout=10,
+                )
+            except (OSError, subprocess.SubprocessError):
+                pass
+        try:
+            if process.poll() is None:
+                process.kill()
+        except OSError:
+            pass
+        return
+
+    target_pgid = pgid
+    if target_pgid is None and isinstance(pid, int) and pid > 0:
+        try:
+            target_pgid = os.getpgid(pid)
+        except OSError:
+            target_pgid = None
+    if target_pgid is not None and target_pgid > 0:
+        try:
+            my_pgid = os.getpgrp()
+        except OSError:
+            my_pgid = None
+        if target_pgid != my_pgid:
+            try:
+                os.killpg(target_pgid, signal.SIGKILL)
+            except OSError:
+                pass
+    try:
+        if process.poll() is None:
+            process.kill()
+    except OSError:
+        pass
+
+
+def _filter_supported_kwargs(
+    fn: Callable[..., Any],
+    extra_kwargs: dict[str, Any],
+) -> dict[str, Any]:
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return {}
+    params = sig.parameters
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return dict(extra_kwargs)
+    return {k: v for k, v in extra_kwargs.items() if k in params}
 
 
 def _parse_boolish(raw: str) -> bool | None:
@@ -295,23 +394,122 @@ def _run_bundler_subprocess(
     cwd: Path,
     env: dict[str, str],
     on_line: Callable[[str], None],
+    *,
+    timeout_s: float | None = None,
+    stdin_devnull: bool = False,
 ) -> int:
-    with subprocess.Popen(
-        cmd,
-        cwd=str(cwd),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        bufsize=1,
-        env=env,
-    ) as process:
+    eff_timeout = _validate_timeout_s(timeout_s)
+    popen_kwargs: dict[str, Any] = {
+        "cwd": str(cwd),
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.STDOUT,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "bufsize": 1,
+        "env": env,
+    }
+    if stdin_devnull:
+        popen_kwargs["stdin"] = subprocess.DEVNULL
+    if eff_timeout is not None:
+        if os.name == "nt":
+            popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        else:
+            popen_kwargs["start_new_session"] = True
+
+    process = subprocess.Popen(cmd, **popen_kwargs)
+    pgid: int | None = process.pid if (eff_timeout is not None and os.name != "nt") else None
+    timed_out = False
+    returncode = 1
+    reader: threading.Thread | None = None
+
+    try:
         assert process.stdout is not None
-        for raw_line in process.stdout:
-            on_line(raw_line.rstrip("\r\n"))
-        process.wait()
-        return process.returncode
+        if eff_timeout is None:
+            for raw_line in process.stdout:
+                on_line(raw_line.rstrip("\r\n"))
+            process.wait()
+            returncode = process.returncode if process.returncode is not None else 1
+        else:
+            line_queue: queue.Queue[str | None] = queue.Queue()
+
+            def _reader() -> None:
+                try:
+                    assert process.stdout is not None
+                    for raw_line in process.stdout:
+                        line_queue.put(raw_line.rstrip("\r\n"))
+                except (OSError, ValueError):
+                    pass
+                finally:
+                    line_queue.put(None)
+
+            reader = threading.Thread(target=_reader, daemon=True)
+            reader.start()
+            deadline = time.monotonic() + eff_timeout
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    timed_out = True
+                    break
+                try:
+                    item = line_queue.get(timeout=min(remaining, 0.2))
+                except queue.Empty:
+                    continue
+                if item is None:
+                    break
+                on_line(item)
+
+            if not timed_out:
+                remaining = max(0.0, deadline - time.monotonic())
+                try:
+                    process.wait(timeout=remaining)
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+                else:
+                    returncode = process.returncode if process.returncode is not None else 1
+
+            if timed_out:
+                kill_process_tree(process, pgid=pgid)
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    try:
+                        process.kill()
+                    except OSError:
+                        pass
+                    try:
+                        process.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        pass
+                while True:
+                    try:
+                        extra = line_queue.get_nowait()
+                    except queue.Empty:
+                        break
+                    if extra is not None:
+                        on_line(extra)
+                on_line(
+                    f"TIMEOUT: ContextBundler interrotto dopo {eff_timeout:g}s; "
+                    "albero processi terminato."
+                )
+                returncode = TIMEOUT_RETURNCODE
+    except BaseException:
+        kill_process_tree(process, pgid=pgid)
+        try:
+            process.wait(timeout=5)
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+        raise
+    finally:
+        if reader is not None:
+            reader.join(timeout=1.5)
+        if process.stdout is not None and (reader is None or not reader.is_alive()):
+            try:
+                process.stdout.close()
+            except OSError:
+                pass
+
+    return returncode
 
 
 def process_context_request(
@@ -323,9 +521,12 @@ def process_context_request(
     log_file: Path | None = None,
     write_tolllm_log: bool = True,
     bundler_exe: Path | None = None,
-    bundler_runner: Callable[[list[str], Path, dict[str, str], Callable[[str], None]], int] | None = None,
+    bundler_runner: Callable[..., int] | None = None,
     archive_request: bool = False,
     on_log: Callable[[str], None] | None = None,
+    exclude_env: Iterable[str] | None = None,
+    timeout_s: float | None = None,
+    stdin_devnull: bool = False,
 ) -> ContextRequestResult:
     """
     Elabora una context-request esplicita invocando ContextBundler.exe con il contratto CLI
@@ -339,7 +540,14 @@ def process_context_request(
     - write_tolllm_log=True e log_file fornito -> scrive solo su log_file
     - write_tolllm_log=True e log_file=None -> scrive su TO_LLM_PATH
     - write_tolllm_log=False -> nessuna scrittura su file (output_lines e on_log restano attivi)
+
+    Guardrail opzionali sottoprocesso (default invariati per AB/B/C):
+    - exclude_env: nomi di variabili d'ambiente escluse dal processo figlio.
+    - timeout_s: timeout wall-clock in secondi (su scadenza termina l'albero processi e ritorna 124).
+    - stdin_devnull: se True imposta stdin=subprocess.DEVNULL per il processo figlio.
     """
+    eff_timeout = _validate_timeout_s(timeout_s)
+    eff_exclude = _normalize_exclude_env(exclude_env)
     req_path = Path(request_path)
     eff_solution_root = (solution_root if solution_root is not None else SOLUTION_ROOT).resolve()
     eff_utility_root = (
@@ -403,12 +611,31 @@ def process_context_request(
         f"(request={req_path}, base64={to_base64}, source={base64_source})"
     )
 
-    runner = bundler_runner if bundler_runner is not None else _run_bundler_subprocess
-    env = utf8_child_env()
+    env = utf8_child_env(exclude_env=eff_exclude)
     req_resolved = req_path.resolve()
     error: str | None = None
     try:
-        returncode = int(runner(cmd, eff_utility_root, env, _emit_line))
+        if bundler_runner is None:
+            returncode = int(
+                _run_bundler_subprocess(
+                    cmd,
+                    eff_utility_root,
+                    env,
+                    _emit_line,
+                    timeout_s=eff_timeout,
+                    stdin_devnull=stdin_devnull,
+                )
+            )
+        else:
+            extra_kwargs = (
+                _filter_supported_kwargs(
+                    bundler_runner,
+                    {"timeout_s": eff_timeout, "stdin_devnull": stdin_devnull},
+                )
+                if (eff_timeout is not None or stdin_devnull)
+                else {}
+            )
+            returncode = int(bundler_runner(cmd, eff_utility_root, env, _emit_line, **extra_kwargs))
     except Exception as exc:
         error = str(exc)
         _log(f"ERRORE durante l'esecuzione di ContextBundler: {exc}")
@@ -444,7 +671,17 @@ def process_context_request(
             _log("==> Il file non è più presente (gestito da ContextBundler).")
 
     if error is None and returncode != 0:
-        error = f"ContextBundler terminato con exit code {returncode}."
+        if (
+            eff_timeout is not None
+            and returncode == TIMEOUT_RETURNCODE
+            and any("TIMEOUT:" in line for line in output_lines)
+        ):
+            error = (
+                f"ContextBundler terminato per timeout dopo {eff_timeout:g}s "
+                f"(exit code {returncode})."
+            )
+        else:
+            error = f"ContextBundler terminato con exit code {returncode}."
 
     return ContextRequestResult(
         ok=(returncode == 0 and error is None),
@@ -524,6 +761,9 @@ def run_process_zip_and_scripts(
     write_tolllm_log: bool = True,
     on_log: Callable[[str], None] | None = None,
     process_zip_script: Path | None = None,
+    exclude_env: Iterable[str] | None = None,
+    timeout_s: float | None = None,
+    stdin_devnull: bool = False,
 ) -> int:
     """
     Quando zip_path e' noto, carica process-zip-and-scripts-from-llm.py via importlib
@@ -547,6 +787,17 @@ def run_process_zip_and_scripts(
             process_zip_file = getattr(mod, "process_zip_file", None)
             if not callable(process_zip_file):
                 raise AttributeError(f"{target_script.name} non espone process_zip_file()")
+            eff_timeout = _validate_timeout_s(timeout_s)
+            eff_exclude = _normalize_exclude_env(exclude_env)
+            extra_kwargs: dict[str, Any] = {}
+            if eff_exclude:
+                extra_kwargs["exclude_env"] = eff_exclude
+            if eff_timeout is not None:
+                extra_kwargs["timeout_s"] = eff_timeout
+            if stdin_devnull:
+                extra_kwargs["stdin_devnull"] = True
+            if extra_kwargs:
+                extra_kwargs = _filter_supported_kwargs(process_zip_file, extra_kwargs)
             result = process_zip_file(
                 Path(zip_path),
                 solution_root=solution_root,
@@ -554,6 +805,7 @@ def run_process_zip_and_scripts(
                 log_file=log_file,
                 write_tolllm_log=write_tolllm_log,
                 on_log=on_log,
+                **extra_kwargs,
             )
             return int(result.returncode)
         except Exception as exc:
@@ -655,7 +907,7 @@ def main(argv: list[str] | None = None) -> int:
         log_target.parent.mkdir(parents=True, exist_ok=True)
         log_target.write_text("", encoding="utf-8", newline="\n")
 
-    _log("=== process-from-llm v1.13 - orchestratore unificato + FromC ===")
+    _log("=== process-from-llm v1.14 - orchestratore unificato + FromC ===")
     _log(f"Esecuzione avviata: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     _log(f"Solution Root : {SOLUTION_ROOT}")
     _log(f"Utility Root  : {UTILITY_ROOT}")

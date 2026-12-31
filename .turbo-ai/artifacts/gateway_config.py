@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.0
+# Version 1.1
 """Caricamento e validazione fail-fast della configurazione non segreta del gateway (canale G)."""
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from typing import Any
 from provider_api import AuthError, FatalError
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "gateway-config.json"
+DEFAULT_SCRIPT_TIMEOUT_S = 600
 
 _PROVIDER_RE = re.compile(r"[a-z0-9_-]+")
 _ENV_NAME_RE = re.compile(r"[A-Z_][A-Z0-9_]*")
@@ -32,7 +33,7 @@ _REQUIRED_KEYS = frozenset(
         "free_tier_privacy_ack",
     }
 )
-_OPTIONAL_KEYS = frozenset({"thinking_level"})
+_OPTIONAL_KEYS = frozenset({"thinking_level", "script_timeout_s"})
 _ALLOWED_KEYS = _REQUIRED_KEYS | _OPTIONAL_KEYS
 
 _NON_NEGATIVE_INT_KEYS = (
@@ -121,6 +122,16 @@ def _validate_config(data: Any) -> dict[str, Any]:
         if not isinstance(thinking_level, str) or _THINKING_LEVEL_RE.fullmatch(thinking_level) is None:
             raise FatalError("Campo 'thinking_level' non valido: atteso pattern ^[a-z]+$")
         validated["thinking_level"] = thinking_level
+
+    if "script_timeout_s" in data:
+        script_timeout_s = data["script_timeout_s"]
+        if not _is_strict_int(script_timeout_s) or script_timeout_s <= 0:
+            raise FatalError(
+                "Campo 'script_timeout_s' non valido: atteso int > 0 (bool non ammessi)"
+            )
+        validated["script_timeout_s"] = script_timeout_s
+    else:
+        validated["script_timeout_s"] = DEFAULT_SCRIPT_TIMEOUT_S
 
     return validated
 

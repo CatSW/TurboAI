@@ -196,12 +196,14 @@ class TestGatewayBridgeE2E(unittest.TestCase):
             staging_dir.mkdir(parents=True)
 
             secret_value = "TAI_DUMMY_SECRET_TOKEN_987654"
+            leaked_secret = "TAI_DUMMY_LEAKED_STDERR_654321"
             script1_rel = ".turbo-ai/temp/FromLlm-e2e-fail.py"
             script1_body = (
                 "import os\n"
                 "import sys\n"
                 "print('FIX_STDOUT_DIAG: verifica fallita')\n"
-                "tok = os.environ.get('TAI_E2E_FAKE_KEY', '')\n"
+                "print('FIX_API_KEY_PRESENT=' + str('TAI_E2E_FAKE_KEY' in os.environ))\n"
+                "tok = os.environ.get('TAI_E2E_STDERR_LEAK', '')\n"
                 "print(f'FIX_STDERR_DIAG: dettaglio errore secret={tok}', file=sys.stderr)\n"
                 "sys.exit(1)\n"
             )
@@ -232,7 +234,11 @@ class TestGatewayBridgeE2E(unittest.TestCase):
                 prompts.append(prompt)
                 return "A"
 
-            with mock.patch.dict(os.environ, {"TAI_E2E_FAKE_KEY": secret_value}, clear=False):
+            with mock.patch.dict(
+                os.environ,
+                {"TAI_E2E_FAKE_KEY": secret_value, "TAI_E2E_STDERR_LEAK": leaked_secret},
+                clear=False,
+            ):
                 result = gateway_bridge.run_bridge(
                     _make_config(max_consecutive_fix_attempts=2),
                     "Avvia flusso fix-after-fail",
@@ -242,6 +248,7 @@ class TestGatewayBridgeE2E(unittest.TestCase):
                     solution_root=solution_root,
                     staging_dir=staging_dir,
                     environ={"TAI_E2E_FAKE_KEY": secret_value},
+                    secrets=(leaked_secret,),
                 )
 
             self.assertTrue(result.ok, msg=f"result.error={result.error}")
@@ -272,17 +279,23 @@ class TestGatewayBridgeE2E(unittest.TestCase):
             self.assertIn("[AUTO FIX-AFTER-FAIL]", followup_text)
             self.assertIn("exit code 1", followup_text)
             self.assertIn("FIX_STDOUT_DIAG: verifica fallita", followup_text)
+            self.assertIn("FIX_API_KEY_PRESENT=False", followup_text)
             self.assertIn("FIX_STDERR_DIAG: dettaglio errore secret=[REDACTED]", followup_text)
             self.assertNotIn(secret_value, followup_text)
+            self.assertNotIn(leaked_secret, followup_text)
 
             # Verifica redazione anche in output console e ToLlm.txt di staging
             staging_log = staging_dir / "ToLlm.txt"
             log_text = staging_log.read_text(encoding="utf-8")
             self.assertIn("FIX_STDOUT_DIAG: verifica fallita", log_text)
+            self.assertIn("FIX_API_KEY_PRESENT=False", log_text)
             self.assertIn("FIX_STDERR_DIAG: dettaglio errore secret=[REDACTED]", log_text)
             self.assertIn("FIX_PASS: tentativo 2 ok", log_text)
             self.assertNotIn(secret_value, log_text)
-            self.assertNotIn(secret_value, "\n".join(outputs))
+            self.assertNotIn(leaked_secret, log_text)
+            joined_console = "\n".join(outputs)
+            self.assertNotIn(secret_value, joined_console)
+            self.assertNotIn(leaked_secret, joined_console)
 
             # Verifica file prodotti dal secondo ZIP e pulizia di entrambi gli script (T2.3)
             self.assertTrue((solution_root / "src" / "attempt2.txt").is_file())

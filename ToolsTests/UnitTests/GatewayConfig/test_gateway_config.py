@@ -63,6 +63,7 @@ class GatewayConfigTests(unittest.TestCase):
                 "http_timeout_s": 300,
                 "retry_max": 3,
                 "free_tier_privacy_ack": False,
+                "script_timeout_s": 600,
             },
         )
         for forbidden in ("api_key", "token", "secret", "password", "authorization"):
@@ -275,6 +276,31 @@ class GatewayConfigTests(unittest.TestCase):
 
         with self.assertRaises(provider_api.FatalError):
             gateway_config.get_api_key(_valid_payload(), "not-a-dict")  # type: ignore[arg-type]
+
+    def test_script_timeout_s_default_and_explicit_valid_values(self) -> None:
+        self.assertEqual(gateway_config.DEFAULT_SCRIPT_TIMEOUT_S, 600)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg_default = gateway_config.load_gateway_config(
+                self._write_json(tmpdir, _valid_payload())
+            )
+            self.assertEqual(cfg_default["script_timeout_s"], 600)
+
+            for valid in (1, 30, 600, 1800):
+                cfg_explicit = gateway_config.load_gateway_config(
+                    self._write_json(tmpdir, _valid_payload(script_timeout_s=valid))
+                )
+                with self.subTest(script_timeout_s=valid):
+                    self.assertEqual(cfg_explicit["script_timeout_s"], valid)
+
+    def test_script_timeout_s_invalid_values_rejected_without_leaking(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            for bad_value in (0, -1, -600, True, False, 1.5, "600", "SECRET_TIMEOUT", None):
+                cfg_path = self._write_json(tmpdir, _valid_payload(script_timeout_s=bad_value))
+                with self.subTest(script_timeout_s=bad_value):
+                    with self.assertRaises(provider_api.FatalError) as ctx:
+                        gateway_config.load_gateway_config(cfg_path)
+                    if isinstance(bad_value, str):
+                        self.assertNotIn(bad_value, str(ctx.exception))
 
 
 if __name__ == "__main__":

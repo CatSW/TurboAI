@@ -5,8 +5,10 @@ import importlib.util
 import io
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from contextlib import redirect_stderr, redirect_stdout
@@ -452,6 +454,216 @@ class TestProcessFromLlmApi(unittest.TestCase):
             self.assertNotEqual(dest1, dest2)
         finally:
             shutil.rmtree(outside_history, ignore_errors=True)
+
+    @staticmethod
+    def _is_pid_alive(pid: int) -> bool:
+        if pid <= 0:
+            return False
+        if os.name == "nt":
+            try:
+                proc = subprocess.run(
+                    ["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    check=False,
+                    timeout=5,
+                )
+                return f'"{pid}"' in proc.stdout
+            except (OSError, subprocess.SubprocessError):
+                return False
+        proc_stat = Path(f"/proc/{pid}/stat")
+        if proc_stat.is_file():
+            try:
+                fields = proc_stat.read_text(encoding="utf-8").split()
+                if len(fields) >= 3 and fields[2] == "Z":
+                    return False
+            except OSError:
+                return False
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+
+    def test_process_context_request_excludes_env_and_forwards_guardrails(self) -> None:
+        req = self.root / "context-request-guard.md"
+        req.write_text("# files needed for guard\n", encoding="utf-8", newline="\n")
+        captured: dict[str, object] = {}
+
+        def guard_runner(cmd, cwd, env, on_line, *, timeout_s=None, stdin_devnull=False):
+            captured["env"] = env
+            captured["timeout_s"] = timeout_s
+            captured["stdin_devnull"] = stdin_devnull
+            return 0
+
+        with mock.patch.dict(
+            os.environ,
+            {"GEMINI_API_KEY": "DUMMY_SECRET_99", "KEEP_VAR": "ok"},
+            clear=False,
+        ):
+            with redirect_stdout(io.StringIO()):
+                res = self.mod.process_context_request(
+                    req,
+                    solution_root=self.root,
+                    utility_root=self.utility,
+                    bundler_runner=guard_runner,
+                    write_tolllm_log=False,
+                    exclude_env=("GEMINI_API_KEY",),
+                    timeout_s=45,
+                    stdin_devnull=True,
+                )
+            self.assertEqual(os.environ.get("GEMINI_API_KEY"), "DUMMY_SECRET_99")
+
+        self.assertTrue(res.ok)
+        self.assertNotIn("GEMINI_API_KEY", captured["env"])
+        self.assertEqual(captured["env"]["KEEP_VAR"], "ok")
+        self.assertEqual(captured["env"]["PYTHONUTF8"], "1")
+        self.assertEqual(captured["timeout_s"], 45.0)
+        self.assertTrue(captured["stdin_devnull"])
+
+    def test_bundler_subprocess_stdin_devnull_and_env_exclusion(self) -> None:
+        code = (
+            "import os\n"
+            "print('KEY_PRESENT=' + str('GEMINI_API_KEY' in os.environ))\n"
+            "try:\n"
+            "    input()\n"
+            "    print('INPUT_UNEXPECTED')\n"
+            "except EOFError:\n"
+            "    print('INPUT_EOF')\n"
+        )
+        lines: list[str] = []
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "DUMMY_SECRET_77"}, clear=False):
+            env = self.mod.utf8_child_env(exclude_env=("GEMINI_API_KEY",))
+        t0 = time.monotonic()
+        rc = self.mod._run_bundler_subprocess(
+            [sys.executable, "-c", code],
+            self.utility,
+            env,
+            lines.append,
+            timeout_s=10,
+            stdin_devnull=True,
+        )
+        elapsed = time.monotonic() - t0
+        self.assertEqual(rc, 0)
+        self.assertLess(elapsed, 5.0)
+        self.assertIn("KEY_PRESENT=False", lines)
+        self.assertIn("INPUT_EOF", lines)
+
+    def test_bundler_subprocess_timeout_kills_process_tree(self) -> None:
+        pid_file = self.root / "bundler_gc.pid"
+        code = (
+            "import subprocess, sys, time\n"
+            "from pathlib import Path\n"
+            "gc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+            f"Path({str(pid_file)!r}).write_text(str(gc.pid), encoding='utf-8')\n"
+            "time.sleep(30)\n"
+        )
+        req = self.root / "context-request-timeout.md"
+        req.write_text("# files needed for timeout\n", encoding="utf-8", newline="\n")
+        fake_exe = self.utility / "artifacts" / "ContextBundler.exe"
+        fake_exe.parent.mkdir(parents=True, exist_ok=True)
+        fake_exe.write_bytes(b"")
+
+        real_popen = subprocess.Popen
+
+        def redirect_to_python(cmd, **kwargs):
+            if cmd and str(cmd[0]) == str(fake_exe):
+                return real_popen([sys.executable, "-c", code], **kwargs)
+            return real_popen(cmd, **kwargs)
+
+        t0 = time.monotonic()
+        with mock.patch.object(self.mod.subprocess, "Popen", side_effect=redirect_to_python):
+            with redirect_stdout(io.StringIO()):
+                res = self.mod.process_context_request(
+                    req,
+                    solution_root=self.root,
+                    utility_root=self.utility,
+                    bundler_exe=fake_exe,
+                    write_tolllm_log=False,
+                    timeout_s=1.0,
+                    stdin_devnull=True,
+                )
+        elapsed = time.monotonic() - t0
+
+        self.assertFalse(res.ok)
+        self.assertEqual(res.returncode, self.mod.TIMEOUT_RETURNCODE)
+        self.assertLess(elapsed, 10.0)
+        self.assertTrue(any("TIMEOUT:" in line for line in res.output_lines))
+        self.assertIn("timeout", (res.error or "").lower())
+        self.assertTrue(pid_file.is_file())
+        gc_pid = int(pid_file.read_text(encoding="utf-8").strip())
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and self._is_pid_alive(gc_pid):
+            time.sleep(0.1)
+        self.assertFalse(self._is_pid_alive(gc_pid), f"Nipote PID {gc_pid} ancora attivo")
+
+    def test_process_context_request_defaults_unchanged_for_other_channels(self) -> None:
+        req = self.root / "context-request-def.md"
+        req.write_text("# files needed for def\n", encoding="utf-8", newline="\n")
+        captured: dict[str, object] = {}
+
+        def legacy_runner(cmd, cwd, env, on_line):
+            captured["env"] = env
+            return 0
+
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "DUMMY_VISIBLE"}, clear=False):
+            with redirect_stdout(io.StringIO()):
+                res = self.mod.process_context_request(
+                    req,
+                    solution_root=self.root,
+                    utility_root=self.utility,
+                    bundler_runner=legacy_runner,
+                    write_tolllm_log=False,
+                )
+        self.assertTrue(res.ok)
+        self.assertEqual(captured["env"].get("GEMINI_API_KEY"), "DUMMY_VISIBLE")
+
+        # Verifica anche i flag passati a Popen senza parametri guardrail
+        popen_kwargs: dict[str, object] = {}
+        real_popen = subprocess.Popen
+
+        def spy_popen(cmd, **kwargs):
+            popen_kwargs.update(kwargs)
+            return real_popen(cmd, **kwargs)
+
+        with mock.patch.object(self.mod.subprocess, "Popen", side_effect=spy_popen):
+            rc = self.mod._run_bundler_subprocess(
+                [sys.executable, "-c", "print('ok')"],
+                self.utility,
+                self.mod.utf8_child_env(),
+                lambda _: None,
+            )
+        self.assertEqual(rc, 0)
+        self.assertNotIn("stdin", popen_kwargs)
+        self.assertNotIn("start_new_session", popen_kwargs)
+        self.assertNotIn("creationflags", popen_kwargs)
+
+    def test_process_context_request_invalid_timeout_and_exclude_env(self) -> None:
+        req = self.root / "context-request-bad.md"
+        req.write_text("# files needed for bad\n", encoding="utf-8", newline="\n")
+        for bad_timeout in (0, -2, True, False, "5", float("nan")):
+            with self.subTest(timeout_s=bad_timeout):
+                with self.assertRaises(ValueError):
+                    self.mod.process_context_request(
+                        req,
+                        solution_root=self.root,
+                        utility_root=self.utility,
+                        write_tolllm_log=False,
+                        timeout_s=bad_timeout,  # type: ignore[arg-type]
+                    )
+        with self.assertRaises(TypeError):
+            self.mod.process_context_request(
+                req,
+                solution_root=self.root,
+                utility_root=self.utility,
+                write_tolllm_log=False,
+                exclude_env="GEMINI_API_KEY",  # type: ignore[arg-type]
+            )
 
 
 if __name__ == "__main__":
