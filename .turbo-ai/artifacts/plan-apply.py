@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.8
+# Version 1.9
 """
 Validate and apply a plan change, then print the tai-state command to run next.
 
@@ -50,7 +50,7 @@ from typing import Dict, List, Optional, Tuple
 
 _HERE = Path(__file__).resolve().parent
 
-VERSION = "1.8"
+VERSION = "1.9"
 HANDOFF_REL = ".ai-context/temp/for-plan-updater.md"
 BACKUP_REL = ".ai-context/temp/plan-prev.md"
 TEMP_DIR_REL = ".ai-context/temp"
@@ -77,8 +77,6 @@ _RESERVED_ALIAS_DIRS = {
     "spec",
     "canale-a",
 }
-
-TO_LLM_PATH = Path(os.environ.get("TURBOAI_TOLLM_PATH") or (Path.home() / "Downloads" / "ToLlm.txt"))
 
 
 class ApplyError(Exception):
@@ -133,6 +131,16 @@ def _load_sibling(mod_name: str, file_name: str):
     sys.modules[mod_name] = mod
     spec.loader.exec_module(mod)
     return mod
+
+
+def _default_to_llm_path() -> Path:
+    env_path = os.environ.get("TURBOAI_TOLLM_PATH")
+    if env_path:
+        return Path(env_path)
+    return _load_sibling("downloads_path", "downloads_path.py").get_downloads_path() / "ToLlm.txt"
+
+
+TO_LLM_PATH = _default_to_llm_path()
 
 
 def _slugify_alias(alias: str) -> str:

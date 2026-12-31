@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 2.10
+# Version 2.11
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "2.10"
+VERSION = "2.11"
 
 
 def configure_utf8_stdio() -> None:
@@ -271,8 +271,6 @@ def resolve_changelog_path(
 
 
 configure_utf8_stdio()
-
-TO_LLM_PATH = Path.home() / "Downloads" / "ToLlm.txt"
 
 
 def log(msg: str) -> None:
@@ -576,6 +574,12 @@ def _load_sibling(mod_name: str, file_name: str, artefacts_root: Path):
     sys.modules[mod_name] = mod
     spec.loader.exec_module(mod)
     return mod
+
+
+TO_LLM_PATH = (
+    _load_sibling("downloads_path", "downloads_path.py", Path(__file__).resolve().parent).get_downloads_path()
+    / "ToLlm.txt"
+)
 
 
 def _label(path: Path, skills_root: Path) -> str:
@@ -895,6 +899,7 @@ def check_state_main() -> int:
 
 
 def main() -> int:
+    TO_LLM_PATH.parent.mkdir(parents=True, exist_ok=True)
     TO_LLM_PATH.write_text("", encoding="utf-8")
     log(f"Executing startup-llm-session v{VERSION}...")
 

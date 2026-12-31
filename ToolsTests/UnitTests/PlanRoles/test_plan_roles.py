@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Stefano Vesco (IK0VCK) - CatSW. All rights reserved.
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
-# Version 1.3
+# Version 1.4
 """Tests for plan-definer / plan-updater skills, the handoff manifest and plan-apply.py.
 
 Run: python -m unittest ToolsTests/UnitTests/PlanRoles/test_plan_roles.py   (or pytest)
@@ -35,7 +35,7 @@ def _find_root() -> Path:
 ROOT = _find_root()
 ART = ROOT / ".turbo-ai" / "artifacts"
 SKILLS = ROOT / ".turbo-ai" / "skills"
-TOOLS = ("plan-apply.py", "extract-next-task.py", "tai-state.py", "startup-llm-session.py", "propagated.py")
+TOOLS = ("plan-apply.py", "extract-next-task.py", "tai-state.py", "startup-llm-session.py", "propagated.py", "downloads_path.py")
 
 
 def _load(mod_name: str, file_name: str):
