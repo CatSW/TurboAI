@@ -649,7 +649,7 @@ Rollback: ripristinare `Documentation/Changelog.md`, `.ai-context/EXPERT_KB.md` 
 
 ---
 
-## M4 — Guardrail Free Tier, Audit No-Leak, E2E Mock, Smoke Test Reale, Taglio `1.6.0` e `TDM 1.5.3` [BOZZA]
+## M4 — Guardrail Free Tier, Audit No-Leak, E2E Mock, Smoke Test Reale, Taglio `1.6.0` e `TDM 1.5.3` [DETTAGLIATA]
 
 ### Definizione dei task di M4
 <task tid="4.0">
@@ -687,6 +687,234 @@ Intestazione: M4 — Guardrail Free Tier, Audit No-Leak, E2E Mock, Smoke Test Re
 - .turbo-ai/docs/TurboAI.md
 - Documentation/Changelog.md
 - .turbo-ai/Readme.md
+</task>
+
+### Delivery V3 senza hash e redazione non distruttiva
+<task tid="4.1">
+4.1 - Delivery V3 senza hash e redazione non distruttiva
+
+Objective: far si' che un payload V3 prodotto da un LLM arrivi al gate MitM e venga applicato byte per byte, senza alterazioni causate dalla redazione a pattern e senza obbligo di `bytes=`/`sha256=` lato modello.
+Risk: R3 · Dependencies: 4.0 · Doc impact: note
+
+Target Paths / Actions:
+- Se la sessione non e' su canale `G`, richiedere via `context-request` runtime `.turbo-ai/skills/G/turbo-core.md` (non elencato in `Extra Startup Files` per `turbo-core` §3.2).
+- Modificare `.turbo-ai/skills/G/turbo-core.md` (§6.3, §10; versione `1.0.0` -> `1.1.0`): il blocco file e' `<<<FILE path="...">>>` ... `<<<END FILE>>>`; il modello NON emette `bytes=` ne' `sha256=` (non affidabili via API senza esecuzione di codice). Il classificatore continua a verificarli se presenti. Allineare `.ai-context/spec/channel-g-contract.md` (§3).
+- Modificare `.turbo-ai/artifacts/provider_api.py`: separare la redazione letterale dei segreti noti (per contenuti: bundle iniziale, context bundle, messaggi utente, risposta del modello) dalla redazione a pattern (per log, errori, eccezioni e output degli script). Non rompere la firma esistente di `redact()` usata dai plugin/test esistenti.
+- Modificare `.turbo-ai/artifacts/gateway-bridge.py`: usare la sola redazione letterale sui contenuti e sull'anteprima MitM (l'utente approva esattamente cio' che viene applicato); mantenere i pattern su log, errori ed esiti.
+- Estendere i test (`ToolsTests/UnitTests/GatewayApi/test_provider_api.py` e `ToolsTests/UnitTests/GatewayBridge/test_gateway_bridge_e2e.py`):
+  - sorgente C# con `Authorization = new ...` e `Bearer token` in prosa resta identico nel bundle inviato e nel file applicato;
+  - payload V3 senza `bytes=`/`sha256=` arriva a `ZIP_DELIVERY_MITM` e viene applicato byte per byte;
+  - chiave API letterale passata come segreto resta sempre `[REDACTED]` (anche nei contenuti);
+  - payload V3 senza `<<<END FILE>>>` resta `AMBIGUOUS_FAIL_SAFE`.
+- Eseguire le suite `ToolsTests/UnitTests/Gateway*` (inclusi `GatewayApi`, `GatewayClassifier`, `GatewayBridge`).
+- Creare `.ai-context/doc-notes/GeminiBridge-4.1.md` (max 15 righe, prima riga `tid: 4.1`, formato D4).
+
+Acceptance criteria:
+- Nuovi test e tutte le suite `ToolsTests/UnitTests/Gateway*` verdi (zero rete).
+- `.turbo-ai/skills/G/turbo-core.md` (`1.1.0`) e `.ai-context/spec/channel-g-contract.md` coerenti; `gateway_classifier.py` continua a validare `bytes=`/`sha256=` quando presenti.
+- `.ai-context/doc-notes/GeminiBridge-4.1.md` conforme D4 e inclusa nello ZIP di chiusura.
+- PROPAGATE TO 4.2, 4.3, 4.4: nomi e firme esatte degli helper di redazione letterale vs pattern in `.turbo-ai/artifacts/provider_api.py`.
+
+Out of scope: rimozione del controllo `bytes=`/`sha256=` quando presenti in `gateway_classifier.py`; modifiche agli altri canali (`A`, `AB`, `B`, `C`); modifica di `.turbo-ai/gateway-config.json`.
+Rollback: `git restore` dei file modificati ed eliminazione di `.ai-context/doc-notes/GeminiBridge-4.1.md`.
+
+##### Extra Startup Files
+- .ai-context/spec/channel-g-contract.md
+- .turbo-ai/artifacts/provider_api.py
+- .turbo-ai/artifacts/gateway-bridge.py
+- .turbo-ai/artifacts/gateway_classifier.py
+- ToolsTests/UnitTests/GatewayApi/test_provider_api.py
+- ToolsTests/UnitTests/GatewayBridge/test_gateway_bridge_e2e.py
+</task>
+
+### Guardrail sui sottoprocessi: ambiente, stdin, timeout
+<task tid="4.2">
+4.2 - Guardrail sui sottoprocessi: ambiente, stdin, timeout
+
+Objective: impedire che gli script degli ZIP approvati e `ContextBundler` lanciati dal bridge `G` ricevano la API key, restino bloccati su `stdin` o superino il timeout configurato, mantenendo invariati i default per gli altri canali (`AB`, `B`, `C`).
+Risk: R3 · Dependencies: 4.1 · Doc impact: note
+
+Target Paths / Actions:
+- Modificare `.turbo-ai/artifacts/process-zip-and-scripts-from-llm.py` e `.turbo-ai/artifacts/process-from-llm.py`: aggiungere parametri opzionali per escludere variabili d'ambiente dal processo figlio, impostare un timeout e usare `stdin=DEVNULL` quando invocati dal bridge. I default quando invocati da watcher o CLI senza flag restano invariati per `AB`, `B`, `C`.
+- Gestione timeout: terminare l'intero albero dei processi (`taskkill /T /F` su Windows; terminazione sicura dell'albero anche se il figlio non produce output); restituire returncode diverso da `0` e messaggio esplicito in `output_lines` (cosi' lo script entra nel ciclo `fix-after-fail`).
+- Modificare `.turbo-ai/artifacts/gateway_config.py`: aggiungere chiave facoltativa `script_timeout_s` (`int > 0`, bool rifiutato come int, default `600`). Aggiornare `.turbo-ai/gateway-config.json` solo se necessario (mantenendo `free_tier_privacy_ack: false` e zero segreti).
+- Modificare `.turbo-ai/artifacts/gateway-bridge.py`: passare il nome della variabile in `config["api_key_env"]` come variabile esclusa dall'ambiente figlio, il timeout `script_timeout_s` e `stdin=DEVNULL` ai runner (`process_zip_file` / `process_context_request`).
+- Estendere i test (`ToolsTests/UnitTests/GatewayPipeline/test_process_zip_api.py`, `ToolsTests/UnitTests/GatewayPipeline/test_process_from_llm_api.py`, `ToolsTests/UnitTests/GatewayConfig/test_gateway_config.py`):
+  - lo script figlio non vede la variabile esclusa (`api_key_env`);
+  - uno script che chiama `input()` termina invece di restare appeso;
+  - uno script che dorme generando un sottoprocesso nipote viene ucciso allo scadere del timeout e ritorna exit non-zero;
+  - validazione `script_timeout_s` (default `600`, rifiuto `0`, negativi, stringhe e `bool`);
+  - default invariati per gli altri canali (`AB`, `B`, `C`).
+- Eseguire tutte le suite `ToolsTests/UnitTests/Gateway*`.
+- Creare `.ai-context/doc-notes/GeminiBridge-4.2.md` (max 15 righe, prima riga `tid: 4.2`, formato D4).
+
+Acceptance criteria:
+- Tutte le suite `ToolsTests/UnitTests/Gateway*` verdi (zero rete).
+- Nessuna chiave in `api_key_env` ereditata dagli script figlio o da `ContextBundler` quando lanciati dal bridge.
+- `.turbo-ai/gateway-config.json` resta con `free_tier_privacy_ack: false` e zero segreti.
+- `.ai-context/doc-notes/GeminiBridge-4.2.md` conforme D4 e inclusa nello ZIP di chiusura.
+- PROPAGATE TO 4.3, 4.4: nomi/firme esatte dei parametri di esclusione env, timeout e `stdin` in `process-zip-and-scripts-from-llm.py` e `process-from-llm.py`, eventuale helper tree-kill riusabile su `Ctrl+C`, e nome/default di `script_timeout_s` in `gateway_config.py`.
+
+Out of scope: sandbox OS contro script ostili (il gate MitM resta la difesa primaria); modifiche a `ContextBundler.exe` o agli altri canali.
+Rollback: `git restore` dei file modificati ed eliminazione di `.ai-context/doc-notes/GeminiBridge-4.2.md`.
+
+##### Extra Startup Files
+- .turbo-ai/artifacts/process-zip-and-scripts-from-llm.py
+- .turbo-ai/artifacts/process-from-llm.py
+- .turbo-ai/artifacts/gateway-bridge.py
+- .turbo-ai/artifacts/gateway_config.py
+- .turbo-ai/gateway-config.json
+- ToolsTests/UnitTests/GatewayPipeline/test_process_zip_api.py
+- ToolsTests/UnitTests/GatewayPipeline/test_process_from_llm_api.py
+- ToolsTests/UnitTests/GatewayConfig/test_gateway_config.py
+</task>
+
+### Gate MitM sulle context-request sensibili
+<task tid="4.3">
+4.3 - Gate MitM sulle context-request sensibili
+
+Objective: impedire che file potenzialmente sensibili o segnalati da `ContextBundler` siano inviati al provider senza approvazione esplicita dell'utente.
+Risk: R3 · Dependencies: 4.2 · Doc impact: note
+
+Target Paths / Actions:
+- Discovery obbligatoria (non dedurre il formato): eseguire `.turbo-ai/artifacts/ContextBundler.exe` su un bundle di prova isolato contenente un segreto finto e una entry esclusa (invocazione verificata in `3.2`: `<rootPath> <inputFile.md> [outputFile.md] [--stdout] [--base64]`, nessun `--request`; `--help` esce con `1`), registrando il formato esatto delle righe `# SecretWarnings` e `# ExcludedEntries` e l'exit code reale (storicamente exit `2` con entry escluse in `1.6.0`).
+- Modificare `.turbo-ai/artifacts/gateway-bridge.py` (rispettando gli exit code M3: `0` ok/stop pulito, `1` errore, `2` config, `3` ambiguo, `4` limite raggiunto):
+  - prima di `ContextBundler`, controllare ogni path richiesto nella `context-request`: se e' `.env`, `.env.*`, `secrets.json`, `appsettings*.json`, `*.pfx`, `*.pem`, `*.key`, si trova sotto `.git/` oppure e' ignorato da git (`git check-ignore`), fermare il flusso con gate `[A]pprova / [I]nterrompi`;
+  - se `git` e' assente o restituisce errore, trattare il path come sensibile (fail-closed);
+  - dopo `ContextBundler`, se l'header del bundle riporta `# SecretWarnings`, fermare il flusso con lo stesso gate `[A]pprova / [I]nterrompi` prima dell'invio al provider (mostrare solo path e avvisi, **mai** i valori dei segreti);
+  - con `--non-interactive`: uscita pulita senza inviare il bundle al provider.
+- Allineare `.ai-context/spec/channel-g-contract.md` (§2, §3, §7) documentando il gate MitM sulle `context-request` sensibili.
+- Estendere `ToolsTests/UnitTests/GatewayBridge/test_gateway_bridge_fsm.py` con un caso per ogni ramo (denylist pattern, `.git/`, `git check-ignore`, `git` assente/errore, `# SecretWarnings` post-bundler, `--non-interactive`, e richiesta innocua che resta automatica).
+- Eseguire tutte le suite `ToolsTests/UnitTests/Gateway*`.
+- Creare `.ai-context/doc-notes/GeminiBridge-4.3.md` (max 15 righe, prima riga `tid: 4.3`, formato D4).
+
+Acceptance criteria:
+- Formato reale di `# SecretWarnings`, `# ExcludedEntries` ed exit code verificato su `ContextBundler.exe` installato.
+- Tutte le suite `ToolsTests/UnitTests/Gateway*` verdi (zero rete).
+- Nessun valore di segreto stampato nel prompt MitM o nei log.
+- `.ai-context/doc-notes/GeminiBridge-4.3.md` conforme D4 e inclusa nello ZIP di chiusura.
+- PROPAGATE TO 4.4: formato reale verificato di `# SecretWarnings`/`# ExcludedEntries` ed exit code di `ContextBundler.exe`, eventuali helper/exit code introdotti in `gateway-bridge.py` per il gate sensibile.
+
+Out of scope: scrivere un secret scanner proprio; modificare `ContextBundler.exe`; modifiche ad altri canali.
+Rollback: `git restore` dei file modificati ed eliminazione di `.ai-context/doc-notes/GeminiBridge-4.3.md`.
+
+##### Extra Startup Files
+- .ai-context/spec/channel-g-contract.md
+- .turbo-ai/artifacts/gateway-bridge.py
+- .turbo-ai/artifacts/gateway_classifier.py
+- .turbo-ai/artifacts/process-from-llm.py
+- ToolsTests/UnitTests/GatewayBridge/test_gateway_bridge_fsm.py
+</task>
+
+### Ctrl+C, pulizia dello staging e avviso privacy
+<task tid="4.4">
+4.4 - Ctrl+C, pulizia dello staging e avviso privacy
+
+Objective: garantire che `Ctrl+C` in qualsiasi fase chiuda il bridge in modo pulito, che lo staging non accumuli sorgenti/bundle residui e che l'avviso privacy free tier sia sempre visibile con `provider=gemini`.
+Risk: R2 · Dependencies: 4.3 · Doc impact: note
+
+Target Paths / Actions:
+- Modificare `.turbo-ai/artifacts/gateway-bridge.py` (staging sempre isolato fuori da `Downloads`; nessun `advance`, `commit` o `push` automatico):
+  - `KeyboardInterrupt` durante `provider.send`: registrare `user_interrupt` e terminare con exit `0`;
+  - `KeyboardInterrupt` durante `ContextBundler` o esecuzione script: terminare l'intero albero dei processi (riusando l'helper di `4.2`), terminare con exit `1` e avvisare esplicitamente che il repository puo' essere stato modificato in parte; lo script estratto in `.turbo-ai/temp/` resta rimosso dal blocco `finally` esistente (`T2.3`);
+  - pulizia a fine sessione: rimuovere dallo staging i soli file creati dalla run (bundle, context-request e ZIP); conservare sempre il transcript `ToLlm.txt` (redatto) e, con `--non-interactive`, lo ZIP non applicato; **non** rimuovere mai file preesistenti in una `--staging-dir` fornita dall'utente;
+  - avviso privacy all'avvio: con `provider == "gemini"`, stampare un avviso chiaro ricordando che sul free tier prompt, codice e risposte possono essere usati dal provider e di non inviare dati riservati.
+- Estendere `ToolsTests/UnitTests/GatewayBridge/test_gateway_bridge_fsm.py`:
+  - `KeyboardInterrupt` in ciascuna delle tre fasi (`provider.send`, `ContextBundler`, esecuzione script);
+  - verifica residui in `--staging-dir` (file run puliti, `ToLlm.txt` conservato, ZIP conservato in `--non-interactive`, file preesistenti intatti);
+  - verifica presenza avviso privacy con `provider="gemini"`;
+  - verifica assenza della chiave nel transcript redatto.
+- Eseguire tutte le suite `ToolsTests/UnitTests/Gateway*`.
+- Creare `.ai-context/doc-notes/GeminiBridge-4.4.md` (max 15 righe, prima riga `tid: 4.4`, formato D4).
+
+Acceptance criteria:
+- Tutte le suite `ToolsTests/UnitTests/Gateway*` verdi (zero rete).
+- File preesistenti in `--staging-dir` mai eliminati; transcript `ToLlm.txt` sempre conservato e privo di chiavi.
+- `.ai-context/doc-notes/GeminiBridge-4.4.md` conforme D4 e inclusa nello ZIP di chiusura.
+- PROPAGATE TO 4.5, 4.6: exit code effettivi su `Ctrl+C`, regole finali di cleanup staging e testo sintetico dell'avviso privacy di `gateway-bridge.py`.
+
+Out of scope: cancellazione automatica dei transcript; modifica di `.turbo-ai/gateway-config.json`.
+Rollback: `git restore` dei file modificati ed eliminazione di `.ai-context/doc-notes/GeminiBridge-4.4.md`.
+
+##### Extra Startup Files
+- .turbo-ai/artifacts/gateway-bridge.py
+- .turbo-ai/artifacts/process-zip-and-scripts-from-llm.py
+- .turbo-ai/artifacts/process-from-llm.py
+- ToolsTests/UnitTests/GatewayBridge/test_gateway_bridge_fsm.py
+</task>
+
+### Smoke test reale Gemini free tier (lato utente)
+<task tid="4.5">
+4.5 - Smoke test reale Gemini free tier (lato utente)
+
+Objective: verificare end-to-end il ciclo reale del canale `G` con il modello configurato (`gemini-helium`) e registrare gli esiti senza esporre la API key in chat o nel repository.
+Risk: R2 · Dependencies: 4.4 · Doc impact: note
+
+Target Paths / Actions:
+- Se utile come riferimento, richiedere via `context-request` runtime `.turbo-ai/skills/G/turbo-core.md` (non elencato in `Extra Startup Files` per `turbo-core` §3.2).
+- Verificare con `git check-ignore .ai-context/temp/smoke/` che `.ai-context/temp/smoke/` sia ignorata da Git, quindi preparare in quella cartella una copia locale di `.turbo-ai/gateway-config.json` (`model: gemini-helium`, `thinking_level: high`, `http_timeout_s: 300`, `api_key_env: GEMINI_API_KEY`, Interactions API stateless `store: false`): l'utente imposta manualmente `free_tier_privacy_ack: true` sulla sola copia locale (il file versionato `.turbo-ai/gateway-config.json` resta **tassativamente** `free_tier_privacy_ack: false`).
+- Fornire i comandi guidati da eseguire da `.turbo-ai` (verificando i path relativi esatti rispetto a `cwd = .turbo-ai`): `.\gateway-bridge.cmd --config ..\.ai-context\temp\smoke\gateway-config.json --system-file skills\G\turbo-core.md --prompt "<prompt innocuo>"`. La API key resta solo nella variabile d'ambiente locale dell'utente (`GEMINI_API_KEY`), mai in chat, repo o file.
+- Eseguire e raccogliere gli esiti dei 5 scenari controllati (nessun dato riservato):
+  1. risposta solo testo (`TEXT_ONLY_STOP`);
+  2. `context-request` su un file innocuo (`CONTEXT_REQUEST_AUTO`);
+  3. delivery V3 senza hash che crea `.ai-context/temp/smoke/out.txt` (approvazione `[A]`);
+  4. rifiuto `[R]` con nota di feedback;
+  5. domanda esplicita del modello (`USER_QUESTION_STOP`).
+- Un eventuale difetto fuori scope segue il flusso deviazione / `bug-hunter-killer`: non correggere codice in questo task.
+- Creare `.ai-context/doc-notes/GeminiBridge-4.5.md` (max 15 righe, prima riga `tid: 4.5`, formato D4).
+
+Acceptance criteria:
+- Esito, exit code ed eventuali anomalie registrati per ciascuno dei 5 scenari; nessuna API key presente nel transcript `ToLlm.txt` ne' nel repository.
+- `.turbo-ai/gateway-config.json` versionato invariato (`free_tier_privacy_ack: false`).
+- `.ai-context/doc-notes/GeminiBridge-4.5.md` conforme D4 e inclusa nello ZIP di chiusura.
+- PROPAGATE TO 4.6: modello effettivamente usato, esito ed exit code per ogni scenario, limiti osservati e conferma assenza chiavi nel transcript.
+
+Out of scope: modifiche al codice sorgente; test di altri provider; commit di file sotto `.ai-context/temp/smoke/`.
+Rollback: eliminare `.ai-context/temp/smoke/` e `.ai-context/doc-notes/GeminiBridge-4.5.md`.
+
+##### Extra Startup Files
+- .turbo-ai/gateway-config.json
+- .turbo-ai/gateway-bridge.cmd
+</task>
+
+### Documentazione, TDM 1.5.3 e taglio TurboAI 1.6.0
+<task tid="4.6">
+4.6 - Documentazione, TDM 1.5.3 e taglio TurboAI 1.6.0
+
+Objective: consolidare tutta la documentazione di `GeminiBridge` (e le skill `A`/`AB` fuori piano), avanzare il TDM a `1.5.3`, tagliare la release `TurboAI 1.6.0`, archiviare le doc-notes consumate e verificare la regressione completa `ToolsTests/`.
+Risk: R2 · Dependencies: 4.5 · Doc impact: none
+
+Target Paths / Actions:
+- Richiedere via `context-request` runtime `.turbo-ai/skills/A/turbo-core.md` e `.turbo-ai/skills/AB/turbo-core.md` per confermare dettagli esatti (non elencati in `Extra Startup Files` per `turbo-core` §3.2).
+- Aggiornare `.turbo-ai/docs/TurboAI.md` portando `TDM-version` a `1.5.3`: documentare canale `G` (Gateway), plugin provider (`gemini` / `mock`), gestione API key e redazione letterale vs pattern, ciclo MitM, delivery V3 senza hash, gate `context-request` sensibili, timeout/esclusione env sottoprocessi, `Ctrl+C`/cleanup staging, vincoli free tier, flag `--with-watchers` / `TAI_FORCE_WATCHERS=1`, oltre al canale `A` (`skills/A/turbo-core.md` `1.1.0`) e alla ridefinizione del canale `AB` (`4.0.0`).
+- Consolidare `Documentation/Changelog.md`: promuovere `## [Unreleased]` in `## [1.6.0]` (con data release), includendo le voci di `M1`-`M4` e conservando le voci `[Fuori piano]` per le skill `A` (`1.1.0`) e `AB` (`4.0.0`), senza alterare le release storiche. (In TurboAI vige l'override di `SOLUTION_GOVERNANCE.md` su `plan-executor` §4.)
+- Aggiornare `.turbo-ai/Readme.md`: impostare `versione-turbo-ai: 1.6.0` nel front-matter (eliminando `-alpha`, coerente con `Documentation/Changelog.md`) e descrivere brevemente `gateway-bridge.cmd`, canale `G` e avvio `--with-watchers`/`TAI_FORCE_WATCHERS=1`.
+- Co-evolvere `.ai-context/EXPERT_KB.md`: allineare versioni (`TDM 1.5.3`, `1.6.0`), moduli, canali (`A`, `AB`, `B`, `C`, `G`), conteggi test aggiornati, esiti smoke test (ereditati da `4.5`), known issues risolte in `M4` (§5) e marker `expert-kb-baseline`.
+- Spostare in `.ai-context/doc-notes/processed/` (includendo gli spostamenti in Git) le sole doc-notes lette come input (`GeminiBridge-1.1.md`, `1.2.md`, `1.3.md`, `4.1.md`, `4.2.md`, `4.3.md`, `4.4.md`, `4.5.md`).
+- Eseguire la regressione completa `ToolsTests/` (suite `unittest` Python; `ToolsTests/skill-verification` restano test LLM manuali) e registrare l'esito in `ToLlm.txt`. Verificare che `.turbo-ai/gateway-config.json` abbia ancora `free_tier_privacy_ack: false` e zero segreti tracciati.
+
+Acceptance criteria:
+- `.turbo-ai/docs/TurboAI.md` (`TDM-version: 1.5.3`), `Documentation/Changelog.md` (`## [1.6.0]`), `.turbo-ai/Readme.md` (`versione-turbo-ai: 1.6.0`) ed `.ai-context/EXPERT_KB.md` coerenti tra loro e con il codice reale.
+- Tutte le 8 doc-notes di input archiviate in `.ai-context/doc-notes/processed/`; nessuna nota persa o rimasta duplicata.
+- Regressione completa `ToolsTests/` verde; `.turbo-ai/gateway-config.json` ancora con `free_tier_privacy_ack: false` e zero segreti tracciati; `Tools/TAIGUI/` non toccato.
+
+Out of scope: nuove funzionalita', modifica di codice sorgente/test o `push` remoto.
+Rollback: `git restore` dei documenti modificati e ripristino delle doc-notes da `.ai-context/doc-notes/processed/`.
+
+##### Extra Startup Files
+- .turbo-ai/docs/TurboAI.md
+- Documentation/Changelog.md
+- .turbo-ai/Readme.md
+- .ai-context/EXPERT_KB.md
+- .ai-context/spec/channel-g-contract.md
+- .ai-context/doc-notes/GeminiBridge-1.1.md
+- .ai-context/doc-notes/GeminiBridge-1.2.md
+- .ai-context/doc-notes/GeminiBridge-1.3.md
+- .ai-context/doc-notes/GeminiBridge-4.1.md
+- .ai-context/doc-notes/GeminiBridge-4.2.md
+- .ai-context/doc-notes/GeminiBridge-4.3.md
+- .ai-context/doc-notes/GeminiBridge-4.4.md
+- .ai-context/doc-notes/GeminiBridge-4.5.md
 </task>
 
 ---
